@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, Headphones, BookOpen, PenTool, Mic, CheckCircle2, X, Check, Save } from 'lucide-react';
+import { ChevronLeft, Headphones, BookOpen, PenTool, Mic, CheckCircle2, X, Check, Save } from 'lucide-react';
 import { Question } from '../types/exam';
 import { WritingSubmission } from '../types/writing';
 import { SpeakingSubmission } from '../types/speaking';
@@ -195,7 +195,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
       <button
         key={qId}
         type="button"
-        onClick={() => onSelectQuestion(qId)}
+        onClick={() => {
+          onSelectQuestion(qId);
+          if (isOpen) onToggle();
+        }}
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl text-xs transition-all cursor-pointer ${colorClasses} ${activeGlowClasses}`}
         title={`Câu ${relativeNum} (${statusText})${isFlagged ? ' - Đã đánh dấu' : ''}`}
       >
@@ -294,30 +297,24 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
         />
       )}
 
-      {/* Floating Vertical Tab (3D Duolingo Green) */}
-      <div
-        className={`fixed top-1/2 -translate-y-1/2 z-50 transition-all duration-300 ${
-          isOpen ? 'right-80 sm:right-88' : 'right-0'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={onToggle}
-          className="flex items-center gap-1.5 rounded-l-2xl bg-[#58CC02] hover:bg-[#61E002] py-4 px-2.5 text-white shadow-lg border-y-2 border-l-2 border-[#46A302] border-b-4 border-b-[#2B6600] active:translate-y-0.5 transition-all cursor-pointer"
-          title="Mở / Đóng Bảng Tổng Quan (Summary Board)"
-        >
-          {isOpen ? (
-            <ChevronRight className="h-5 w-5 stroke-[3]" />
-          ) : (
+      {/* Floating Vertical Tab (3D Duolingo Green) — hidden while open so it never overlaps content */}
+      {!isOpen && (
+        <div className="fixed top-1/2 -translate-y-1/2 right-0 z-50 transition-all duration-300">
+          <button
+            type="button"
+            onClick={onToggle}
+            className="flex items-center gap-1.5 rounded-l-2xl bg-[#58CC02] hover:bg-[#61E002] py-4 px-2.5 text-white shadow-lg border-y-2 border-l-2 border-[#46A302] border-b-4 border-b-[#2B6600] active:translate-y-0.5 transition-all cursor-pointer"
+            title="Mở Bảng Tổng Quan (Summary Board)"
+          >
             <div className="flex flex-col items-center gap-2">
               <ChevronLeft className="h-4 w-4 stroke-[3]" />
               <span className="[writing-mode:vertical-rl] rotate-180 text-xs font-black tracking-widest uppercase">
                 BẢNG TỔNG QUAN
               </span>
             </div>
-          )}
-        </button>
-      </div>
+          </button>
+        </div>
+      )}
 
       {/* Drawer Panel with Duolingo 3D Hierarchy */}
       <div
@@ -450,7 +447,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                 {showWritingPart1 && (
                   <button
                     type="button"
-                    onClick={() => onSelectWritingTask && onSelectWritingTask(0)}
+                    onClick={() => {
+                      if (onSelectWritingTask) onSelectWritingTask(0);
+                      if (isOpen) onToggle();
+                    }}
                     className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-black transition-all cursor-pointer border-2 border-b-4 active:border-b-2 active:translate-y-0.5 ${
                       activeSection === 'WRITING' && activeWritingTaskIndex === 0
                         ? 'bg-[#CE82FF] text-white border-[#A560E8] border-b-[#8438C8] ring-3 ring-[#FFC800] ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
@@ -483,7 +483,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                 {showWritingPart2 && (
                   <button
                     type="button"
-                    onClick={() => onSelectWritingTask && onSelectWritingTask(1)}
+                    onClick={() => {
+                      if (onSelectWritingTask) onSelectWritingTask(1);
+                      if (isOpen) onToggle();
+                    }}
                     className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-black transition-all cursor-pointer border-2 border-b-4 active:border-b-2 active:translate-y-0.5 ${
                       activeSection === 'WRITING' && activeWritingTaskIndex === 1
                         ? 'bg-[#CE82FF] text-white border-[#A560E8] border-b-[#8438C8] ring-3 ring-[#FFC800] ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
@@ -534,7 +537,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                 {showSpeakingPart1 && (
                   <button
                     type="button"
-                    onClick={() => onSelectSpeakingPart && onSelectSpeakingPart(0)}
+                    onClick={() => {
+                      if (onSelectSpeakingPart) onSelectSpeakingPart(0);
+                      if (isOpen) onToggle();
+                    }}
                     className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-black transition-all cursor-pointer border-2 border-b-4 active:border-b-2 active:translate-y-0.5 ${
                       activeSection === 'SPEAKING' && activeSpeakingPartIndex === 0
                         ? 'bg-[#FF4B4B] text-white border-[#EA2B2B] border-b-[#C91D1D] ring-3 ring-[#FFC800] ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
@@ -570,7 +576,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                 {showSpeakingPart2 && (
                   <button
                     type="button"
-                    onClick={() => onSelectSpeakingPart && onSelectSpeakingPart(1)}
+                    onClick={() => {
+                      if (onSelectSpeakingPart) onSelectSpeakingPart(1);
+                      if (isOpen) onToggle();
+                    }}
                     className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-black transition-all cursor-pointer border-2 border-b-4 active:border-b-2 active:translate-y-0.5 ${
                       activeSection === 'SPEAKING' && activeSpeakingPartIndex === 1
                         ? 'bg-[#FF4B4B] text-white border-[#EA2B2B] border-b-[#C91D1D] ring-3 ring-[#FFC800] ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
@@ -606,7 +615,10 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                 {showSpeakingPart3 && (
                   <button
                     type="button"
-                    onClick={() => onSelectSpeakingPart && onSelectSpeakingPart(2)}
+                    onClick={() => {
+                      if (onSelectSpeakingPart) onSelectSpeakingPart(2);
+                      if (isOpen) onToggle();
+                    }}
                     className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs font-black transition-all cursor-pointer border-2 border-b-4 active:border-b-2 active:translate-y-0.5 ${
                       activeSection === 'SPEAKING' && activeSpeakingPartIndex === 2
                         ? 'bg-[#FF4B4B] text-white border-[#EA2B2B] border-b-[#C91D1D] ring-3 ring-[#FFC800] ring-offset-1 dark:ring-offset-slate-900 shadow-sm'

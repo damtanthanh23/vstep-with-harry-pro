@@ -98,6 +98,12 @@ function roundToHalfScore(val: number): number {
   return Math.round(Math.max(0, Math.min(10, num)) * 2) / 2;
 }
 
+function clampVstepScore10(val: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(Math.max(0, Math.min(10, num)) * 2) / 2;
+}
+
 function normalizeLegacyScore(raw: unknown, fallback = 6.5): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return fallback;
@@ -890,24 +896,24 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
           (srsTaskDone ? 1 : 0) + (mistakeTaskDone ? 1 : 0) + (practiceTaskDone ? 1 : 0);
         const missionProgressPct = Math.round((completedMissions / 3) * 100);
 
-        // Compute weakest skill from userAttemptsHistory to personalize daily mission
+        // Compute weakest skill from userAttemptsHistory to personalize daily mission (clamped to [0, 10])
         const lBest = userAttemptsHistory.length
-          ? Math.max(...userAttemptsHistory.map((a) => Math.round((a.listeningScore / 35) * 20) / 2))
+          ? Math.max(...userAttemptsHistory.map((a) => clampVstepScore10(((a.listeningScore || 0) / 35) * 10)))
           : 0;
         const rBest = userAttemptsHistory.length
-          ? Math.max(...userAttemptsHistory.map((a) => Math.round((a.readingScore / 40) * 20) / 2))
+          ? Math.max(...userAttemptsHistory.map((a) => clampVstepScore10(((a.readingScore || 0) / 40) * 10)))
           : 0;
         const wBest = userAttemptsHistory.length
           ? Math.max(
               ...userAttemptsHistory.map((a) =>
-                typeof a.writingScore === 'number' ? Math.round((a.writingScore / 2.4) * 2) / 2 : 0
+                typeof a.writingScore === 'number' ? clampVstepScore10(a.writingScore / 2.4) : 0
               )
             )
           : 0;
         const sBest = userAttemptsHistory.length
           ? Math.max(
               ...userAttemptsHistory.map((a) =>
-                typeof a.speakingScore === 'number' ? Math.round(a.speakingScore * 2) / 2 : 0
+                typeof a.speakingScore === 'number' ? clampVstepScore10(a.speakingScore) : 0
               )
             )
           : 0;
@@ -1125,24 +1131,24 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
         const latestAttempt = userAttemptsHistory[0] || null;
         const recentAttemptsChronological = [...userAttemptsHistory].slice(0, 6).reverse();
 
-        // Compute best or latest 10-point scores per skill
+        // Compute best or latest 10-point scores per skill (strictly clamped to [0, 10])
         const listeningBest10 = userAttemptsHistory.length
-          ? Math.max(...userAttemptsHistory.map((a) => Math.round((a.listeningScore / 35) * 20) / 2))
+          ? Math.max(...userAttemptsHistory.map((a) => clampVstepScore10(((a.listeningScore || 0) / 35) * 10)))
           : 0;
         const readingBest10 = userAttemptsHistory.length
-          ? Math.max(...userAttemptsHistory.map((a) => Math.round((a.readingScore / 40) * 20) / 2))
+          ? Math.max(...userAttemptsHistory.map((a) => clampVstepScore10(((a.readingScore || 0) / 40) * 10)))
           : 0;
         const writingBest10 = userAttemptsHistory.length
           ? Math.max(
               ...userAttemptsHistory.map((a) =>
-                typeof a.writingScore === 'number' ? Math.round((a.writingScore / 2.4) * 2) / 2 : 0
+                typeof a.writingScore === 'number' ? clampVstepScore10(a.writingScore / 2.4) : 0
               )
             )
           : 0;
         const speakingBest10 = userAttemptsHistory.length
           ? Math.max(
               ...userAttemptsHistory.map((a) =>
-                typeof a.speakingScore === 'number' ? Math.round(a.speakingScore * 2) / 2 : 0
+                typeof a.speakingScore === 'number' ? clampVstepScore10(a.speakingScore) : 0
               )
             )
           : 0;
@@ -1400,8 +1406,12 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                           {recentAttemptsChronological.map((att, idx) => {
                             const band =
                               typeof att.vstepBandScore === 'number'
-                                ? att.vstepBandScore
-                                : Math.round(((att.listeningScore / 35 + att.readingScore / 40) / 2) * 20) / 2;
+                                ? clampVstepScore10(att.vstepBandScore)
+                                : clampVstepScore10(
+                                    (((att.listeningScore || 0) / 35) * 10 +
+                                      ((att.readingScore || 0) / 40) * 10) /
+                                      2
+                                  );
                             const heightPct = Math.max(18, Math.min(100, Math.round((band / 10) * 100)));
                             return (
                               <div
@@ -1597,217 +1607,44 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
         </div>
       </div>
 
-      {/* Lộ Trình Học & Danh Sách Đề Thi */}
+      {/* Đề Thi Nổi Bật & Gần Đây (Rút gọn 3 đề — Toàn bộ danh sách ở Kho đề thi) */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-black text-slate-900 dark:text-white">
-              Lộ trình đề thi VSTEP B1–B2–C1
+              Đề thi gần đây &amp; đề xuất luyện tập
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Phân loại theo nhãn đề của Giáo viên: Đề thi minh họa, Đề thi thật{canManageExams ? ', Đề Nháp' : ''} và các mục tùy chỉnh
+              Hiển thị nhanh 3 bộ đề ưu tiên (đang làm dở hoặc mới nhất). Mở Kho đề thi để tìm kiếm, lọc nhãn và xem đủ {tests.length} đề.
             </p>
           </div>
 
-          {orderSyncNotice && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold animate-in fade-in duration-150">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-              <span>{orderSyncNotice}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Search + Sort + Admin Reorder + View Mode Switcher Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Left: Search Input */}
-          <div className="relative flex-1 max-w-xl">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm bộ đề theo tên..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 border-b-4 border-b-slate-300 dark:border-b-slate-950 text-xs sm:text-sm font-bold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#58CC02]/30 focus:border-[#58CC02] focus:border-b-[#46A302]"
-            />
-          </div>
-
-          {/* Right: Quick Sort Select + Admin Reorder Button + Grid/List Toggle */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Sort Dropdown */}
-            <div className="relative inline-flex items-center">
-              <ArrowUpDown className="h-3.5 w-3.5 text-[#58CC02] absolute left-3 pointer-events-none" />
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as ExamSortMode)}
-                className="pl-8 pr-7 py-2 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 border-b-4 border-b-slate-300 dark:border-b-slate-950 text-xs font-extrabold text-slate-700 dark:text-slate-200 focus:outline-hidden focus:border-[#58CC02] cursor-pointer"
-                title="Chọn cách sắp xếp bộ đề"
-              >
-                <option value="custom">Thứ tự chuẩn GV (Cloud)</option>
-                <option value="title_asc">Tên đề: Test 1 → N</option>
-                <option value="title_desc">Tên đề: Test N → 1</option>
-                <option value="newest">Mới cập nhật nhất</option>
-                <option value="uncompleted_first">Ưu tiên đề Đang làm / Chưa làm</option>
-              </select>
-            </div>
-
-            {/* Admin Custom Reorder Mode Toggle */}
-            {canManageExams && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsReorderMode((prev) => !prev);
-                  setSortMode('custom');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-black border-2 border-b-4 transition-all active:border-b-0 active:translate-y-1 cursor-pointer ${
-                  isReorderMode
-                    ? 'bg-[#58CC02] text-white border-[#58CC02] border-b-[#46A302] shadow-xs'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 border-b-slate-300 dark:border-b-slate-950 hover:border-[#58CC02] hover:border-b-[#46A302]'
-                }`}
-                title="Bật chế độ kéo thả hoặc bấm nút đổi vị trí đề và đồng bộ Cloud cho toàn bộ học viên"
-              >
-                <GripVertical className="h-3.5 w-3.5" />
-                <span>{isReorderMode ? 'Xong sắp xếp' : 'Sắp xếp vị trí'}</span>
-              </button>
-            )}
-
-            {/* Lưới | Danh sách View Mode Switcher */}
-            <div className="inline-flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200/80 dark:border-slate-700 border-b-4 border-b-slate-300 dark:border-b-slate-950">
-              <button
-                type="button"
-                onClick={() => handleSelectViewMode('grid')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  viewMode === 'grid'
-                    ? 'bg-[#58CC02] text-white shadow-2xs border-b-2 border-[#46A302]'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Lưới</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectViewMode('list')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  viewMode === 'list'
-                    ? 'bg-[#58CC02] text-white shadow-2xs border-b-2 border-[#46A302]'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <List className="h-3.5 w-3.5" />
-                <span>Danh sách</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Admin Active Reorder Helper Bar */}
-        {canManageExams && isReorderMode && (
-          <div className="rounded-2xl bg-[#D7FFB8]/60 dark:bg-emerald-950/40 border-2 border-[#58CC02] border-b-4 border-b-[#46A302] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-[#2B6600] dark:text-lime-200 font-bold">
-              <strong className="font-black">Chế độ Sắp xếp đề (Đồng bộ Cloud):</strong> Kéo thả trực tiếp thẻ đề, bấm nút mũi tên <span className="font-black">← / →</span> để đổi vị trí hoặc bấm <span className="font-black">📌 Ghim</span> để cố định đề lên đầu trang cho mọi học viên.
-            </div>
-            <button
-              type="button"
-              onClick={handleAutoSortNaturalOrderToCloud}
-              className="btn-duo-green px-3.5 py-2 rounded-xl text-xs shrink-0"
-              title="Tự động xếp theo tên Test 1 -> Test 2 -> Test 3... và lưu lên Cloud"
-            >
-              <ArrowUpDown className="h-3.5 w-3.5" />
-              <span>Chuẩn hóa Test 1 → N (Lưu Cloud)</span>
-            </button>
-          </div>
-        )}
-
-        {/* Dynamic Category Tag Filter Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100/90 dark:bg-slate-800/90 border-2 border-slate-200/80 dark:border-slate-700 border-b-4 border-b-slate-300 dark:border-b-slate-950 rounded-2xl">
           <button
             type="button"
-            onClick={() => setFilterCategory('all')}
-            className={`px-3.5 py-1.5 text-xs font-black rounded-xl transition-all cursor-pointer ${
-              filterCategory === 'all'
-                ? 'bg-[#58CC02] text-white shadow-2xs border-b-2 border-[#46A302]'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            onClick={() => onNavigateTab('tests')}
+            className="btn-duo-green inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-black cursor-pointer shrink-0"
           >
-            Tất cả đề ({tests.length})
+            <span>Xem kho đề ({tests.length} đề)</span>
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
-          {availableCategories.map((cat) => {
-            const count = tests.filter((t) =>
-              cat === 'Đề Nháp' ? isDraftTest(t) : getEffectiveTestCategory(t) === cat
-            ).length;
-            const isDraftTab = cat === 'Đề Nháp';
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setFilterCategory(cat)}
-                className={`px-3.5 py-1.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
-                  filterCategory === cat
-                    ? isDraftTab
-                      ? 'bg-[#FF9600] text-white shadow-2xs border-b-2 border-[#E58700]'
-                      : 'bg-[#58CC02] text-white shadow-2xs border-b-2 border-[#46A302]'
-                    : isDraftTab
-                    ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100/60 dark:hover:bg-amber-950/40'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>{cat}</span>
-                <span className="text-[11px] opacity-85">({count})</span>
-              </button>
-            );
-          })}
         </div>
 
-        {/* Tests Container: 2-Column Grid ('grid') or Horizontal Rows ('list') */}
-        <div
-          className={
-            viewMode === 'grid'
-              ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
-              : 'flex flex-col gap-3'
-          }
-        >
-          {filteredTests.map((test, index) => (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredTests.slice(0, 3).map((test, index) => (
             <CompactExamCard
               key={test.id}
               test={test}
-              viewMode={viewMode}
+              viewMode="grid"
               canManageExams={canManageExams}
               inProgress={inProgressMap[test.id]}
               bestScore={completedScoresMap[test.id]}
               orderIndex={index}
               isPinned={examOrderConfig.pinnedTestIds.includes(test.id)}
-              isReorderMode={isReorderMode}
-              canMovePrev={index > 0}
-              canMoveNext={index < filteredTests.length - 1}
-              isDragging={draggedTestId === test.id}
-              isDragOver={dragOverTestId === test.id && draggedTestId !== test.id}
-              onMovePrev={() => handleMoveTestRelative(test.id, -1)}
-              onMoveNext={() => handleMoveTestRelative(test.id, 1)}
-              onTogglePin={() => handleTogglePinTest(test.id)}
-              onDragStart={(e) => {
-                setDraggedTestId(test.id);
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', test.id);
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (dragOverTestId !== test.id) {
-                  setDragOverTestId(test.id);
-                }
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const sourceId = draggedTestId || e.dataTransfer.getData('text/plain');
-                setDraggedTestId(null);
-                setDragOverTestId(null);
-                if (sourceId && sourceId !== test.id) {
-                  handleDropTestOnTarget(sourceId, test.id);
-                }
-              }}
-              onDragEnd={() => {
-                setDraggedTestId(null);
-                setDragOverTestId(null);
-              }}
+              isReorderMode={false}
+              canMovePrev={false}
+              canMoveNext={false}
+              isDragging={false}
+              isDragOver={false}
               onStartExam={handleStartExamMode}
               onStartPractice={handleStartPracticeMode}
               onResumeTest={onResumeInProgress}
@@ -1825,6 +1662,19 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
             />
           ))}
         </div>
+
+        {tests.length > 3 && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('tests')}
+              className="btn-duo-white inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <span>Mở toàn bộ Kho Đề Thi ({tests.length} bộ đề VSTEP)</span>
+              <ArrowRight className="h-4 w-4 text-[#58CC02]" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

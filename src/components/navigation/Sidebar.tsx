@@ -9,8 +9,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  Sun,
-  Moon,
   Sparkles,
   User,
   Zap,
@@ -24,7 +22,6 @@ import {
   PenTool,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { UkFlagLogo } from '../UkFlagLogo';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
@@ -72,7 +69,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   userPoints = 650,
 }) => {
   const { currentUser, userProfile, isAdmin, isSuperAdmin, isCoTeacher, canManageExams, signOutUser } = useAuth();
-  const { theme, themeMode, setThemeMode, toggleTheme } = useTheme();
 
   const navItems = [
     {
@@ -132,21 +128,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }`}
     >
       {/* Top Brand Logo */}
-      <div className="p-4 border-b-2 border-slate-100 dark:border-slate-800/60">
+      <div className="p-4 border-b-2 border-slate-100 dark:border-slate-800/60 shrink-0">
         <div
           onClick={() => onSelectTab('home')}
-          className={`flex items-center gap-3 cursor-pointer group ${
+          className={`flex items-center gap-3 cursor-pointer group min-w-0 ${
             isCollapsed ? 'justify-center' : ''
           }`}
           title="VSTEP Tutor B1-B2-C1 · Created by Mr.Harry"
         >
           <UkFlagLogo
             size="md"
-            className="group-hover:scale-105 transition-transform"
+            className="shrink-0 group-hover:scale-105 transition-transform"
           />
           {!isCollapsed && (
-            <div className="flex flex-col overflow-hidden">
-              <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white truncate">
+            <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
+              <span className="text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
                 VSTEP <span className="text-[#58CC02]">Tutor</span>
               </span>
               <span className="text-[10px] font-extrabold text-[#3C8C02] dark:text-[#58CC02] truncate">
@@ -329,7 +325,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Area: Collapse button, Profile & Settings */}
-      <div className="p-3 border-t-2 border-slate-100 dark:border-slate-800/80 space-y-2">
+      <div className="p-3 border-t-2 border-slate-100 dark:border-slate-800/80 space-y-2 shrink-0 bg-white dark:bg-slate-900">
         {/* Collapse toggle button */}
         <button
           type="button"
@@ -415,68 +411,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* 3-Mode Theme Switcher (Sáng / Tối / Hệ thống) */}
-        {!isCollapsed ? (
-          <div className="pt-1 space-y-1.5">
-            <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-500 dark:text-slate-400 px-1">
-              <span>Giao diện hiển thị</span>
-              <span className="text-[#FF9600] font-black">⚡ {userPoints} XP</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setThemeMode('light')}
-                className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  themeMode === 'light'
-                    ? 'bg-white text-slate-900 shadow-2xs border-b-2 border-slate-300'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Giao diện Sáng"
-              >
-                <Sun className="h-3 w-3 text-[#FF9600] shrink-0" />
-                <span>Sáng</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setThemeMode('dark')}
-                className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  themeMode === 'dark'
-                    ? 'bg-slate-900 text-white shadow-2xs border-b-2 border-black'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Giao diện Tối"
-              >
-                <Moon className="h-3 w-3 text-[#CE82FF] shrink-0" />
-                <span>Tối</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setThemeMode('system')}
-                className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  themeMode === 'system'
-                    ? 'bg-[#58CC02] text-white shadow-2xs border-b-2 border-[#46A302]'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Tự động theo hệ thống"
-              >
-                <span>Hệ thống</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="p-2 rounded-2xl bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 border-b-4 border-b-slate-300 text-slate-700 dark:text-slate-300 active:border-b-0 active:translate-y-1"
-              title={`Chế độ hiện tại: ${themeMode === 'system' ? 'Theo hệ thống' : theme === 'dark' ? 'Tối' : 'Sáng'}`}
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4 text-[#FFC800]" />
-              ) : (
-                <Moon className="h-4 w-4 text-slate-600" />
-              )}
-            </button>
+        {/* Compact Points indicator synced with Vocab & Profile */}
+        {!isCollapsed && (
+          <div className="pt-1 flex items-center justify-between text-[11px] font-extrabold text-slate-500 dark:text-slate-400 px-1">
+            <span>Điểm tích lũy</span>
+            <span className="text-[#FF9600] font-black tabular-nums">⚡ {userPoints} điểm</span>
           </div>
         )}
       </div>

@@ -1035,7 +1035,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     instruction:
       'PASSAGE 1 – QUESTIONS 1–10: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
     prompt:
-      'Which of the following statements best represents the type of "<u><b>evolutionary fine-tuning</b></u>" mentioned in line 2?',
+      'Which of the following statements best represents the type of "<u><b>evolutionary fine-tuning</b></u>" mentioned in paragraph 1?',
     options: [
       { id: 'A', text: 'Different shapes of bills have evolved depending on the available food supply.' },
       { id: 'B', text: 'White-wing crossbills have evolved from red crossbills.' },
@@ -1049,7 +1049,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       'Cụm từ "evolutionary fine-tuning" (sự tinh chỉnh tiến hóa) được minh họa bằng việc các loài chim tiến hóa hình dạng mỏ khác nhau tùy thuộc vào nguồn thức ăn sẵn có của chúng (Different shapes of bills have evolved depending on the available food supply).',
     vietnameseTranslation:
-      'Câu 2 (Reading): Phát biểu nào thể hiện đúng nhất kiểu "tinh chỉnh tiến hóa" (evolutionary fine-tuning) được nhắc đến ở dòng 2?\n• A. Các hình dạng mỏ khác nhau đã tiến hóa tùy thuộc vào nguồn thức ăn sẵn có.\n• B. Chim mỏ chéo cánh trắng đã tiến hóa từ chim mỏ chéo đỏ.\n• C. Cây lá kim ở Newfoundland đã tiến hóa thành quả nón nhỏ.\n• D. Nhiều phân loài chim mỏ chéo đã tiến hóa từ hai loài.',
+      'Câu 2 (Reading): Phát biểu nào thể hiện đúng nhất kiểu "tinh chỉnh tiến hóa" (evolutionary fine-tuning) được nhắc đến ở đoạn 1?\n• A. Các hình dạng mỏ khác nhau đã tiến hóa tùy thuộc vào nguồn thức ăn sẵn có.\n• B. Chim mỏ chéo cánh trắng đã tiến hóa từ chim mỏ chéo đỏ.\n• C. Cây lá kim ở Newfoundland đã tiến hóa thành quả nón nhỏ.\n• D. Nhiều phân loài chim mỏ chéo đã tiến hóa từ hai loài.',
   },
   {
     id: 38,
@@ -1105,7 +1105,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 1 – QUESTIONS 1–10: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>which</b></u>" in line 17 refers to',
+    prompt: 'The word "<u><b>which</b></u>" in paragraph 2 refers to',
     options: [
       { id: 'A', text: 'Seed' },
       { id: 'B', text: 'Bird' },
@@ -1128,7 +1128,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 1 – QUESTIONS 1–10: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>gap</b></u>" in line 19 is closest in meaning to',
+    prompt: 'The word "<u><b>gap</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Opening' },
       { id: 'B', text: 'Flower' },
@@ -1151,7 +1151,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 1 – QUESTIONS 1–10: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>discards</b></u>" in line 20 is closest in meaning to',
+    prompt: 'The word "<u><b>discards</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Eats' },
       { id: 'B', text: 'Breaks' },
@@ -1247,7 +1247,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 2 – QUESTIONS 11–20: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>major</b></u>" in line 1 is closest in meaning to',
+    prompt: 'The word "<u><b>major</b></u>" in paragraph 1 is closest in meaning to',
     options: [
       { id: 'A', text: 'Intense' },
       { id: 'B', text: 'Principal' },
@@ -1261,7 +1261,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       '"major" trong cụm "major building blocks" có nghĩa là chính, chủ yếu, quan trọng nhất, đồng nghĩa với "Principal".',
     vietnameseTranslation:
-      'Câu 11 (Reading): Từ "major" được gạch chân ở dòng 1 gần nghĩa nhất với từ nào?\n• A. Mãnh liệt (Intense)\n• B. Chính / Chủ yếu (Principal)\n• C. Khổng lồ (Huge)\n• D. Độc nhất (Unique)',
+      'Câu 11 (Reading): Từ "major" được gạch chân ở đoạn 1 gần nghĩa nhất với từ nào?\n• A. Mãnh liệt (Intense)\n• B. Chính / Chủ yếu (Principal)\n• C. Khổng lồ (Huge)\n• D. Độc nhất (Unique)',
   },
   {
     id: 47,
@@ -1293,7 +1293,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 2 – QUESTIONS 11–20: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>which</b></u>" in line 9 refers to',
+    prompt: 'The word "<u><b>which</b></u>" in paragraph 2 refers to',
     options: [
       { id: 'A', text: 'Dust' },
       { id: 'B', text: 'Gas' },
@@ -1339,7 +1339,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 2 – QUESTIONS 11–20: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>symmetrical</b></u>" in line 12 is closest in meaning to',
+    prompt: 'The word "<u><b>symmetrical</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Proportionally balanced' },
       { id: 'B', text: 'Commonly seen' },
@@ -1362,7 +1362,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 2 – QUESTIONS 11–20: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>obvious</b></u>" in line 13 is closest in meaning to',
+    prompt: 'The word "<u><b>obvious</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Discovered' },
       { id: 'B', text: 'Apparent' },
@@ -1504,7 +1504,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The author refers to the ocean bottom as a "<u><b>frontier</b></u>" in line 2 because it',
+    prompt: 'The author refers to the ocean bottom as a "<u><b>frontier</b></u>" in paragraph 1 because it',
     options: [
       { id: 'A', text: 'Is not a popular area for scientific research' },
       { id: 'B', text: 'Contains a wide variety of life forms' },
@@ -1518,7 +1518,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       'Tác giả gọi đáy đại dương là một "frontier" (vùng biên viễn) vì ngay cả ngày nay phần lớn nơi này vẫn chưa được khám phá và lập bản đồ ("largely unexplored and uncharted" = Is an unknown territory).',
     vietnameseTranslation:
-      'Câu 22 (Reading): Tác giả gọi đáy đại dương là một "frontier" (vùng biên viễn) ở dòng 2 bởi vì nó:\n• A. Không phải là khu vực phổ biến cho nghiên cứu khoa học\n• B. Chứa nhiều dạng sự sống đa dạng\n• C. Thu hút những nhà thám hiểm dũng cảm\n• D. Là một vùng lãnh thổ chưa được biết đến (Is an unknown territory)',
+      'Câu 22 (Reading): Tác giả gọi đáy đại dương là một "frontier" (vùng biên viễn) ở đoạn 1 bởi vì nó:\n• A. Không phải là khu vực phổ biến cho nghiên cứu khoa học\n• B. Chứa nhiều dạng sự sống đa dạng\n• C. Thu hút những nhà thám hiểm dũng cảm\n• D. Là một vùng lãnh thổ chưa được biết đến (Is an unknown territory)',
   },
   {
     id: 58,
@@ -1527,7 +1527,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>inaccessible</b></u>" in line 4 is closest in meaning to',
+    prompt: 'The word "<u><b>inaccessible</b></u>" in paragraph 1 is closest in meaning to',
     options: [
       { id: 'A', text: 'Unrecognizable' },
       { id: 'B', text: 'Unreachable' },
@@ -1541,7 +1541,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       '"inaccessible" có nghĩa là không thể tiếp cận, không thể chạm tới được, đồng nghĩa với "Unreachable".',
     vietnameseTranslation:
-      'Câu 23 (Reading): Từ "inaccessible" được gạch chân ở dòng 4 gần nghĩa nhất với từ nào?\n• A. Không thể nhận ra (Unrecognizable)\n• B. Không thể chạm tới / tiếp cận (Unreachable)\n• C. Không thể sử dụng (Unusable)\n• D. Không an toàn (Unsafe)',
+      'Câu 23 (Reading): Từ "inaccessible" được gạch chân ở đoạn 1 gần nghĩa nhất với từ nào?\n• A. Không thể nhận ra (Unrecognizable)\n• B. Không thể chạm tới / tiếp cận (Unreachable)\n• C. Không thể sử dụng (Unusable)\n• D. Không an toàn (Unsafe)',
   },
   {
     id: 59,
@@ -1550,7 +1550,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The author mentions "<u><b>outer space</b></u>" in line 8 because',
+    prompt: 'The author mentions "<u><b>outer space</b></u>" in paragraph 1 because',
     options: [
       { id: 'A', text: "The Earth's climate millions of years ago was similar to conditions in outer space" },
       { id: 'B', text: 'It is similar to the ocean floor in being alien to the human environment' },
@@ -1564,7 +1564,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       'Tác giả so sánh đáy đại dương với "outer space" (không gian vũ trụ) vì cả hai đều là môi trường khắc nghiệt, xa xôi và xa lạ đối với con người (similar to the ocean floor in being alien to the human environment).',
     vietnameseTranslation:
-      'Câu 24 (Reading): Tác giả nhắc đến cụm từ "outer space" (không gian vũ trụ) ở dòng 8 bởi vì:\n• A. Khí hậu Trái Đất hàng triệu năm trước giống điều kiện ngoài vũ trụ\n• B. Nó giống với đáy đại dương ở điểm đều xa lạ, khắc nghiệt với môi trường sống của con người\n• C. Cấu trúc đá ngoài vũ trụ giống với đá dưới đáy biển\n• D. Kỹ thuật khám phá vũ trụ giống với kỹ thuật thám hiểm đại dương',
+      'Câu 24 (Reading): Tác giả nhắc đến cụm từ "outer space" (không gian vũ trụ) ở đoạn 1 bởi vì:\n• A. Khí hậu Trái Đất hàng triệu năm trước giống điều kiện ngoài vũ trụ\n• B. Nó giống với đáy đại dương ở điểm đều xa lạ, khắc nghiệt với môi trường sống của con người\n• C. Cấu trúc đá ngoài vũ trụ giống với đá dưới đáy biển\n• D. Kỹ thuật khám phá vũ trụ giống với kỹ thuật thám hiểm đại dương',
   },
   {
     id: 60,
@@ -1596,7 +1596,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>extracting</b></u>" in line 16 is closest in meaning to',
+    prompt: 'The word "<u><b>extracting</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Breaking' },
       { id: 'B', text: 'Locating' },
@@ -1642,7 +1642,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>strength</b></u>" in line 25 is closest in meaning to',
+    prompt: 'The word "<u><b>strength</b></u>" in paragraph 3 is closest in meaning to',
     options: [
       { id: 'A', text: 'Basis' },
       { id: 'B', text: 'Purpose' },
@@ -1665,7 +1665,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 3 – QUESTIONS 21–30: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>they</b></u>" in line 33 refers to',
+    prompt: 'The word "<u><b>they</b></u>" in paragraph 4 refers to',
     options: [
       { id: 'A', text: 'Years' },
       { id: 'B', text: 'Climates' },
@@ -1761,7 +1761,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 4 – QUESTIONS 31–40: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>five</b></u>" in line 3 refers to',
+    prompt: 'The word "<u><b>five</b></u>" in paragraph 1 refers to',
     options: [
       { id: 'A', text: 'Canadians' },
       { id: 'B', text: 'Years' },
@@ -1775,7 +1775,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       'Trong câu "For every three Canadians in 1945, there were over five [Canadians] in 1966", từ "five" quy chiếu cho "Canadians" (người dân Canada).',
     vietnameseTranslation:
-      'Câu 33 (Reading): Từ "five" được gạch chân ở dòng 3 quy chiếu cho từ nào?\n• A. Người dân Canada (Canadians)\n• B. Các năm (Years)\n• C. Các thập kỷ (Decades)\n• D. Các cuộc hôn nhân (Marriages)',
+      'Câu 33 (Reading): Từ "five" được gạch chân ở đoạn 1 quy chiếu cho từ nào?\n• A. Người dân Canada (Canadians)\n• B. Các năm (Years)\n• C. Các thập kỷ (Decades)\n• D. Các cuộc hôn nhân (Marriages)',
   },
   {
     id: 69,
@@ -1784,7 +1784,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 4 – QUESTIONS 31–40: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>surging</b></u>" in line 5 is closest in meaning to',
+    prompt: 'The word "<u><b>surging</b></u>" in paragraph 1 is closest in meaning to',
     options: [
       { id: 'A', text: 'New' },
       { id: 'B', text: 'Extra' },
@@ -1798,7 +1798,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     explanation:
       '"surging" nghĩa là tăng vọt, dâng cao nhanh chóng, đồng nghĩa với "Accelerating" (tăng tốc mạnh mẽ).',
     vietnameseTranslation:
-      'Câu 34 (Reading): Từ "surging" được gạch chân ở dòng 5 gần nghĩa nhất với từ nào?\n• A. Mới (New)\n• B. Thêm vào (Extra)\n• C. Tăng tốc mạnh mẽ (Accelerating)\n• D. Đáng ngạc nhiên (Surprising)',
+      'Câu 34 (Reading): Từ "surging" được gạch chân ở đoạn 1 gần nghĩa nhất với từ nào?\n• A. Mới (New)\n• B. Thêm vào (Extra)\n• C. Tăng tốc mạnh mẽ (Accelerating)\n• D. Đáng ngạc nhiên (Surprising)',
   },
   {
     id: 70,
@@ -1830,7 +1830,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 4 – QUESTIONS 31–40: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>trend</b></u>" in line 13 is closest in meaning to',
+    prompt: 'The word "<u><b>trend</b></u>" in paragraph 1 is closest in meaning to',
     options: [
       { id: 'A', text: 'Tendency' },
       { id: 'B', text: 'Aim' },
@@ -1853,7 +1853,7 @@ export const TEST_1_QUESTIONS: Question[] = [
     type: 'mcq',
     instruction:
       'PASSAGE 4 – QUESTIONS 31–40: Read the passage carefully and choose the best answer A, B, C, or D to each question.',
-    prompt: 'The word "<u><b>peak</b></u>" in line 17 is closest in meaning to',
+    prompt: 'The word "<u><b>peak</b></u>" in paragraph 2 is closest in meaning to',
     options: [
       { id: 'A', text: 'Pointed' },
       { id: 'B', text: 'Dismal' },

@@ -167,15 +167,6 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
 
           <button
             type="button"
-            onClick={() => onOpenAiModal()}
-            className="btn-duo-purple inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-black cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            Tạo từ AI
-          </button>
-
-          <button
-            type="button"
             onClick={() =>
               setDeckModal({
                 mode: 'create',

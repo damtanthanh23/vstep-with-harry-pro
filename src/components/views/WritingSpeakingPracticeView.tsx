@@ -210,10 +210,14 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
+
     try {
       const resp = await fetch('/api/ai/writing-coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           partNumber: task.partNumber,
           title: task.title,
@@ -224,17 +228,24 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
         }),
       });
       if (!resp.ok) {
-        throw new Error('Không thể kết nối máy chủ chấm AI lúc này.');
+        const errPayload = await resp.json().catch(() => null);
+        throw new Error(
+          errPayload?.error || 'Máy chủ chấm AI đang bận hoặc chưa sẵn sàng. Vui lòng thử lại sau ít giây.'
+        );
       }
       const data = await resp.json();
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
       recordStudyActivity(`Luyện viết tại chỗ & chấm AI: ${task.title}`, currentUser?.uid);
     } catch (err: any) {
+      const isTimeout = err?.name === 'AbortError';
       setSandboxErrors((prev) => ({
         ...prev,
-        [sandboxKey]: err?.message || 'Có lỗi khi gọi Giám khảo AI. Vui lòng thử lại.',
+        [sandboxKey]: isTimeout
+          ? 'Quá thời gian chờ 45 giây khi chấm AI. Bài viết của bạn vẫn được giữ nguyên — hãy bấm thử lại.'
+          : err?.message || 'Không thể kết nối Giám khảo AI lúc này. Vui lòng thử lại.',
       }));
     } finally {
+      clearTimeout(timeoutId);
       setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: false }));
     }
   };
@@ -253,6 +264,9 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
+
     try {
       const promptSummary =
         task.partNumber === 1
@@ -268,6 +282,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       const resp = await fetch('/api/ai/speaking-coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           partNumber: task.partNumber,
           title: task.title,
@@ -276,17 +291,24 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
         }),
       });
       if (!resp.ok) {
-        throw new Error('Không thể kết nối máy chủ chấm AI Speaking lúc này.');
+        const errPayload = await resp.json().catch(() => null);
+        throw new Error(
+          errPayload?.error || 'Máy chủ chấm AI Speaking đang bận. Vui lòng thử lại sau ít giây.'
+        );
       }
       const data = await resp.json();
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
       recordStudyActivity(`Luyện nói tại chỗ & chấm AI: ${task.title}`, currentUser?.uid);
     } catch (err: any) {
+      const isTimeout = err?.name === 'AbortError';
       setSandboxErrors((prev) => ({
         ...prev,
-        [sandboxKey]: err?.message || 'Có lỗi khi gọi Giám khảo AI Speaking. Vui lòng thử lại.',
+        [sandboxKey]: isTimeout
+          ? 'Quá thời gian chờ 45 giây khi chấm AI Speaking. Nội dung của bạn vẫn được giữ nguyên — hãy bấm thử lại.'
+          : err?.message || 'Không thể kết nối Giám khảo AI Speaking lúc này. Vui lòng thử lại.',
       }));
     } finally {
+      clearTimeout(timeoutId);
       setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: false }));
     }
   };
@@ -509,25 +531,31 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                       {task.stimulusText}
                     </div>
 
-                    {/* Bullet points */}
-                    {task.bulletPoints && task.bulletPoints.length > 0 && (
-                      <div className="space-y-1.5">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                          Yêu cầu trọng tâm cần giải quyết:
-                        </span>
-                        <ul className="space-y-1">
-                          {task.bulletPoints.map((bp, i) => (
-                            <li
-                              key={i}
-                              className="flex items-start gap-2 text-xs font-bold text-slate-700 dark:text-slate-300"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#58CC02] shrink-0 mt-0.5" />
-                              <span>{bp}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                    {/* Bullet points (only render non-empty items) */}
+                    {(() => {
+                      const cleanBullets = (task.bulletPoints || [])
+                        .map((bp) => String(bp || '').trim())
+                        .filter((bp) => bp.length > 0);
+                      if (cleanBullets.length === 0) return null;
+                      return (
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                            Yêu cầu trọng tâm cần giải quyết:
+                          </span>
+                          <ul className="space-y-1">
+                            {cleanBullets.map((bp, i) => (
+                              <li
+                                key={i}
+                                className="flex items-start gap-2 text-xs font-bold text-slate-700 dark:text-slate-300"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5 text-[#58CC02] shrink-0 mt-0.5" />
+                                <span>{bp}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })()}
 
                     {/* Collapsible Sample Answer & Outline */}
                     {task.sampleAnswer && (
@@ -622,14 +650,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => toggleSandbox(sandboxKey)}
-                            className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                          >
-                            Thu gọn khung viết
-                          </button>
+                        <div className="flex items-center justify-end gap-2 flex-wrap">
                           <button
                             type="button"
                             onClick={() => handleRunWritingAiSandbox(task, sandboxKey)}
@@ -639,7 +660,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                             {isLoadingAi ? (
                               <>
                                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                                <span>Đang chấm &amp; sửa lỗi từng câu...</span>
+                                <span>AI đang chấm, có thể mất 20–40 giây...</span>
                               </>
                             ) : (
                               <>
@@ -1116,7 +1137,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                             {isLoadingAi ? (
                               <>
                                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                                <span>Đang chấm AI...</span>
+                                <span>AI đang chấm, có thể mất 20–40 giây...</span>
                               </>
                             ) : (
                               <>

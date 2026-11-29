@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   PenTool,
   CheckCircle2,
@@ -193,7 +193,80 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
     return () => window.clearInterval(interval);
   }, [activeTaskIndex, isTaskTimerRunning, isReviewMode]);
 
+  // Local controlled text state to eliminate dropped keystrokes & render loops with App.tsx autosave
+  const [localTask1Text, setLocalTask1Text] = useState<string>(submission.task1Text || '');
+  const [localTask2Text, setLocalTask2Text] = useState<string>(submission.task2Text || '');
+  const localTextsRef = useRef({
+    task1Text: submission.task1Text || '',
+    task2Text: submission.task2Text || '',
+  });
+  const lastEmittedRef = useRef({
+    task1Text: submission.task1Text || '',
+    task2Text: submission.task2Text || '',
+  });
+  const submissionRef = useRef<WritingSubmission>(submission);
+  const onChangeRef = useRef(onChange);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coachAbortRef = useRef<AbortController | null>(null);
+
+  submissionRef.current = submission;
+  onChangeRef.current = onChange;
+
+  const countWords = useCallback((text: string): number => {
+    return text
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 0).length;
+  }, []);
+
+  // Sync from parent ONLY when submission genuinely changes externally (e.g. test switch or draft restore)
+  useEffect(() => {
+    const incoming1 = submission.task1Text || '';
+    const incoming2 = submission.task2Text || '';
+    if (incoming1 !== lastEmittedRef.current.task1Text) {
+      lastEmittedRef.current.task1Text = incoming1;
+      localTextsRef.current.task1Text = incoming1;
+      setLocalTask1Text((prev) => (prev === incoming1 ? prev : incoming1));
+    }
+    if (incoming2 !== lastEmittedRef.current.task2Text) {
+      lastEmittedRef.current.task2Text = incoming2;
+      localTextsRef.current.task2Text = incoming2;
+      setLocalTask2Text((prev) => (prev === incoming2 ? prev : incoming2));
+    }
+  }, [submission.task1Text, submission.task2Text]);
+
+  const flushToParent = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const t1 = localTextsRef.current.task1Text;
+    const t2 = localTextsRef.current.task2Text;
+    if (
+      t1 === lastEmittedRef.current.task1Text &&
+      t2 === lastEmittedRef.current.task2Text
+    ) {
+      return;
+    }
+    lastEmittedRef.current = { task1Text: t1, task2Text: t2 };
+    onChangeRef.current({
+      ...submissionRef.current,
+      task1Text: t1,
+      task1WordCount: countWords(t1),
+      task2Text: t2,
+      task2WordCount: countWords(t2),
+    });
+  }, [countWords]);
+
+  useEffect(() => {
+    return () => {
+      flushToParent();
+      coachAbortRef.current?.abort();
+    };
+  }, [flushToParent]);
+
   const setActiveTaskIndex = (idx: 0 | 1) => {
+    flushToParent();
     setInternalTaskIndex(idx);
     setCoachError(null);
     onTaskIndexChange?.(idx);
@@ -202,37 +275,36 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
   const activeTasks = tasks && tasks.length >= 2 ? tasks : SAMPLE_B1_WRITING_TASKS;
   const task = activeTasks[activeTaskIndex] || activeTasks[0];
 
-  const currentText = activeTaskIndex === 0 ? submission.task1Text : submission.task2Text;
+  const currentText = activeTaskIndex === 0 ? localTask1Text : localTask2Text;
   const activeCoachResult = coachResultByTask[activeTaskIndex] || null;
 
-  const countWords = (text: string): number => {
-    return text
-      .trim()
-      .split(/\s+/)
-      .filter((w) => w.length > 0).length;
-  };
-
-  const updateCurrentTaskText = (newText: string) => {
+  const updateCurrentTaskText = (newText: string, immediate = false) => {
     if (isReviewMode) return;
-    const wordCount = countWords(newText);
-
     if (activeTaskIndex === 0) {
-      onChange({
-        ...submission,
-        task1Text: newText,
-        task1WordCount: wordCount,
-      });
+      localTextsRef.current.task1Text = newText;
+      setLocalTask1Text(newText);
     } else {
-      onChange({
-        ...submission,
-        task2Text: newText,
-        task2WordCount: wordCount,
-      });
+      localTextsRef.current.task2Text = newText;
+      setLocalTask2Text(newText);
+    }
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (immediate) {
+      flushToParent();
+    } else {
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        flushToParent();
+      }, 500);
     }
   };
 
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    updateCurrentTaskText(e.target.value);
+    updateCurrentTaskText(e.target.value, false);
   };
 
   const handleInsertPhrase = (phraseEn: string) => {
@@ -244,11 +316,12 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
         : phraseEn.startsWith('\n')
         ? ''
         : ' ';
-    updateCurrentTaskText(`${trimmed}${separator}${phraseEn}`);
+    updateCurrentTaskText(`${trimmed}${separator}${phraseEn}`, true);
   };
 
   const handleRunAiCoach = async () => {
     if (isCoaching) return;
+    flushToParent();
     const trimmed = currentText.trim();
     if (countWords(trimmed) < 10) {
       setCoachError(
@@ -259,10 +332,16 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
 
     setIsCoaching(true);
     setCoachError(null);
+    coachAbortRef.current?.abort();
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
     try {
       const response = await fetch('/api/ai/coach-writing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           taskNumber: task.partNumber,
           promptText: `${task.instruction || ''}\n${task.stimulusText || ''}`.trim(),
@@ -272,7 +351,16 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
         }),
       });
       if (!response.ok) {
-        throw new Error('Không thể kết nối máy chủ chấm bài AI.');
+        let serverMsg = '';
+        try {
+          const errJson = await response.json();
+          serverMsg = errJson?.error || errJson?.message || '';
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(
+          serverMsg || `Máy chủ chấm AI tạm thời bận (mã ${response.status}). Vui lòng thử lại sau vài giây.`
+        );
       }
       const data: InStageWritingCoachResult = await response.json();
       setCoachResultByTask((prev) => ({
@@ -280,8 +368,18 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
         [activeTaskIndex]: data,
       }));
     } catch (err: any) {
-      setCoachError(err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.');
+      if (err?.name === 'AbortError') {
+        setCoachError(
+          'Hết thời gian chờ phản hồi từ Giám khảo AI (quá 45 giây). Vui lòng kiểm tra kết nối mạng và bấm thử lại.'
+        );
+      } else {
+        setCoachError(err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.');
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+      }
       setIsCoaching(false);
     }
   };
@@ -300,11 +398,13 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
         ? `${currentText.trim()}\n${impTrim}`
         : impTrim;
     }
-    updateCurrentTaskText(updatedText);
+    updateCurrentTaskText(updatedText, true);
     setAppliedCorrections((prev) => ({ ...prev, [corrKey]: true }));
   };
 
-  const wordCount = activeTaskIndex === 0 ? submission.task1WordCount : submission.task2WordCount;
+  const task1WordCount = useMemo(() => countWords(localTask1Text), [localTask1Text, countWords]);
+  const task2WordCount = useMemo(() => countWords(localTask2Text), [localTask2Text, countWords]);
+  const wordCount = activeTaskIndex === 0 ? task1WordCount : task2WordCount;
   const isUnder = wordCount < task.minWords;
 
   const currentTimerSeconds = activeTaskIndex === 0 ? task1SecondsLeft : task2SecondsLeft;
@@ -442,7 +542,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
             )}
 
             {activeTasks.map((t, idx) => {
-              const words = idx === 0 ? submission.task1WordCount : submission.task2WordCount;
+              const words = idx === 0 ? task1WordCount : task2WordCount;
               const meetsCriteria = words >= t.minWords;
 
               return (
@@ -499,9 +599,11 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
           </div>
 
           <div className="space-y-2 font-serif text-slate-900 dark:text-slate-100">
-            <p className="text-sm font-bold leading-relaxed">
-              You should spend about {task.partNumber === 1 ? '20' : '40'} minutes on this task.
-            </p>
+            {!(task.instruction || '').toLowerCase().includes('you should spend about') && (
+              <p className="text-sm font-bold leading-relaxed">
+                You should spend about {task.partNumber === 1 ? '20' : '40'} minutes on this task.
+              </p>
+            )}
             <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200">
               {task.instruction}
             </p>
@@ -648,7 +750,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                     {isCoaching ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Đang chấm AI 4 tiêu chí...</span>
+                        <span>AI đang chấm, có thể mất 20–40 giây...</span>
                       </>
                     ) : (
                       <>
@@ -770,6 +872,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               readOnly={isReviewMode}
               value={currentText}
               onChange={handleTextChange}
+              onBlur={flushToParent}
               placeholder={
                 activeTaskIndex === 0
                   ? 'Dear Uncle Hung,\n\nI hope you and your family are doing well. I am writing this email in response to...'
@@ -1005,7 +1108,10 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onProceedToReview}
+                    onClick={() => {
+                      flushToParent();
+                      onProceedToReview();
+                    }}
                     className="btn-duo-green inline-flex items-center gap-1.5 rounded-2xl px-6 py-3 text-xs font-black cursor-pointer"
                   >
                     <CheckCircle2 className="h-4 w-4" />

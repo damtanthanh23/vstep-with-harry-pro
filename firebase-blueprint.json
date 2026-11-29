@@ -128,6 +128,10 @@
       "schema": "InProgressAttempt",
       "description": "Sub-collection of active in-progress drafts"
     },
+    "/users/{userId}/practiceAudit/{testId}": {
+      "schema": "InProgressAttempt",
+      "description": "Sub-collection of per-question practice mode audit answers and timestamps"
+    },
     "/users/{userId}/vocabSrs/{docId}": {
       "schema": "UserProfile",
       "description": "Sub-collection storing user Anki SM-2 spaced repetition state"
@@ -135,6 +139,10 @@
     "/users/{userId}/vocab_decks/{deckId}": {
       "schema": "UserProfile",
       "description": "User personal vocabulary notebooks and custom decks"
+    },
+    "/users/{userId}/vocab_state/{stateId}": {
+      "schema": "UserProfile",
+      "description": "User vocabulary SRS main state and mistakes_notebook documents"
     },
     "/vocab_b1_topics/{topicId}": {
       "schema": "Test",

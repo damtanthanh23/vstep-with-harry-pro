@@ -156,12 +156,7 @@ export async function enrichStudentsFromSubcollections(
     (s) =>
       s.uid &&
       !s.uid.startsWith('demo_') &&
-      (forceRefresh || !enrichedStudentUids.has(s.uid)) &&
-      (forceRefresh ||
-        s.totalExamAttempts === undefined ||
-        s.totalExamAttempts === 0 ||
-        s.activeDraftSummary === undefined ||
-        !s.vocabStats)
+      (forceRefresh || !enrichedStudentUids.has(s.uid))
   );
 
   if (candidates.length === 0) return;
@@ -174,30 +169,42 @@ export async function enrichStudentsFromSubcollections(
       const patch: Partial<UserProfile> = {};
       const firestorePatch: Record<string, any> = {};
 
-      // 1. Check attempts subcollection if totalExamAttempts is missing, 0, or forced
-      if (st.totalExamAttempts === undefined || st.totalExamAttempts === 0 || forceRefresh) {
+      // 1. ALWAYS read users/{uid}/attempts (ordered by completedAt desc) as the authoritative source of truth
+      try {
+        let attSnap;
         try {
-          const attSnap = await getDocs(collection(db, 'users', st.uid, 'attempts'));
-          if (attSnap.size > 0) {
-            let bestBand = 0;
-            let bestRaw = 0;
-            let latestAt = 0;
-            let latestTitle = 'Bài thi VSTEP';
-            attSnap.forEach((docSnap) => {
-              const att = docSnap.data() as UserExamAttempt;
-              const raw = Number(att.score) || 0;
-              const tot = Number(att.totalQuestions) || 75;
-              const band =
-                typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-                  ? att.vstepBandScore
-                  : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-              if (band > bestBand) bestBand = band;
-              if (raw > bestRaw) bestRaw = raw;
-              if ((att.completedAt || 0) >= latestAt) {
-                latestAt = att.completedAt || Date.now();
-                latestTitle = resolveTestTitle(att.testId, att.testTitle);
-              }
-            });
+          attSnap = await getDocs(
+            query(collection(db, 'users', st.uid, 'attempts'), orderBy('completedAt', 'desc'))
+          );
+        } catch {
+          attSnap = await getDocs(collection(db, 'users', st.uid, 'attempts'));
+        }
+        if (attSnap.size > 0) {
+          let bestBand = 0;
+          let bestRaw = 0;
+          let latestAt = 0;
+          let latestTitle = 'Bài thi VSTEP';
+          attSnap.forEach((docSnap) => {
+            const att = docSnap.data() as UserExamAttempt;
+            const raw = Number(att.score) || 0;
+            const tot = Number(att.totalQuestions) || 75;
+            const band =
+              typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
+                ? att.vstepBandScore
+                : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
+            if (band > bestBand) bestBand = band;
+            if (raw > bestRaw) bestRaw = raw;
+            if ((att.completedAt || 0) >= latestAt) {
+              latestAt = att.completedAt || Date.now();
+              latestTitle = resolveTestTitle(att.testId, att.testTitle);
+            }
+          });
+          if (
+            st.totalExamAttempts !== attSnap.size ||
+            st.bestVstepBandScore !== bestBand ||
+            st.lastAttemptAt !== latestAt ||
+            forceRefresh
+          ) {
             patch.totalExamAttempts = attSnap.size;
             patch.bestVstepBandScore = bestBand;
             patch.bestRawScore = bestRaw;
@@ -211,12 +218,12 @@ export async function enrichStudentsFromSubcollections(
               lastTestTitle: latestTitle,
             });
             anyChanged = true;
-          } else {
-            patch.totalExamAttempts = 0;
           }
-        } catch (err) {
-          console.warn(`Could not read attempts subcollection for ${st.uid}:`, err);
+        } else if (st.totalExamAttempts === undefined) {
+          patch.totalExamAttempts = 0;
         }
+      } catch (err) {
+        console.warn(`[StudentManagement] Could not read attempts subcollection for ${st.uid}:`, err);
       }
 
       // 2. Check inProgress subcollection if activeDraftSummary is missing or forced
@@ -681,8 +688,10 @@ export function subscribeToStudentAttempts(
     }
   };
 
+  const attemptsQuery = query(attemptsCol, orderBy('completedAt', 'desc'));
+
   const unsub = onSnapshot(
-    attemptsCol,
+    attemptsQuery,
     (snap) => {
       processAttemptsSnap(snap);
     },
@@ -698,6 +707,44 @@ export function subscribeToStudentAttempts(
   );
 
   return unsub;
+}
+
+/**
+ * Fetches full attempts from users/{uid}/attempts (authoritative subcollection)
+ * plus guest_submissions for class-wide analytics (most-missed questions, etc.)
+ * so analytics never depend on lightweight users/{uid}.recentAttempts summaries.
+ */
+export async function fetchAllAttemptsForClassAnalytics(
+  students: UserProfile[],
+  guestSubmissions: GuestSubmission[]
+): Promise<UserExamAttempt[]> {
+  const realStudents = students.filter((s) => s.uid && !s.uid.startsWith('demo_'));
+  const results: UserExamAttempt[] = [];
+
+  await Promise.all(
+    realStudents.map(async (st) => {
+      try {
+        const snap = await getDocs(collection(db, 'users', st.uid, 'attempts'));
+        snap.forEach((d) => {
+          const data = d.data() as UserExamAttempt;
+          if (data) results.push({ ...data, attemptId: d.id });
+        });
+      } catch {
+        // Fallback to any embedded summaries if subcollection read fails
+        if (Array.isArray(st.recentAttempts)) {
+          results.push(...st.recentAttempts);
+        }
+      }
+    })
+  );
+
+  guestSubmissions.forEach((sub) => {
+    if (sub.attempt) {
+      results.push(sub.attempt);
+    }
+  });
+
+  return results;
 }
 
 /**

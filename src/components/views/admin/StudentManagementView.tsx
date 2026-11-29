@@ -51,6 +51,7 @@ import {
   resolveTestTitle,
   updateStudentRole,
   forceRefreshAllStudentsFromCloud,
+  fetchAllAttemptsForClassAnalytics,
   DEMO_STUDENTS,
   SUPER_ADMIN_EMAILS,
 } from '../../../services/studentManagementService';
@@ -95,6 +96,7 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
   const [roleFilter, setRoleFilter] = useState<RoleFilterType>('all');
   const [activityFilter, setActivityFilter] = useState<ActivityFilterType>('all');
   const [selectedStudent, setSelectedStudent] = useState<UserProfile | null>(null);
+  const [classAnalyticsAttempts, setClassAnalyticsAttempts] = useState<any[]>([]);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
@@ -162,6 +164,20 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
       return (b.lastActiveAt || b.createdAt || 0) - (a.lastActiveAt || a.createdAt || 0);
     });
   }, [realStudents, showDemoStudents]);
+
+  // Load authoritative attempts from users/{uid}/attempts + guest_submissions for class-wide mistake analytics
+  useEffect(() => {
+    if (!canManageExams || (realStudents.length === 0 && guestSubmissions.length === 0)) return;
+    let cancelled = false;
+    fetchAllAttemptsForClassAnalytics(realStudents, guestSubmissions)
+      .then((list) => {
+        if (!cancelled) setClassAnalyticsAttempts(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageExams, realStudents, guestSubmissions]);
 
   // Manual refresh trigger with deep Firestore subcollection scan
   const handleManualRefresh = async () => {
@@ -539,65 +555,69 @@ try {
   }
 
   return (
-    <div className="space-y-6 pb-20">
-      {/* Top Header Banner with Live Counter */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#4BB302] to-[#3C8C02] p-6 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
+    <div className="space-y-6 pb-20 min-w-0 max-w-full overflow-x-hidden">
+      {/* Top Header Banner with Live Counter — Responsive Stack without Button Overflow */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#4BB302] to-[#3C8C02] p-5 sm:p-6 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-col gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white text-xs font-black uppercase tracking-wider backdrop-blur-xs">
-              <Users className="h-3.5 w-3.5" />
+              <Users className="h-3.5 w-3.5 shrink-0" />
               <span>Quản Lý Học Viên &amp; Phân Quyền 360°</span>
             </div>
 
             {/* Live Firestore WebSocket status with Online, InProgress & Submitted counters */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/25 border border-white/20 text-white text-xs font-bold backdrop-blur-xs">
-              <span className={`h-2.5 w-2.5 rounded-full ${isRealtimeConnected ? 'bg-lime-400 animate-pulse' : 'bg-amber-400'}`} />
-              <span className="tabular-nums">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/25 border border-white/20 text-white text-xs font-bold backdrop-blur-xs max-w-full">
+              <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${isRealtimeConnected ? 'bg-lime-400 animate-pulse' : 'bg-amber-400'}`} />
+              <span className="tabular-nums truncate">
                 {isRealtimeConnected
-                  ? `Live Firestore: ${realStudents.length} học viên thật · ${onlineCount} đang Online · ${stats.inProgressCount} đang làm bài · ${stats.totalSubmittedAttempts} lượt đã nộp`
+                  ? `Live Firestore: ${realStudents.length} học viên thật · ${onlineCount} Online · ${stats.inProgressCount} đang làm · ${stats.totalSubmittedAttempts} lượt nộp`
                   : 'Đang kết nối Firestore...'}
               </span>
             </div>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight leading-snug">
             Hồ Sơ Học Viên &amp; Tiến Trình Học Tập 360°
           </h1>
-          <p className="text-xs sm:text-sm text-lime-100 font-semibold mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-lime-100 font-semibold mt-1 max-w-3xl leading-relaxed">
             Giám sát thời gian thực hoạt động online, mục tiêu điểm số 4 kỹ năng VSTEP (Listening, Reading, Writing, Speaking), biểu đồ tiến trình điểm thi và kho từ vựng Anki của từng học viên.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start md:self-auto shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={handleExportClassCsv}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-[#FFC800] hover:bg-[#FFD426] text-slate-900 font-black text-xs transition-all cursor-pointer border-2 border-amber-300 border-b-4 border-b-[#E5B400] active:border-b-0 active:translate-y-1"
             title="Xuất bảng điểm, mục tiêu và tiến độ học viên ra file CSV/Excel (hỗ trợ Tiếng Việt)"
           >
-            <Download className="h-4 w-4 text-slate-900" />
+            <Download className="h-4 w-4 text-slate-900 shrink-0" />
             <span>Xuất Báo Cáo Lớp Học (CSV/Excel)</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowExportPromptModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-950/60 hover:bg-emerald-950/80 text-lime-200 font-black text-xs backdrop-blur-xs transition-all cursor-pointer border-2 border-lime-300/40 border-b-4 border-b-emerald-950 active:border-b-0 active:translate-y-1"
-            title="Xuất Prompt kèm sẵn API Key & Database ID thật của hệ thống VSTEP"
-          >
-            <ClipboardList className="h-4 w-4 text-lime-300" />
-            <span>📋 Xuất Prompt &amp; Config Thật cho AI</span>
-          </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowExportPromptModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-950/60 hover:bg-emerald-950/80 text-lime-200 font-black text-xs backdrop-blur-xs transition-all cursor-pointer border-2 border-lime-300/40 border-b-4 border-b-emerald-950 active:border-b-0 active:translate-y-1"
+              title="Chỉ dành cho Super Admin: Xuất Prompt & Config kết nối AI"
+            >
+              <ClipboardList className="h-4 w-4 text-lime-300 shrink-0" />
+              <span>Xuất Prompt &amp; Config cho AI</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setShowDiagnosticModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-black text-xs backdrop-blur-xs transition-all cursor-pointer border-2 border-white/30 border-b-4 border-b-black/25 active:border-b-0 active:translate-y-1"
-            title="Xem hướng dẫn kết nối học viên từ trang web Vercel"
-          >
-            <HelpCircle className="h-4 w-4" />
-            <span>Kết nối Vercel &amp; Domain</span>
-          </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowDiagnosticModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-black text-xs backdrop-blur-xs transition-all cursor-pointer border-2 border-white/30 border-b-4 border-b-black/25 active:border-b-0 active:translate-y-1"
+              title="Chỉ dành cho Super Admin: Hướng dẫn kết nối Vercel & Domain"
+            >
+              <HelpCircle className="h-4 w-4 shrink-0" />
+              <span>Kết nối Vercel &amp; Domain</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -605,7 +625,7 @@ try {
             disabled={isLoading}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white text-[#3C8C02] hover:bg-lime-50 font-black text-xs border-2 border-white border-b-4 border-b-[#D7FFB8] transition-all cursor-pointer active:border-b-0 active:translate-y-1"
           >
-            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
           </button>
         </div>
@@ -687,23 +707,54 @@ try {
         </div>
       )}
 
-      {/* Class-Wide Bottleneck Analytics: Top Most-Missed Questions Across All Students */}
+      {/* Class-Wide Bottleneck Analytics: Deduplicated Most-Missed Questions From Authoritative Attempts */}
       {(() => {
-        const missCounts: Record<string, { testId: string; testTitle: string; qNum: number; wrongCount: number; totalAnswered: number; mostChosenWrong: Record<string, number> }> = {};
-        allStudents.forEach((stu) => {
-          const recents = Array.isArray(stu.recentAttempts) ? stu.recentAttempts : [];
-          recents.forEach((att) => {
-            if (!att.answers) return;
-            const tId = att.testId || 'test-1';
-            const tTitle = resolveTestTitle(tId, att.testTitle);
+        const formatShortTestLabel = (fullTitle: string, testId: string): string => {
+          const match = fullTitle.match(/(?:Test|Đề)\s*\d+/i);
+          if (match) return match[0].replace(/\s+/g, ' ');
+          if (fullTitle.length <= 22) return fullTitle;
+          return `${fullTitle.slice(0, 20).trim()}…`;
+        };
+
+        const missCounts: Record<
+          string,
+          {
+            testId: string;
+            testTitle: string;
+            shortTitle: string;
+            qNum: number;
+            wrongCount: number;
+            totalAnswered: number;
+            mostChosenWrong: Record<string, number>;
+          }
+        > = {};
+
+        // Deduplicate by attemptId before aggregating so no attempt or question is double-counted
+        const seenAttemptIds = new Set<string>();
+        const uniqueAttempts = classAnalyticsAttempts.filter((att) => {
+          if (!att) return false;
+          const id = att.attemptId || `${att.testId}_${att.completedAt}`;
+          if (seenAttemptIds.has(id)) return false;
+          seenAttemptIds.add(id);
+          return true;
+        });
+
+        uniqueAttempts.forEach((att) => {
+          const rawTestId = att.testId || 'test-1';
+          const normalizedTestId = rawTestId === 'vstep_test_1' ? 'test-1' : rawTestId;
+          const tTitle = resolveTestTitle(rawTestId, att.testTitle);
+          const shortTitle = formatShortTestLabel(tTitle, normalizedTestId);
+
+          if (att.answers && typeof att.answers === 'object') {
             Object.entries(att.answers).forEach(([qStr, ans]) => {
               const qNum = Number(qStr);
-              if (isNaN(qNum) || !ans) return;
-              const key = `${tId}__${qNum}`;
+              if (Number.isNaN(qNum) || !ans) return;
+              const key = `${normalizedTestId}::${qNum}`;
               if (!missCounts[key]) {
                 missCounts[key] = {
-                  testId: tId,
+                  testId: rawTestId,
                   testTitle: tTitle,
+                  shortTitle,
                   qNum,
                   wrongCount: 0,
                   totalAnswered: 0,
@@ -715,43 +766,36 @@ try {
               missCounts[key].mostChosenWrong[normAns] =
                 (missCounts[key].mostChosenWrong[normAns] || 0) + 1;
             });
-          });
-        });
+          }
 
-        // Also aggregate from practiceAuditLogs where isCorrect === false
-        allStudents.forEach((stu) => {
-          const recents = Array.isArray(stu.recentAttempts) ? stu.recentAttempts : [];
-          recents.forEach((att) => {
-            const tId = att.testId || 'test-1';
-            const tTitle = resolveTestTitle(tId, att.testTitle);
-            if (Array.isArray(att.practiceAuditLogs)) {
-              att.practiceAuditLogs.forEach((log) => {
-                if (!log.isCorrect) {
-                  const key = `${tId}__${log.qId}`;
-                  if (!missCounts[key]) {
-                    missCounts[key] = {
-                      testId: tId,
-                      testTitle: tTitle,
-                      qNum: log.qId,
-                      wrongCount: 0,
-                      totalAnswered: 0,
-                      mostChosenWrong: {},
-                    };
-                  }
-                  missCounts[key].wrongCount += 1;
-                  missCounts[key].totalAnswered = Math.max(
-                    missCounts[key].totalAnswered,
-                    missCounts[key].wrongCount
-                  );
+          if (Array.isArray(att.practiceAuditLogs)) {
+            att.practiceAuditLogs.forEach((log: any) => {
+              if (!log?.isCorrect && typeof log?.qId === 'number') {
+                const key = `${normalizedTestId}::${log.qId}`;
+                if (!missCounts[key]) {
+                  missCounts[key] = {
+                    testId: rawTestId,
+                    testTitle: tTitle,
+                    shortTitle,
+                    qNum: log.qId,
+                    wrongCount: 0,
+                    totalAnswered: 0,
+                    mostChosenWrong: {},
+                  };
                 }
-              });
-            }
-          });
+                missCounts[key].wrongCount += 1;
+                missCounts[key].totalAnswered = Math.max(
+                  missCounts[key].totalAnswered,
+                  missCounts[key].wrongCount
+                );
+              }
+            });
+          }
         });
 
         const topHotspots = Object.values(missCounts)
           .filter((item) => item.totalAnswered > 0)
-          .sort((a, b) => b.wrongCount - a.wrongCount || b.totalAnswered - a.totalAnswered)
+          .sort((a, b) => b.wrongCount - a.wrongCount || b.totalAnswered - a.totalAnswered || a.qNum - b.qNum)
           .slice(0, 8);
 
         if (topHotspots.length === 0) return null;
@@ -760,7 +804,7 @@ try {
           <div className="rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 border-2 border-[#E5E5E5] dark:border-slate-800 border-b-4 border-b-[#CECECE] dark:border-b-slate-950 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-[#FF4B4B] flex items-center justify-center">
+                <div className="h-8 w-8 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-[#FF4B4B] flex items-center justify-center shrink-0">
                   <BarChart2 className="h-4 w-4" />
                 </div>
                 <div>
@@ -768,38 +812,38 @@ try {
                     Thống Kê Câu Hỏi Toàn Lớp Tương Tác &amp; Hay Nhầm Nhất (Gợi ý Chữa Bài Trên Lớp)
                   </h3>
                   <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Tổng hợp tự động từ lịch sử bài nộp của học viên để Giáo viên ưu tiên giải thích kỹ trên lớp
+                    Tổng hợp tự động từ lịch sử bài nộp thật (đã gộp trùng theo đề + số câu) để Giáo viên ưu tiên chữa bài
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {topHotspots.map((item) => {
                 const topChoice = Object.entries(item.mostChosenWrong).sort((a, b) => b[1] - a[1])[0];
                 const skillLabel = item.qNum <= 35 ? 'Listening' : 'Reading';
                 return (
                   <div
-                    key={`${item.testId}_${item.qNum}`}
+                    key={`${item.testId}::${item.qNum}`}
                     onClick={() => onOpenTest?.(item.testId)}
-                    className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-[#FF4B4B] transition-all cursor-pointer"
-                    title={`${item.testTitle} · Bấm để mở đề thi`}
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-[#FF4B4B] transition-all cursor-pointer min-w-0"
+                    title={`${item.testTitle} — Câu ${item.qNum} · Bấm để mở đề thi`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-black text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] font-black text-slate-500 dark:text-slate-400 gap-1">
                       <span>Câu {item.qNum}</span>
                       <span className={item.qNum <= 35 ? 'text-[#1CB0F6]' : 'text-[#FF9600]'}>
                         {skillLabel}
                       </span>
                     </div>
-                    <div className="text-xs font-black text-slate-900 dark:text-white truncate mt-0.5">
-                      {item.testTitle}
+                    <div className="text-xs font-black text-slate-900 dark:text-white truncate mt-1">
+                      {item.shortTitle}
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[10px] font-bold tabular-nums">
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] font-bold tabular-nums flex-wrap">
                       <span className="text-[#FF4B4B]">
                         {item.wrongCount > 0 ? `Sai: ${item.wrongCount} lượt` : `${item.totalAnswered} lượt làm`}
                       </span>
                       {topChoice && (
-                        <span className="px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-black">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-black">
                           Hay chọn {topChoice[0]}
                         </span>
                       )}
@@ -1472,8 +1516,13 @@ try {
 
                 {/* 6. Bottom Card Actions */}
                 <div className="pt-3.5 mt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  {/* Role selector dropdown for Super Admin & Admins */}
-                  {isSuperAdmin || (isAdmin && !isSuper) ? (
+                  {/* Role selector dropdown — Locked for Super Admin & self so Super Admin cannot self-demote */}
+                  {isSuper ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 rounded-2xl">
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Super Admin (Cố định)</span>
+                    </span>
+                  ) : (isSuperAdmin || isAdmin) && !isMe ? (
                     <select
                       value={st.role || 'student'}
                       onChange={(e) => handleRoleChange(st.uid, e.target.value as UserRole)}

@@ -4,11 +4,39 @@ import { ExamSection } from '../types/exam';
 
 interface SectionTransitionViewProps {
   section: ExamSection;
+  selectedParts?: string[];
+  sectionQuestionsCount?: number;
   onProceed: () => void;
 }
 
+const LISTENING_PART_INFO: Record<string, { label: string; count: number; mins: number }> = {
+  L1: { label: 'Part 1: 8 Short Announcements (Q1–8)', count: 8, mins: 10 },
+  L2: { label: 'Part 2: 3 Conversations (Q9–20)', count: 12, mins: 14 },
+  L3: { label: 'Part 3: 3 Talks/Lectures (Q21–35)', count: 15, mins: 16 },
+};
+
+const READING_PART_INFO: Record<string, { label: string; count: number; mins: number }> = {
+  R1: { label: 'Passage 1 (Q1–10)', count: 10, mins: 15 },
+  R2: { label: 'Passage 2 (Q11–20)', count: 10, mins: 15 },
+  R3: { label: 'Passage 3 (Q21–30)', count: 10, mins: 15 },
+  R4: { label: 'Passage 4 (Q31–40)', count: 10, mins: 15 },
+};
+
+const WRITING_PART_INFO: Record<string, { label: string; mins: number }> = {
+  W1: { label: 'Task 1: Letter / Email Writing (≥ 120 words, weight 1/3)', mins: 20 },
+  W2: { label: 'Task 2: Essay Writing (≥ 250 words, weight 2/3)', mins: 40 },
+};
+
+const SPEAKING_PART_INFO: Record<string, { label: string; mins: number }> = {
+  S1: { label: "Part 1: Social Interaction (3')", mins: 3 },
+  S2: { label: "Part 2: Solution Discussion (4')", mins: 4 },
+  S3: { label: "Part 3: Topic Development & Mind-map (5')", mins: 5 },
+};
+
 export const SectionTransitionView: React.FC<SectionTransitionViewProps> = ({
   section,
+  selectedParts,
+  sectionQuestionsCount,
   onProceed,
 }) => {
   const isListening = section === 'LISTENING';
@@ -16,23 +44,57 @@ export const SectionTransitionView: React.FC<SectionTransitionViewProps> = ({
   const isSpeaking = section === 'SPEAKING';
 
   const getSectionTitle = () => {
-    if (isListening) return 'SKILL 1: LISTENING (35 QUESTIONS · 40 MINUTES)';
-    if (isWriting) return 'SKILL 3: WRITING (2 TASKS · 60 MINUTES)';
-    if (isSpeaking) return 'SKILL 4: SPEAKING (3 PARTS · 12 MINUTES)';
-    return 'SKILL 2: READING (4 PASSAGES · 40 QUESTIONS · 60 MINUTES)';
+    if (isListening) {
+      const lParts = (selectedParts || ['L1', 'L2', 'L3']).filter((p) => p in LISTENING_PART_INFO);
+      const active = lParts.length > 0 ? lParts : ['L1', 'L2', 'L3'];
+      const qCount =
+        typeof sectionQuestionsCount === 'number' && sectionQuestionsCount > 0
+          ? sectionQuestionsCount
+          : active.reduce((acc, k) => acc + LISTENING_PART_INFO[k].count, 0);
+      const mins = active.reduce((acc, k) => acc + LISTENING_PART_INFO[k].mins, 0);
+      return `SKILL 1: LISTENING (${active.length} ${active.length === 1 ? 'PART' : 'PARTS'} · ${qCount} QUESTIONS · ~${mins} MINUTES)`;
+    }
+    if (isWriting) {
+      const wParts = (selectedParts || ['W1', 'W2']).filter((p) => p in WRITING_PART_INFO);
+      const active = wParts.length > 0 ? wParts : ['W1', 'W2'];
+      const mins = active.reduce((acc, k) => acc + WRITING_PART_INFO[k].mins, 0);
+      return `SKILL 3: WRITING (${active.length} ${active.length === 1 ? 'TASK' : 'TASKS'} · ${mins} MINUTES)`;
+    }
+    if (isSpeaking) {
+      const sParts = (selectedParts || ['S1', 'S2', 'S3']).filter((p) => p in SPEAKING_PART_INFO);
+      const active = sParts.length > 0 ? sParts : ['S1', 'S2', 'S3'];
+      const mins = active.reduce((acc, k) => acc + SPEAKING_PART_INFO[k].mins, 0);
+      return `SKILL 4: SPEAKING (${active.length} ${active.length === 1 ? 'PART' : 'PARTS'} · ${mins} MINUTES)`;
+    }
+    const rParts = (selectedParts || ['R1', 'R2', 'R3', 'R4']).filter((p) => p in READING_PART_INFO);
+    const active = rParts.length > 0 ? rParts : ['R1', 'R2', 'R3', 'R4'];
+    const qCount =
+      typeof sectionQuestionsCount === 'number' && sectionQuestionsCount > 0
+        ? sectionQuestionsCount
+        : active.reduce((acc, k) => acc + READING_PART_INFO[k].count, 0);
+    const mins = active.reduce((acc, k) => acc + READING_PART_INFO[k].mins, 0);
+    return `SKILL 2: READING (${active.length} ${active.length === 1 ? 'PASSAGE' : 'PASSAGES'} · ${qCount} QUESTIONS · ${mins} MINUTES)`;
   };
 
   const getSectionSubtitle = () => {
     if (isListening) {
-      return 'Part 1: 8 Short Announcements (Q1–8) · Part 2: 3 Conversations (Q9–20) · Part 3: 3 Talks/Lectures (Q21–35)';
+      const lParts = (selectedParts || ['L1', 'L2', 'L3']).filter((p) => p in LISTENING_PART_INFO);
+      const active = lParts.length > 0 ? lParts : ['L1', 'L2', 'L3'];
+      return active.map((k) => LISTENING_PART_INFO[k].label).join(' · ');
     }
     if (isWriting) {
-      return 'Task 1: Letter / Email Writing (≥ 120 words, weight 1/3) · Task 2: Essay Writing (≥ 250 words, weight 2/3)';
+      const wParts = (selectedParts || ['W1', 'W2']).filter((p) => p in WRITING_PART_INFO);
+      const active = wParts.length > 0 ? wParts : ['W1', 'W2'];
+      return active.map((k) => WRITING_PART_INFO[k].label).join(' · ');
     }
     if (isSpeaking) {
-      return "Part 1: Social Interaction (3') · Part 2: Solution Discussion (4') · Part 3: Topic Development & Mind-map (5')";
+      const sParts = (selectedParts || ['S1', 'S2', 'S3']).filter((p) => p in SPEAKING_PART_INFO);
+      const active = sParts.length > 0 ? sParts : ['S1', 'S2', 'S3'];
+      return active.map((k) => SPEAKING_PART_INFO[k].label).join(' · ');
     }
-    return '4 Academic Reading Passages (Passage 1–4) · 10 Multiple-Choice Questions (A, B, C, D) per Passage';
+    const rParts = (selectedParts || ['R1', 'R2', 'R3', 'R4']).filter((p) => p in READING_PART_INFO);
+    const active = rParts.length > 0 ? rParts : ['R1', 'R2', 'R3', 'R4'];
+    return `${active.map((k) => READING_PART_INFO[k].label).join(' · ')} · 10 Multiple-Choice Questions (A, B, C, D) per Passage`;
   };
 
   const getButtonText = () => {

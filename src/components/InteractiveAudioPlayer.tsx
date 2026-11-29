@@ -30,6 +30,9 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
 }) => {
   const [isPlaying, setIsPlaying] = useState(examAudioManager.isPlaying());
   const [isLoadingAudio, setIsLoadingAudio] = useState(examAudioManager.isLoadingAudio());
+  const [isSpeechFallback, setIsSpeechFallback] = useState(
+    examAudioManager.isUsingSpeechFallback()
+  );
   const [hasMissingAudioError, setHasMissingAudioError] = useState(
     examAudioManager.hasMissingAudioError()
   );
@@ -45,6 +48,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
     const unsubscribe = examAudioManager.subscribe(() => {
       setIsPlaying(examAudioManager.isPlaying());
       setIsLoadingAudio(examAudioManager.isLoadingAudio());
+      setIsSpeechFallback(examAudioManager.isUsingSpeechFallback());
       setHasMissingAudioError(examAudioManager.hasMissingAudioError());
       setCurrentTime(examAudioManager.getCurrentTime());
       setDuration(examAudioManager.getDuration());
@@ -103,9 +107,11 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
 
   return (
     <div
-      className={`relative flex items-center gap-2 sm:gap-2.5 rounded-2xl bg-white/95 px-3 py-1.5 shadow-sm border-2 border-b-4 ${
+      className={`relative flex items-center gap-1.5 sm:gap-2 rounded-2xl bg-white/95 px-2.5 py-1 shadow-sm border-2 border-b-4 min-w-0 max-w-full ${
         hasMissingAudioError
           ? 'border-[#FF9600] border-b-[#E58700]'
+          : isSpeechFallback
+          ? 'border-[#1CB0F6] border-b-[#1899D6]'
           : 'border-[#46A302] border-b-[#2B6600]'
       } text-slate-800 ${isCompact ? 'text-xs' : 'text-sm'}`}
     >
@@ -114,11 +120,13 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
         type="button"
         onClick={() => examAudioManager.togglePlay()}
         disabled={isLoadingAudio}
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white border-2 border-b-4 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer ${
+        className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl text-white border-2 border-b-4 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer ${
           isLoadingAudio
             ? 'bg-[#1CB0F6] border-[#1899D6] border-b-[#0E74A5] opacity-85 cursor-wait'
             : hasMissingAudioError
             ? 'bg-[#FF9600] hover:bg-[#FFA826] border-[#E58700] border-b-[#B86B00]'
+            : isSpeechFallback
+            ? 'bg-[#1CB0F6] hover:bg-[#29B9FF] border-[#1899D6] border-b-[#0E74A5]'
             : 'bg-[#58CC02] hover:bg-[#61E002] border-[#46A302] border-b-[#2B6600]'
         }`}
         title={
@@ -126,24 +134,28 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
             ? 'Đang tải file MP3 từ Cloud...'
             : hasMissingAudioError
             ? 'Chưa tải được file MP3 (Bấm để thử tải lại từ Cloud)'
+            : isSpeechFallback
+            ? isPlaying
+              ? 'Tạm dừng giọng đọc máy (en-US)'
+              : 'Phát giọng đọc máy từ transcript (en-US)'
             : isPlaying
             ? 'Tạm dừng audio'
             : 'Phát audio'
         }
       >
         {isLoadingAudio ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : isPlaying ? (
-          <Pause className="h-4 w-4" />
+          <Pause className="h-3.5 w-3.5" />
         ) : (
-          <Play className="h-4 w-4 ml-0.5" />
+          <Play className="h-3.5 w-3.5 ml-0.5" />
         )}
       </button>
 
-      {/* Audio Track Mode Badge (if per-part or named) */}
-      {(audioBadgeLabel || customAudioName) && (
+      {/* Audio Track Mode Badge (only on 2xl when real MP3 is loaded) */}
+      {!isSpeechFallback && !hasMissingAudioError && (audioBadgeLabel || customAudioName) && (
         <span
-          className="hidden xl:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8]/60 border border-[#58CC02] px-2 py-0.5 text-[10px] font-black text-[#2B6600] max-w-[125px] truncate"
+          className="hidden 2xl:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8]/60 border border-[#58CC02] px-2 py-0.5 text-[10px] font-black text-[#2B6600] max-w-[110px] truncate shrink-0"
           title={customAudioName || audioBadgeLabel}
         >
           <Headphones className="h-3 w-3 shrink-0 text-[#58CC02]" />
@@ -151,81 +163,95 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
         </span>
       )}
 
-      {/* Status Notice when Loading from Cloud or Missing on Cloud */}
+      {/* Status Notice when Loading from Cloud, TTS Fallback, or Missing on Cloud */}
       {isLoadingAudio ? (
-        <div className="flex items-center gap-1.5 rounded-lg bg-[#DDF4FF] border border-[#1CB0F6] px-2.5 py-1 text-[11px] font-black text-[#1899D6]">
+        <div className="flex items-center gap-1.5 rounded-lg bg-[#DDF4FF] border border-[#1CB0F6] px-2 py-0.5 text-[11px] font-black text-[#1899D6] min-w-0">
           <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-[#1CB0F6]" />
-          <span className="truncate">Đang tải MP3 từ Cloud...</span>
+          <span className="truncate max-w-[130px] sm:max-w-[175px]">Đang tải MP3 từ Cloud...</span>
         </div>
       ) : hasMissingAudioError ? (
         <div
-          className="flex items-center gap-1.5 rounded-lg bg-[#FFF4E5] border border-[#FF9600] px-2.5 py-1 text-[11px] font-bold text-amber-900"
+          className="flex items-center gap-1.5 rounded-lg bg-[#FFF4E5] border border-[#FF9600] px-2 py-0.5 text-[11px] font-bold text-amber-900 min-w-0"
           title="Chưa tìm thấy file Audio MP3 cho phần thi này trên Cloud. Giáo viên có thể tải file MP3 hoặc dán link ngoài trong mục Quản lý đề thi."
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FF9600]" />
-          <span className="truncate max-w-[180px] sm:max-w-[250px]">
-            Chưa có file Audio MP3 cho phần thi này
+          <span className="truncate max-w-[115px] sm:max-w-[165px]">
+            Chưa có MP3
           </span>
           <button
             type="button"
             onClick={() => examAudioManager.retryLoadAudio(true)}
-            className="btn-duo-orange inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black cursor-pointer shrink-0"
+            className="btn-duo-orange inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black cursor-pointer shrink-0"
             title="Thử dò tìm và tải lại file MP3 từ Cloud/Server"
           >
             <RefreshCw className="h-2.5 w-2.5" />
-            <span>Tải lại</span>
+            <span className="hidden sm:inline">Tải lại</span>
           </button>
         </div>
       ) : (
         <>
-          {/* Replay 5s */}
+          {isSpeechFallback && (
+            <div
+              className="flex items-center gap-1 rounded-lg bg-[#DDF4FF] border border-[#1CB0F6] px-2 py-0.5 text-[10px] font-black text-[#0E74A5] min-w-0 shrink"
+              title="Đề thi mẫu chưa có file MP3 nên hệ thống tự động đọc script bằng giọng máy tiếng Anh (en-US)."
+            >
+              <Volume2 className="h-3 w-3 shrink-0 text-[#1CB0F6]" />
+              <span className="truncate max-w-[135px] lg:max-w-[200px]">
+                Đang dùng giọng đọc máy (chưa có MP3)
+              </span>
+            </div>
+          )}
+
+          {/* Replay 5s / Prev sentence */}
           <button
             type="button"
             onClick={() => examAudioManager.seekRelative(-5)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
-            title="Lùi 5 giây"
+            className="hidden sm:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
+            title={isSpeechFallback ? 'Lùi 1 câu thoại' : 'Lùi 5 giây'}
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
 
-          {/* Forward 5s */}
+          {/* Forward 5s / Next sentence */}
           <button
             type="button"
             onClick={() => examAudioManager.seekRelative(5)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
-            title="Tiến 5 giây"
+            className="hidden sm:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
+            title={isSpeechFallback ? 'Tiến 1 câu thoại' : 'Tiến 5 giây'}
           >
             <RotateCw className="h-3.5 w-3.5" />
           </button>
 
           {/* Progress Bar & Time */}
-          <div className="flex flex-1 items-center gap-2 min-w-[110px] max-w-[240px]">
-            <span className="font-mono text-[11px] font-black text-slate-600 shrink-0">
-              {formatTime(currentTime)}
-            </span>
-            <input
-              type="range"
-              min="0"
-              max={duration || 100}
-              value={currentTime}
-              onChange={handleSeek}
-              disabled={!duration}
-              className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-[#58CC02] disabled:opacity-50"
-              title="Tua thanh tiến trình"
-            />
-            <span className="font-mono text-[11px] font-bold text-slate-400 shrink-0">
-              {formatTime(duration)}
-            </span>
-          </div>
+          {!isSpeechFallback && (
+            <div className="flex flex-1 items-center gap-1.5 min-w-[85px] max-w-[180px]">
+              <span className="font-mono text-[10px] sm:text-[11px] font-black text-slate-600 shrink-0">
+                {formatTime(currentTime)}
+              </span>
+              <input
+                type="range"
+                min="0"
+                max={duration || 100}
+                value={currentTime}
+                onChange={handleSeek}
+                disabled={!duration}
+                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-[#58CC02] disabled:opacity-50"
+                title="Tua thanh tiến trình"
+              />
+              <span className="font-mono text-[10px] sm:text-[11px] font-bold text-slate-400 shrink-0">
+                {formatTime(duration)}
+              </span>
+            </div>
+          )}
         </>
       )}
 
       {/* Speed Selector opening DOWNWARD */}
-      <div className="relative" ref={speedMenuRef}>
+      <div className="relative shrink-0" ref={speedMenuRef}>
         <button
           type="button"
           onClick={() => setIsSpeedMenuOpen((prev) => !prev)}
-          className="flex items-center gap-1 rounded-xl bg-[#D7FFB8]/60 hover:bg-[#D7FFB8] px-2.5 py-1 text-xs font-black text-[#2B6600] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer"
+          className="flex items-center gap-1 rounded-xl bg-[#D7FFB8]/60 hover:bg-[#D7FFB8] px-2 py-1 text-[11px] font-black text-[#2B6600] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer"
           title="Tốc độ phát (bước nhảy 0.1x)"
         >
           <Gauge className="h-3 w-3" />

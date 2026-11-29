@@ -98,6 +98,10 @@ interface ResultsViewProps {
   initialAiDiagnostic?: AIDiagnosticData | null;
   teacherFeedback?: TeacherAttemptFeedback;
   onAiDiagnosticGenerated?: (report: AIDiagnosticData) => void;
+  selectedParts?: string[];
+  saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  saveError?: string | null;
+  onRetrySave?: () => void;
   onRetake: () => void;
   onBackToTests: () => void;
   onOpenFeedback?: () => void;
@@ -162,6 +166,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   initialAiDiagnostic,
   teacherFeedback,
   onAiDiagnosticGenerated,
+  selectedParts,
+  saveStatus = 'idle',
+  saveError,
+  onRetrySave,
   onRetake,
   onBackToTests,
   onOpenFeedback,
@@ -459,14 +467,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     return filter === 'correct' ? correct : !correct;
   });
 
+  const selectedPartSet = useMemo(
+    () => (selectedParts && selectedParts.length > 0 ? new Set(selectedParts) : null),
+    [selectedParts]
+  );
+
   const availableReviewParts = useMemo(() => {
     return REVIEW_PARTS.filter((part) => {
+      if (selectedPartSet && !selectedPartSet.has(part.id)) return false;
       if (part.section === 'WRITING' || part.section === 'SPEAKING') return true;
       return questions.some(
         (q) => q.section === part.section && q.partNumber === part.partNumber
       );
     });
-  }, [questions]);
+  }, [questions, selectedPartSet]);
 
   const currentReviewPart = useMemo(() => {
     return (
@@ -523,9 +537,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     year: 'numeric',
   });
 
-  // Calculate 12-part breakdown metrics for Part-by-Part Matrix
+  // Calculate part-by-part breakdown metrics strictly for the parts included in this session
   const partMatrixRows = useMemo(() => {
-    return REVIEW_PARTS.map((part) => {
+    const activeParts = selectedPartSet
+      ? REVIEW_PARTS.filter((p) => selectedPartSet.has(p.id))
+      : REVIEW_PARTS;
+    return activeParts.map((part) => {
       if (part.section === 'WRITING') {
         const taskIdx = part.partNumber - 1;
         const task = writingTasks[taskIdx];
@@ -596,7 +613,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         statusLabel: pct >= 75 ? 'Xuất sắc (High Pass)' : pct >= 50 ? 'Đạt chuẩn (Pass)' : 'Cần ôn thêm',
       };
     });
-  }, [questions, answers, effectiveWritingScores, effectiveSpeakingScores, writingTasks]);
+  }, [questions, answers, effectiveWritingScores, effectiveSpeakingScores, writingTasks, selectedPartSet]);
 
   // Scaled 0-100 values for official VSTEP 10-point scale
   const listeningScale100 = Math.round(results.listening.percentage);
@@ -908,6 +925,65 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </div>
         </div>
 
+        {/* Cloud Submission Save Status Banner (Never silent — shows Saving / Saved / Retry) */}
+        {saveStatus !== 'idle' && (
+          <div
+            className={`rounded-3xl p-4 sm:p-5 border-2 border-b-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
+              saveStatus === 'saving'
+                ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800 border-b-sky-400 text-sky-900 dark:text-sky-100'
+                : saveStatus === 'saved'
+                ? 'bg-[#E5F9D6] dark:bg-emerald-950/40 border-[#58CC02] dark:border-emerald-700 border-b-[#46A302] text-[#2B6601] dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-400 dark:border-rose-700 border-b-rose-500 text-rose-900 dark:text-rose-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 font-black text-white ${
+                  saveStatus === 'saving'
+                    ? 'bg-sky-500 animate-pulse'
+                    : saveStatus === 'saved'
+                    ? 'bg-[#58CC02]'
+                    : 'bg-rose-500'
+                }`}
+              >
+                {saveStatus === 'saving' ? (
+                  <RefreshCw className="h-5 w-5 animate-spin" />
+                ) : saveStatus === 'saved' ? (
+                  <CheckCircle2 className="h-5 w-5" />
+                ) : (
+                  <AlertTriangle className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black">
+                  {saveStatus === 'saving'
+                    ? 'Đang lưu bài lên hệ thống…'
+                    : saveStatus === 'saved'
+                    ? '✓ Đã lưu lên hệ thống thành công'
+                    : '✗ Chưa lưu được lên hệ thống – Bản nháp vẫn được giữ an toàn trên máy'}
+                </p>
+                <p className="text-[11px] font-semibold opacity-85 mt-0.5 leading-snug">
+                  {saveStatus === 'saving'
+                    ? 'Vui lòng chờ giây lát để kết quả và bài viết/nói được đồng bộ về tài khoản và báo cáo giáo viên.'
+                    : saveStatus === 'saved'
+                    ? 'Kết quả thi của bạn đã được ghi nhận vào hồ sơ học tập và giáo viên có thể xem ngay.'
+                    : saveError || 'Kết nối mạng hoặc máy chủ đang gặp sự cố. Bài làm của bạn đã được đưa vào hàng chờ đồng bộ tự động.'}
+                </p>
+              </div>
+            </div>
+            {saveStatus === 'error' && onRetrySave && (
+              <button
+                type="button"
+                onClick={onRetrySave}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs font-black border-b-4 border-rose-800 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>Thử lưu lại ngay</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Guest result notification banner */}
         {!currentUser && (
           <div className="rounded-3xl bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/50 dark:to-orange-950/40 p-4 sm:p-5 border-2 border-amber-300 dark:border-amber-800 border-b-4 border-b-amber-400 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
@@ -916,8 +992,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <Sparkles className="h-6 w-6" />
               </div>
               <div>
-                <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-100 flex items-center gap-2">
-                  <span>Bài nộp của bạn đã được gửi an toàn lên Cloud Firestore!</span>
+                <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-100 flex items-center gap-2 flex-wrap">
+                  <span>
+                    {saveStatus === 'error'
+                      ? 'Bài làm đang được lưu tạm trên máy (chờ đồng bộ)'
+                      : 'Bài làm ở Chế độ Khách'}
+                  </span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 uppercase font-black tracking-wider">
                     Chế độ Khách
                   </span>

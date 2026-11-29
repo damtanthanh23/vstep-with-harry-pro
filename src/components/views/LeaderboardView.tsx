@@ -358,7 +358,7 @@ export function calculateCompetitionRanks(
 }
 
 export const LeaderboardView: React.FC = () => {
-  const { currentUser, userProfile } = useAuth();
+  const { currentUser, userProfile, isAdmin } = useAuth();
   const [activeCategory, setActiveCategory] = useState<LeaderboardCategory>('exam_score');
   const [userStreak, setUserStreak] = useState<number>(() => getStreakStatus().currentStreak);
   const [selectedRoadmapId, setSelectedRoadmapId] = useState<string>('b1_core');
@@ -367,7 +367,8 @@ export const LeaderboardView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [viewScope, setViewScope] = useState<'all' | 'rest'>('all');
-  const [dataSourceFilter, setDataSourceFilter] = useState<'all' | 'real_only'>('all');
+  // Default strictly to real Firestore students; demo/sample learners are hidden unless explicitly toggled
+  const [dataSourceFilter, setDataSourceFilter] = useState<'all' | 'real_only'>('real_only');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Đang đồng bộ...');
   const [realUsersCount, setRealUsersCount] = useState<number>(0);
 
@@ -385,27 +386,49 @@ export const LeaderboardView: React.FC = () => {
     return () => window.removeEventListener(STREAK_UPDATED_EVENT, handleStreakUpdate);
   }, []);
 
-  // Fetch real users and their real attempts directly from Firestore
+  // Fetch real users, their authoritative users/{uid}/attempts subcollection, and guest_submissions directly from Firestore
   const fetchRealFirestoreLeaderboard = useCallback(async () => {
     try {
       setIsRefreshing(true);
       const usersCol = collection(db, 'users');
-      const usersSnap = await getDocs(usersCol);
-      const rawUserDocs = usersSnap.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }));
+      let rawUserDocs: Array<Record<string, any>> = [];
+      try {
+        const usersSnap = await getDocs(usersCol);
+        rawUserDocs = usersSnap.docs.map((d) => ({
+          id: d.id,
+          ...d.data(),
+        }));
+      } catch (usersErr) {
+        console.warn('[Leaderboard] Could not query users collection directly:', usersErr);
+      }
+
+      // Ensure currently signed-in user is always represented even if users doc hasn't propagated yet
+      if (currentUser && !rawUserDocs.some((u) => (u.uid || u.id) === currentUser.uid)) {
+        rawUserDocs.unshift({
+          id: currentUser.uid,
+          uid: currentUser.uid,
+          displayName: userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0] || 'Bạn',
+          email: currentUser.email || '',
+          photoURL: userProfile?.photoURL || currentUser.photoURL || '',
+          bestVstepBandScore: userProfile?.bestVstepBandScore || 0,
+          bestRawScore: userProfile?.bestRawScore || 0,
+          totalExamAttempts: userProfile?.totalExamAttempts || 0,
+          vocabStats: userProfile?.vocabStats,
+        });
+      }
 
       const loadedList: LeaderboardUser[] = await Promise.all(
-        rawUserDocs.map(async (uDoc: Record<string, any>) => {
-          const uid = uDoc.uid || uDoc.id;
-          const isMe = !!(currentUser && currentUser.uid === uid);
+        rawUserDocs
+          .filter((uDoc) => !String(uDoc.uid || uDoc.id || '').startsWith('demo_'))
+          .map(async (uDoc: Record<string, any>) => {
+            const uid = uDoc.uid || uDoc.id;
+            const isMe = !!(currentUser && currentUser.uid === uid);
 
-          let bestBand10 = Number(uDoc.bestVstepBandScore) || 0;
-          let bestRaw = Number(uDoc.bestRawScore) || 0;
-          let totalQs = Number(uDoc.totalQuestions) || 75;
-          let attemptsCount = Number(uDoc.totalExamAttempts) || 0;
-          let lastAttemptAt = Number(uDoc.lastAttemptAt) || undefined;
+            let bestBand10 = Number(uDoc.bestVstepBandScore) || 0;
+            let bestRaw = Number(uDoc.bestRawScore) || 0;
+            let totalQs = Number(uDoc.totalQuestions) || 75;
+            let attemptsCount = Number(uDoc.totalExamAttempts) || 0;
+            let lastAttemptAt = Number(uDoc.lastAttemptAt) || undefined;
 
           // If current user, check local backup cache for instant zero-latency updates
           if (isMe) {
@@ -552,6 +575,64 @@ export const LeaderboardView: React.FC = () => {
         })
       );
 
+      // Also include authentic guest submissions from guest_submissions (grouped by student name/email)
+      try {
+        const guestSnap = await getDocs(collection(db, 'guest_submissions'));
+        const guestMap = new Map<string, LeaderboardUser>();
+        guestSnap.forEach((gDoc) => {
+          const g = gDoc.data() as Record<string, any>;
+          const gName = String(g.studentName || 'Học viên tự do').trim();
+          const gKey = (g.studentEmail ? String(g.studentEmail).toLowerCase().trim() : gName.toLowerCase());
+          const att = g.attempt as UserExamAttempt | undefined;
+          const raw = Number(att?.score) || 0;
+          const tot = Number(att?.totalQuestions) || 75;
+          const band =
+            typeof att?.vstepBandScore === 'number' && att.vstepBandScore > 0
+              ? att.vstepBandScore
+              : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
+
+          // Skip if this email already belongs to a registered Firestore account
+          if (g.studentEmail && loadedList.some((u) => u.email?.toLowerCase() === String(g.studentEmail).toLowerCase())) {
+            return;
+          }
+
+          const existing = guestMap.get(gKey);
+          if (!existing) {
+            guestMap.set(gKey, {
+              id: `guest_${gDoc.id}`,
+              name: gName,
+              email: g.studentEmail || '',
+              vstepBandScore: band,
+              bestRawScore: raw,
+              totalQuestions: tot,
+              attemptsCount: 1,
+              levelLabel: computeVstepLevelLabel(band),
+              lastAttemptAt: Number(g.submittedAt || att?.completedAt) || Date.now(),
+              knownCount: 0,
+              totalTarget: 850,
+              percentage: 0,
+              streakDays: 1,
+              badge: 'Bài nộp tự do',
+              badgeColor: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300',
+              updatedAt: 'Thời gian thực',
+              isCurrentUser: false,
+              isRealFirestoreUser: true,
+            });
+          } else {
+            existing.attemptsCount += 1;
+            if (band > existing.vstepBandScore || (band === existing.vstepBandScore && raw > existing.bestRawScore)) {
+              existing.vstepBandScore = band;
+              existing.bestRawScore = raw;
+              existing.totalQuestions = tot;
+              existing.levelLabel = computeVstepLevelLabel(band);
+            }
+          }
+        });
+        guestMap.forEach((guestEntry) => loadedList.push(guestEntry));
+      } catch {
+        // Ignore if guest_submissions cannot be queried
+      }
+
       setFirestoreStudents(loadedList);
       setRealUsersCount(loadedList.length);
       setLastSyncTime(
@@ -567,7 +648,7 @@ export const LeaderboardView: React.FC = () => {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [currentUser, userStreak]);
+  }, [currentUser, userProfile, userStreak]);
 
   // Initial load and real-time onSnapshot listener
   useEffect(() => {
@@ -749,44 +830,62 @@ export const LeaderboardView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-24 max-w-6xl mx-auto px-2 sm:px-4">
-      {/* Real-time Cloud Firestore Status Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-3.5 sm:p-4 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-2xl bg-white/20 border-2 border-white/30 flex items-center justify-center shrink-0 backdrop-blur-xs">
-            <Database className="h-4 w-4 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FFC800] animate-pulse" />
-              <span className="font-black text-xs uppercase tracking-wider text-lime-100">
-                Cloud Firestore Real-Time Sync
-              </span>
+      {/* Real-time Cloud Firestore Status Banner — Technical DB ID visible ONLY to Admins */}
+      {isAdmin ? (
+        <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-3.5 sm:p-4 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-9 w-9 rounded-2xl bg-white/20 border-2 border-white/30 flex items-center justify-center shrink-0 backdrop-blur-xs">
+              <Database className="h-4 w-4 text-white" />
             </div>
-            <div className="text-[11px] sm:text-xs text-white/95 font-bold">
-              Đồng bộ trực tuyến 100% tài khoản & bài thi thật từ database:{' '}
-              <span className="font-mono font-black text-[#FFC800]">
-                ai-studio-vsteptutor-6c9f7e6d-6d42-4864-9991-780c76d9f4dc
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FFC800] animate-pulse" />
+                <span className="font-black text-xs uppercase tracking-wider text-lime-100">
+                  Cloud Firestore Real-Time Sync (Admin)
+                </span>
+              </div>
+              <div className="text-[11px] sm:text-xs text-white/95 font-bold truncate">
+                Đồng bộ {realUsersCount} học viên thật · Cập nhật lúc {lastSyncTime}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] text-lime-100 font-bold hidden sm:inline">
-            Đồng bộ lúc: {lastSyncTime}
-          </span>
           <button
             type="button"
             onClick={fetchRealFirestoreLeaderboard}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1"
-            title="Tải lại ngay dữ liệu mới nhất từ Cloud Firestore"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1 shrink-0"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isRefreshing ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}</span>
           </button>
         </div>
-      </div>
+      ) : (
+        <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-4 sm:p-5 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-white/20 border-2 border-white/30 flex items-center justify-center shrink-0">
+              <Trophy className="h-5 w-5 text-[#FFC800]" />
+            </div>
+            <div>
+              <h1 className="font-black text-base sm:text-lg leading-tight">
+                Bảng Xếp Hạng Học Viên VSTEP
+              </h1>
+              <p className="text-[11px] sm:text-xs text-white/90 font-semibold">
+                Vinh danh kết quả luyện thi và lộ trình từ vựng của các học viên trong lớp
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={fetchRealFirestoreLeaderboard}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Đang cập nhật...' : 'Cập nhật'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Mode Switcher Tabs: 🏆 Điểm Thi VSTEP Thật vs 📚 Lộ Trình Từ Vựng */}
       <div className="rounded-3xl bg-white dark:bg-slate-800/90 p-2.5 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -818,23 +917,12 @@ export const LeaderboardView: React.FC = () => {
           </button>
         </div>
 
-        {/* Data source filter toggle */}
-        <div className="flex items-center justify-end gap-1.5 px-2">
+        {/* Data source filter toggle — Real learners first, demo learners separated & hidden by default */}
+        <div className="flex items-center justify-end gap-1.5 px-2 flex-wrap">
           <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            Nguồn học viên:
+            Hiển thị:
           </span>
           <div className="inline-flex rounded-2xl bg-slate-100 dark:bg-slate-900 p-1 border-2 border-[#E5E5E5] dark:border-slate-700 gap-1">
-            <button
-              type="button"
-              onClick={() => setDataSourceFilter('all')}
-              className={`px-3 py-1.5 text-xs font-black rounded-xl transition-all cursor-pointer ${
-                dataSourceFilter === 'all'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-2 border-[#E5E5E5] border-b-3 border-b-[#CECECE]'
-                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-              }`}
-            >
-              Tất cả
-            </button>
             <button
               type="button"
               onClick={() => setDataSourceFilter('real_only')}
@@ -845,7 +933,18 @@ export const LeaderboardView: React.FC = () => {
               }`}
             >
               <CloudCheck className="h-3.5 w-3.5" />
-              <span>Chỉ Cloud Firestore ({realUsersCount})</span>
+              <span>Học viên thật ({realUsersCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDataSourceFilter('all')}
+              className={`px-3 py-1.5 text-xs font-black rounded-xl transition-all cursor-pointer ${
+                dataSourceFilter === 'all'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-2 border-[#E5E5E5] border-b-3 border-b-[#CECECE]'
+                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              Gồm học viên mẫu ({realUsersCount + BASE_MOCK_LEARNERS.length})
             </button>
           </div>
         </div>
@@ -1377,8 +1476,8 @@ export const LeaderboardView: React.FC = () => {
             </div>
             <div className="hidden sm:block text-right shrink-0">
               <span className="text-[11px] font-bold text-slate-400 block">Thứ hạng</span>
-              <span className="text-lg font-black text-[#46A302] dark:text-[#58CC02]">
-                Top {Math.max(1, Math.round(((currentUserEntry.rank || 1) / completeLeaderboardPool.length) * 100))}%
+              <span className="text-lg font-black text-[#46A302] dark:text-[#58CC02] tabular-nums">
+                Hạng {currentUserEntry.rank || 1}/{completeLeaderboardPool.length}
               </span>
             </div>
           </div>

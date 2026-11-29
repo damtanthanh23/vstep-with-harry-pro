@@ -804,12 +804,14 @@ export function calculateExamResults(
     const userAns = (answers[q.id] || '').trim().toLowerCase();
     let isCorrect = false;
 
-    if (Array.isArray(q.correctAnswer)) {
-      isCorrect = q.correctAnswer.some(
-        (ans) => ans.trim().toLowerCase() === userAns
-      );
-    } else {
-      isCorrect = q.correctAnswer.trim().toLowerCase() === userAns;
+    if (userAns.length > 0) {
+      if (Array.isArray(q.correctAnswer)) {
+        isCorrect = q.correctAnswer.some(
+          (ans) => ans.trim().toLowerCase() === userAns
+        );
+      } else {
+        isCorrect = (q.correctAnswer || '').trim().toLowerCase() === userAns;
+      }
     }
 
     if (isCorrect) {
@@ -822,12 +824,13 @@ export function calculateExamResults(
     }
   });
 
-  const safeListeningMax = listeningTotal > 0 ? listeningTotal : 35;
-  const safeReadingMax = readingTotal > 0 ? readingTotal : 40;
+  // Always compute against official VSTEP denominator (35 Listening, 40 Reading) so partial/unanswered questions never inflate scores
+  const safeListeningMax = Math.max(35, listeningTotal);
+  const safeReadingMax = Math.max(40, readingTotal);
 
-  // VSTEP 10-point skill scores rounded to 0.5 (or 1 decimal place)
-  const listeningExact10 = (listeningRaw / safeListeningMax) * 10;
-  const readingExact10 = (readingRaw / safeReadingMax) * 10;
+  // VSTEP 10-point skill scores clamped to [0, 10] and rounded to 0.5
+  const listeningExact10 = Math.max(0, Math.min(10, (listeningRaw / safeListeningMax) * 10));
+  const readingExact10 = Math.max(0, Math.min(10, (readingRaw / safeReadingMax) * 10));
   const listeningScore10 = roundToHalf(listeningExact10);
   const readingScore10 = roundToHalf(readingExact10);
 

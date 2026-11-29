@@ -7,7 +7,17 @@ import {
   query,
   orderBy,
 } from 'firebase/firestore';
-import { db, safeSetDoc, safeDeleteDoc, canWriteToFirestore } from '../firebase';
+import { ref as storageRef, uploadString, getDownloadURL } from 'firebase/storage';
+import {
+  db,
+  storage,
+  safeSetDoc,
+  safeSetDocDetailed,
+  safeDeleteDoc,
+  canWriteToFirestore,
+  estimateJsonBytes,
+  FIRESTORE_MAX_SAFE_BYTES,
+} from '../firebase';
 import {
   TestMetadata,
   Question,
@@ -573,44 +583,170 @@ export async function deleteTestFromFirestore(testId: string): Promise<void> {
   await deleteAnyTestFromSystem(testId);
 }
 
+export interface RecordAttemptResult {
+  ok: boolean;
+  savedToCloud: boolean;
+  path?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface PendingSubmissionQueueItem {
+  userId: string;
+  attempt: UserExamAttempt;
+  guestInfo?: { name?: string; email?: string; phone?: string };
+  queuedAt: number;
+  retryCount: number;
+  lastError?: string;
+}
+
+const PENDING_SUBMISSION_QUEUE_KEY = 'vstep_pending_submission_queue_v1';
+
 /**
- * Trims huge base64 audio strings (> 50KB) from the speaking submission so Firestore documents
- * strictly stay well under the 1MB Firestore limit, while keeping metadata, transcripts, and scores intact.
+ * Builds a compact summary record (~300 bytes) for `users/{uid}.recentAttempts`.
+ * Full answers, Writing essays, Speaking transcripts/recordings, and AI reports
+ * MUST ONLY live in `users/{uid}/attempts/{attemptId}` so `users/{uid}` never approaches 1 MB.
+ */
+export function buildLightweightAttemptSummary(attempt: UserExamAttempt): UserExamAttempt {
+  return {
+    attemptId: attempt.attemptId,
+    testId: attempt.testId,
+    testTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
+    mode: attempt.mode || 'exam',
+    score: Number(attempt.score) || 0,
+    totalQuestions: Number(attempt.totalQuestions) || 75,
+    percentage: Number(attempt.percentage) || 0,
+    grade: attempt.grade || 'Fail',
+    vstepBandScore:
+      typeof attempt.vstepBandScore === 'number'
+        ? attempt.vstepBandScore
+        : Number(((Number(attempt.percentage) || 0) / 10).toFixed(1)),
+    listeningScore: Number(attempt.listeningScore) || 0,
+    readingScore: Number(attempt.readingScore) || 0,
+    ...(typeof attempt.writingScore === 'number' ? { writingScore: attempt.writingScore } : {}),
+    ...(typeof attempt.speakingScore === 'number' ? { speakingScore: attempt.speakingScore } : {}),
+    timeSpentSeconds: Number(attempt.timeSpentSeconds) || 0,
+    completedAt: Number(attempt.completedAt) || Date.now(),
+    ...(Array.isArray(attempt.selectedParts) && attempt.selectedParts.length > 0
+      ? { selectedParts: attempt.selectedParts }
+      : {}),
+  };
+}
+
+/**
+ * Uploads a Speaking Part base64 data URL to Firebase Storage and returns its permanent HTTPS download URL.
+ * Returns null if upload fails or times out so submission still proceeds without base64 bloat in Firestore.
+ */
+async function uploadSpeakingAudioDataUrlToStorage(
+  userId: string,
+  attemptId: string,
+  partNum: 1 | 2 | 3,
+  dataUrl: string
+): Promise<string | null> {
+  if (!dataUrl || !dataUrl.startsWith('data:audio')) return null;
+  try {
+    const safeUser = (userId || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeAttempt = (attemptId || `att_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const audioRef = storageRef(
+      storage,
+      `vstep/speaking_recordings/${safeUser}/${safeAttempt}_part${partNum}.webm`
+    );
+
+    const uploadTask = (async () => {
+      await uploadString(audioRef, dataUrl, 'data_url');
+      return await getDownloadURL(audioRef);
+    })();
+
+    const timeoutTask = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000));
+    const url = await Promise.race([uploadTask, timeoutTask]);
+    return url;
+  } catch (err) {
+    console.warn(`[Speaking Audio Storage Upload] Part ${partNum} skipped:`, err);
+    return null;
+  }
+}
+
+/**
+ * Strips ALL base64 audio data URLs (never store audio base64 in Firestore!) and transient `blob:` URLs,
+ * and enforces strict `< 900 KB` JSON byte size before any Firestore write.
  */
 export function trimAttemptForFirestore(attempt: UserExamAttempt): UserExamAttempt {
-  const clone = { ...attempt };
+  const clone: UserExamAttempt = { ...attempt };
+
   if (clone.speakingSubmission) {
     const spk = { ...clone.speakingSubmission };
-    if (typeof spk.part1AudioDataUrl === 'string' && spk.part1AudioDataUrl.length > 50000) {
-      delete spk.part1AudioDataUrl;
+    // NEVER store base64 audio data URLs in Firestore
+    delete spk.part1AudioDataUrl;
+    delete spk.part2AudioDataUrl;
+    delete spk.part3AudioDataUrl;
+    // Strip ephemeral browser blob: URLs that break across sessions
+    if (typeof spk.part1AudioUrl === 'string' && spk.part1AudioUrl.startsWith('blob:')) {
+      delete spk.part1AudioUrl;
     }
-    if (typeof spk.part2AudioDataUrl === 'string' && spk.part2AudioDataUrl.length > 50000) {
-      delete spk.part2AudioDataUrl;
+    if (typeof spk.part2AudioUrl === 'string' && spk.part2AudioUrl.startsWith('blob:')) {
+      delete spk.part2AudioUrl;
     }
-    if (typeof spk.part3AudioDataUrl === 'string' && spk.part3AudioDataUrl.length > 50000) {
-      delete spk.part3AudioDataUrl;
+    if (typeof spk.part3AudioUrl === 'string' && spk.part3AudioUrl.startsWith('blob:')) {
+      delete spk.part3AudioUrl;
     }
     clone.speakingSubmission = spk;
   }
+
+  let bytes = estimateJsonBytes(clone);
+  if (bytes > FIRESTORE_MAX_SAFE_BYTES) {
+    console.warn(
+      `[Firestore Size Guard] Attempt ${clone.attemptId} is ${Math.round(bytes / 1024)} KB (>900 KB). Trimming auxiliary fields.`
+    );
+    delete clone.practiceAuditLogs;
+    bytes = estimateJsonBytes(clone);
+  }
+  if (bytes > FIRESTORE_MAX_SAFE_BYTES) {
+    delete clone.aiDiagnosticReport;
+    bytes = estimateJsonBytes(clone);
+  }
+  if (bytes > FIRESTORE_MAX_SAFE_BYTES) {
+    delete clone.aiWritingEvaluation;
+    delete clone.aiSpeakingEvaluation;
+    bytes = estimateJsonBytes(clone);
+  }
+  if (bytes > FIRESTORE_MAX_SAFE_BYTES) {
+    console.error(
+      `[Firestore Size Guard] Attempt ${clone.attemptId} still ${Math.round(bytes / 1024)} KB after trimming; truncating long essay/transcript fields.`
+    );
+    if (clone.writingSubmission) {
+      clone.writingSubmission = {
+        ...clone.writingSubmission,
+        task1Text: (clone.writingSubmission.task1Text || '').slice(0, 15000),
+        task2Text: (clone.writingSubmission.task2Text || '').slice(0, 25000),
+      };
+    }
+    if (clone.speakingSubmission) {
+      clone.speakingSubmission = {
+        ...clone.speakingSubmission,
+        part1Text: (clone.speakingSubmission.part1Text || '').slice(0, 10000),
+        part2Text: (clone.speakingSubmission.part2Text || '').slice(0, 10000),
+        part3Text: (clone.speakingSubmission.part3Text || '').slice(0, 15000),
+      };
+    }
+  }
+
   return clone;
 }
 
 /**
  * Quota-Safe LocalStorage Writer:
- * Automatically evicts stale caches or trims oversized base64 audio strings if browser storage is full,
- * preventing QuotaExceededError from ever dropping student attempts or drafts.
+ * Automatically evicts stale caches or trims oversized arrays if browser storage is full,
+ * preventing QuotaExceededError from ever dropping student attempts or pending queues.
  */
 export function safeWriteLocalStorageWithQuotaGuard(key: string, valueStr: string): boolean {
   if (typeof window === 'undefined') return false;
   try {
     localStorage.setItem(key, valueStr);
     return true;
-  } catch (err) {
+  } catch {
     try {
-      // Evict transient AI eval cache or legacy keys first
       localStorage.removeItem('vstep_ai_eval_cache_v1');
       localStorage.removeItem('langcert_custom_tests_backup');
-      // Trim any oversized attempts arrays in localStorage
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.startsWith('langcert_attempts_')) {
@@ -633,150 +769,308 @@ export function safeWriteLocalStorageWithQuotaGuard(key: string, valueStr: strin
 }
 
 /**
- * Save user exam attempt result to Firestore and localStorage backup
+ * Pending Submission Queue (localStorage) — guarantees zero lost exam submissions on network/auth/server failure.
+ */
+export function getPendingSubmissionQueue(): PendingSubmissionQueueItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(PENDING_SUBMISSION_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function enqueuePendingSubmission(
+  userId: string,
+  attempt: UserExamAttempt,
+  guestInfo?: { name?: string; email?: string; phone?: string },
+  lastError?: string
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const queue = getPendingSubmissionQueue();
+    const existing = queue.find((item) => item.attempt?.attemptId === attempt.attemptId);
+    const nextItem: PendingSubmissionQueueItem = {
+      userId,
+      attempt: trimAttemptForFirestore(attempt),
+      guestInfo,
+      queuedAt: existing?.queuedAt || Date.now(),
+      retryCount: (existing?.retryCount || 0) + 1,
+      lastError,
+    };
+    const updated = [
+      nextItem,
+      ...queue.filter((item) => item.attempt?.attemptId !== attempt.attemptId),
+    ].slice(0, 30);
+    safeWriteLocalStorageWithQuotaGuard(PENDING_SUBMISSION_QUEUE_KEY, JSON.stringify(updated));
+  } catch (err) {
+    console.error('[Pending Queue] Failed to enqueue submission:', err);
+  }
+}
+
+export function removePendingSubmission(attemptId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const queue = getPendingSubmissionQueue();
+    const filtered = queue.filter((item) => item.attempt?.attemptId !== attemptId);
+    if (filtered.length !== queue.length) {
+      localStorage.setItem(PENDING_SUBMISSION_QUEUE_KEY, JSON.stringify(filtered));
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Flushes all queued submissions in localStorage back to Cloud Firestore (called on app boot, online event, and login).
+ */
+export async function flushPendingSubmissionQueue(
+  activeUid?: string | null
+): Promise<{ synced: number; remaining: number }> {
+  const queue = getPendingSubmissionQueue();
+  if (queue.length === 0) return { synced: 0, remaining: 0 };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { synced: 0, remaining: queue.length };
+  }
+
+  let synced = 0;
+  for (const item of queue) {
+    const targetUid =
+      activeUid && activeUid !== 'guest' && (!item.userId || item.userId === 'guest')
+        ? activeUid
+        : item.userId;
+    const res = await recordUserAttempt(targetUid, item.attempt, item.guestInfo);
+    if (res.savedToCloud) {
+      removePendingSubmission(item.attempt.attemptId);
+      synced += 1;
+    }
+  }
+  const remaining = getPendingSubmissionQueue().length;
+  return { synced, remaining };
+}
+
+/**
+ * Save user exam attempt result to Firestore (uploading Speaking audio to Storage first,
+ * writing full attempt ONLY to `users/{uid}/attempts/{attemptId}`, and writing lightweight summary ONLY to `users/{uid}`).
+ * Returns explicit cloud confirmation so caller only clears drafts after Firestore confirms success.
  */
 export async function recordUserAttempt(
   userId: string,
   attempt: UserExamAttempt,
   guestInfo?: { name?: string; email?: string; phone?: string }
-): Promise<void> {
+): Promise<RecordAttemptResult> {
   const isGuest = !userId || userId === 'guest';
   const effectiveUserId = isGuest ? 'guest' : userId;
-  const safePayload = trimAttemptForFirestore(attempt);
 
+  // 1. Upload any recorded Speaking base64 audio to Firebase Storage first so Firestore only gets clean URLs
+  let attemptWithUploadedAudio: UserExamAttempt = attempt;
+  if (attempt.speakingSubmission && !isGuest) {
+    const spk = { ...attempt.speakingSubmission };
+    const [p1Url, p2Url, p3Url] = await Promise.all([
+      spk.part1AudioDataUrl
+        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 1, spk.part1AudioDataUrl)
+        : Promise.resolve(null),
+      spk.part2AudioDataUrl
+        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 2, spk.part2AudioDataUrl)
+        : Promise.resolve(null),
+      spk.part3AudioDataUrl
+        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 3, spk.part3AudioDataUrl)
+        : Promise.resolve(null),
+    ]);
+    if (p1Url) spk.part1AudioUrl = p1Url;
+    if (p2Url) spk.part2AudioUrl = p2Url;
+    if (p3Url) spk.part3AudioUrl = p3Url;
+    attemptWithUploadedAudio = { ...attempt, speakingSubmission: spk };
+  }
+
+  // 2. Always strip base64 audio & enforce <900KB JSON size before persistence
+  const safePayload = trimAttemptForFirestore(attemptWithUploadedAudio);
+
+  // 3. Always persist to localStorage immediately as local backup
   try {
     const key = `langcert_attempts_${effectiveUserId}`;
     const raw = localStorage.getItem(key);
     const existing: UserExamAttempt[] = raw ? JSON.parse(raw) : [];
     const updated = [
       safePayload,
-      ...existing.filter((a) => a.attemptId !== attempt.attemptId).map((a) => trimAttemptForFirestore(a)),
+      ...existing
+        .filter((a) => a.attemptId !== attempt.attemptId)
+        .map((a) => trimAttemptForFirestore(a)),
     ].slice(0, 60);
     safeWriteLocalStorageWithQuotaGuard(key, JSON.stringify(updated));
   } catch {
     // Ignore local storage errors
   }
 
-  if (!canWriteToFirestore()) return;
+  if (!canWriteToFirestore()) {
+    enqueuePendingSubmission(effectiveUserId, safePayload, guestInfo, 'Firestore writes disabled');
+    return {
+      ok: false,
+      savedToCloud: false,
+      errorCode: 'write-disabled',
+      errorMessage: 'Không thể ghi lên cơ sở dữ liệu lúc này.',
+    };
+  }
 
-  try {
-    const sanitizedAttempt = sanitizeForFirestore(safePayload);
+  const sanitizedAttempt = sanitizeForFirestore(safePayload);
 
-    if (isGuest) {
-      // Unauthenticated student submission (e.g. Uyên or Nam submitting before login)
-      // Save directly to guest_submissions collection so Admin can see it immediately!
-      const guestDocRef = doc(db, 'guest_submissions', attempt.attemptId);
-      const studentName =
-        guestInfo?.name ||
-        localStorage.getItem('vstep_guest_student_name') ||
-        'Học viên (Khách)';
-      const studentEmail =
-        guestInfo?.email ||
-        localStorage.getItem('vstep_guest_student_email') ||
-        '';
-      const studentPhone = guestInfo?.phone || '';
+  // 4. Guest Submission Path (`guest_submissions/{attemptId}`)
+  if (isGuest) {
+    const guestDocRef = doc(db, 'guest_submissions', attempt.attemptId);
+    const studentName =
+      guestInfo?.name ||
+      localStorage.getItem('vstep_guest_student_name') ||
+      'Học viên (Khách)';
+    const studentEmail =
+      guestInfo?.email ||
+      localStorage.getItem('vstep_guest_student_email') ||
+      '';
+    const studentPhone = guestInfo?.phone || '';
 
-      const guestRecord = {
-        ...sanitizedAttempt,
-        submissionId: attempt.attemptId,
-        studentName,
-        studentEmail,
-        studentPhone,
+    const guestRecord = sanitizeForFirestore({
+      ...sanitizedAttempt,
+      submissionId: attempt.attemptId,
+      studentName,
+      studentEmail,
+      studentPhone,
+    });
+
+    const guestRes = await safeSetDocDetailed(guestDocRef, guestRecord, undefined, 15000);
+    if (!guestRes.ok) {
+      enqueuePendingSubmission('guest', safePayload, guestInfo, guestRes.errorMessage);
+      return {
+        ok: false,
+        savedToCloud: false,
+        path: guestRes.path,
+        errorCode: guestRes.errorCode,
+        errorMessage: guestRes.errorMessage || 'Chưa lưu được bài khách lên hệ thống.',
       };
-
-      await safeSetDoc(guestDocRef, guestRecord);
-      return;
     }
 
-    const docRef = doc(db, 'users', userId, 'attempts', attempt.attemptId);
-    await safeSetDoc(docRef, sanitizedAttempt);
+    removePendingSubmission(attempt.attemptId);
+    return { ok: true, savedToCloud: true, path: guestRes.path };
+  }
 
-    // Also sync summary stats, recentAttempts, and leaderboardStats to top-level user doc for instant real-time leaderboard & admin cards
-    try {
-      const userDocRef = doc(db, 'users', userId);
-      const userSnap = await getDoc(userDocRef);
-      const userData = userSnap.exists() ? userSnap.data() : {};
-      const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
-      const prevBestRaw = Number(userData?.bestRawScore) || 0;
-      const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
-      const attemptBand =
-        typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
-          ? attempt.vstepBandScore
-          : Number((attempt.percentage / 10).toFixed(1));
-      const attemptRaw = Number(attempt.score) || 0;
-      const newBestBand = Math.max(prevBestBand, attemptBand);
-      const newBestRaw = Math.max(prevBestRaw, attemptRaw);
-      const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
+  // 5. Authenticated Student Path: Save FULL attempt to `users/{userId}/attempts/{attemptId}`
+  const attemptDocRef = doc(db, 'users', userId, 'attempts', attempt.attemptId);
+  const attemptRes = await safeSetDocDetailed(attemptDocRef, sanitizedAttempt, undefined, 15000);
 
-      const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
-        ? userData.recentAttempts
-        : [];
-      const lightAttempt: UserExamAttempt = {
-        ...sanitizedAttempt,
-        // Keep answers and writingSubmission so admin cards & instant modal have full review data immediately
-      };
-      const updatedRecent = [
-        lightAttempt,
-        ...prevRecent.filter((a) => a.attemptId !== attempt.attemptId),
-      ].slice(0, 15);
+  if (!attemptRes.ok) {
+    enqueuePendingSubmission(userId, safePayload, guestInfo, attemptRes.errorMessage);
+    return {
+      ok: false,
+      savedToCloud: false,
+      path: attemptRes.path,
+      errorCode: attemptRes.errorCode,
+      errorMessage: attemptRes.errorMessage || 'Chưa lưu được bài thi lên Cloud Firestore.',
+    };
+  }
 
-      const prevLeaderboard = userData?.leaderboardStats || {};
-      const bestPct = Math.max(Number(prevLeaderboard.bestPercentage) || 0, attempt.percentage || 0);
+  // Attempt document succeeded on Cloud — remove from pending queue
+  removePendingSubmission(attempt.attemptId);
 
-      await safeSetDoc(
-        userDocRef,
-        sanitizeForFirestore({
+  // 6. Update top-level `users/{userId}` with LIGHTWEIGHT SUMMARY ONLY (guaranteed well under 900 KB)
+  try {
+    const userDocRef = doc(db, 'users', userId);
+    const userSnap = await getDoc(userDocRef);
+    const userData = userSnap.exists() ? userSnap.data() : {};
+    const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
+    const prevBestRaw = Number(userData?.bestRawScore) || 0;
+    const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
+    const attemptBand =
+      typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
+        ? attempt.vstepBandScore
+        : Number((attempt.percentage / 10).toFixed(1));
+    const attemptRaw = Number(attempt.score) || 0;
+    const newBestBand = Math.max(prevBestBand, attemptBand);
+    const newBestRaw = Math.max(prevBestRaw, attemptRaw);
+    const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
+
+    // Slim down any legacy bloated recentAttempts entries as well so users/{uid} immediately stays tiny (<10 KB)
+    const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
+      ? userData.recentAttempts.map((a: UserExamAttempt) => buildLightweightAttemptSummary(a))
+      : [];
+    const slimSummary = buildLightweightAttemptSummary(safePayload);
+    let updatedRecent = [
+      slimSummary,
+      ...prevRecent.filter((a) => a.attemptId !== attempt.attemptId),
+    ].slice(0, 15);
+
+    const prevLeaderboard = userData?.leaderboardStats || {};
+    const bestPct = Math.max(Number(prevLeaderboard.bestPercentage) || 0, attempt.percentage || 0);
+
+    const buildUserSummaryPayload = (recentList: UserExamAttempt[]) =>
+      sanitizeForFirestore({
+        bestVstepBandScore: newBestBand,
+        bestRawScore: newBestRaw,
+        totalExamAttempts: newTotalAttempts,
+        lastAttemptAt: attempt.completedAt || Date.now(),
+        lastTestTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
+        recentAttempts: recentList,
+        leaderboardStats: {
+          bestPercentage: bestPct,
+          bestScale100Score: Math.round(bestPct),
+          bestScale10Score: newBestBand,
           bestVstepBandScore: newBestBand,
           bestRawScore: newBestRaw,
-          totalExamAttempts: newTotalAttempts,
-          lastAttemptAt: attempt.completedAt || Date.now(),
-          lastTestTitle: attempt.testTitle || 'Bài thi VSTEP',
-          recentAttempts: updatedRecent,
-          leaderboardStats: {
-            bestPercentage: bestPct,
-            bestScale100Score: Math.round(bestPct),
-            bestScale10Score: newBestBand,
-            bestVstepBandScore: newBestBand,
-            bestRawScore: newBestRaw,
-            bestTotalQuestions: attempt.totalQuestions || 75,
-            bestGrade:
-              newBestBand >= 8.5
-                ? 'C1 (Bậc 5)'
-                : newBestBand >= 6.0
-                ? 'B2 (Bậc 4)'
-                : newBestBand >= 4.0
-                ? 'B1 (Bậc 3)'
-                : attempt.grade || 'Chưa đạt',
-            bestTestTitle: attempt.testTitle || userData?.lastTestTitle || 'Bài thi VSTEP',
-            totalAttempts: newTotalAttempts,
-            totalCorrectAnswers:
-              (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
-            xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
-            streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
-            lastCompletedAt: attempt.completedAt || Date.now(),
-          },
-          activeDraftSummary: null,
-          inProgressSummary: [],
-          lastActiveAt: Date.now(),
-        }),
-        { merge: true }
+          bestTotalQuestions: attempt.totalQuestions || 75,
+          bestGrade:
+            newBestBand >= 8.5
+              ? 'C1 (Bậc 5)'
+              : newBestBand >= 6.0
+              ? 'B2 (Bậc 4)'
+              : newBestBand >= 4.0
+              ? 'B1 (Bậc 3)'
+              : attempt.grade || 'Chưa đạt',
+          bestTestTitle: (attempt.testTitle || userData?.lastTestTitle || 'Bài thi VSTEP').slice(0, 200),
+          totalAttempts: newTotalAttempts,
+          totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
+          xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
+          streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
+          lastCompletedAt: attempt.completedAt || Date.now(),
+        },
+        activeDraftSummary: null,
+        inProgressSummary: [],
+        lastActiveAt: Date.now(),
+      });
+
+    let userSummaryPayload = buildUserSummaryPayload(updatedRecent);
+    let summaryBytes = estimateJsonBytes(userSummaryPayload);
+    if (summaryBytes > FIRESTORE_MAX_SAFE_BYTES) {
+      console.warn(
+        `[Firestore Size Guard] users/${userId} summary exceeded 900 KB (${Math.round(summaryBytes / 1024)} KB); trimming recentAttempts.`
       );
-    } catch (err) {
-      console.warn('Notice updating user summary stats for leaderboard:', err);
+      updatedRecent = updatedRecent.slice(0, 5);
+      userSummaryPayload = buildUserSummaryPayload(updatedRecent);
+      summaryBytes = estimateJsonBytes(userSummaryPayload);
+      if (summaryBytes > FIRESTORE_MAX_SAFE_BYTES) {
+        userSummaryPayload = buildUserSummaryPayload([]);
+      }
     }
-  } catch (error) {
-    console.warn('Saved attempt locally; Firestore sync notice:', error);
+
+    await safeSetDocDetailed(userDocRef, userSummaryPayload, { merge: true }, 15000, true);
+  } catch (err) {
+    console.error(`[Firestore User Summary Error] users/${userId}:`, err);
   }
+
+  return { ok: true, savedToCloud: true, path: attemptRes.path };
 }
 
 /**
- * Automatically migrates any guest attempts or unsynced offline submissions to Cloud Firestore
- * whenever a student logs in or opens the app.
+ * Automatically migrates any guest attempts, pending queued attempts, or unsynced offline submissions
+ * to Cloud Firestore whenever a student logs in or opens the app.
  */
 export async function syncLocalAttemptsToFirestore(userId: string): Promise<number> {
   if (!userId || userId === 'guest' || !canWriteToFirestore()) return 0;
   let count = 0;
   try {
+    // 1. Flush explicit pending submission queue first
+    const queueFlush = await flushPendingSubmissionQueue(userId);
+    count += queueFlush.synced;
+
     const userKey = `langcert_attempts_${userId}`;
     const guestKey = 'langcert_attempts_guest';
     const localUserRaw = localStorage.getItem(userKey);
@@ -786,21 +1080,32 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
     const guestList: UserExamAttempt[] = guestRaw ? JSON.parse(guestRaw) : [];
 
     const allLocal = [...userList, ...guestList];
-    if (allLocal.length === 0) return 0;
+    if (allLocal.length === 0) return count;
 
     // Check remote attempts
     const attSnap = await getDocs(collection(db, 'users', userId, 'attempts'));
     const remoteIds = new Set<string>();
-    attSnap.forEach((d) => remoteIds.add(d.id));
+    const remoteAttempts: UserExamAttempt[] = [];
+    attSnap.forEach((d) => {
+      remoteIds.add(d.id);
+      remoteAttempts.push(d.data() as UserExamAttempt);
+    });
 
     for (const att of allLocal) {
       if (att && att.attemptId && !remoteIds.has(att.attemptId)) {
         const safePayload = trimAttemptForFirestore(att);
-        await safeSetDoc(
+        const res = await safeSetDocDetailed(
           doc(db, 'users', userId, 'attempts', att.attemptId),
-          sanitizeForFirestore(safePayload)
+          sanitizeForFirestore(safePayload),
+          undefined,
+          15000,
+          true
         );
-        count++;
+        if (res.ok) {
+          remoteAttempts.push(safePayload);
+          remoteIds.add(att.attemptId);
+          count++;
+        }
       }
     }
 
@@ -809,15 +1114,17 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
         ...userList,
         ...guestList.filter((g) => !userList.some((u) => u.attemptId === g.attemptId)),
       ];
-      localStorage.setItem(userKey, JSON.stringify(mergedLocal));
+      safeWriteLocalStorageWithQuotaGuard(userKey, JSON.stringify(mergedLocal));
       localStorage.removeItem(guestKey);
     }
 
-    const totalCount = attSnap.size + count;
-    if (totalCount > 0) {
+    if (remoteAttempts.length > 0) {
+      const sorted = [...remoteAttempts].sort(
+        (a, b) => (Number(b.completedAt) || 0) - (Number(a.completedAt) || 0)
+      );
       let bestBand = 0;
       let bestRaw = 0;
-      allLocal.forEach((att) => {
+      sorted.forEach((att) => {
         const raw = Number(att.score) || 0;
         const tot = Number(att.totalQuestions) || 75;
         const band =
@@ -828,20 +1135,26 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
         if (raw > bestRaw) bestRaw = raw;
       });
 
-      await safeSetDoc(
+      const slimRecent = sorted.slice(0, 15).map((a) => buildLightweightAttemptSummary(a));
+
+      await safeSetDocDetailed(
         doc(db, 'users', userId),
-        {
-          totalExamAttempts: totalCount,
+        sanitizeForFirestore({
+          totalExamAttempts: sorted.length,
           bestVstepBandScore: bestBand,
           bestRawScore: bestRaw,
-          lastAttemptAt: Date.now(),
+          lastAttemptAt: sorted[0]?.completedAt || Date.now(),
+          lastTestTitle: (sorted[0]?.testTitle || 'Bài thi VSTEP').slice(0, 200),
+          recentAttempts: slimRecent,
           lastActiveAt: Date.now(),
-        },
-        { merge: true }
+        }),
+        { merge: true },
+        15000,
+        true
       );
     }
   } catch (err) {
-    console.warn('Notice syncing local attempts to Firestore:', err);
+    console.error(`[Firestore Sync Error] users/${userId}/attempts:`, err);
   }
   return count;
 }
@@ -911,30 +1224,27 @@ export async function updateAttemptAiEvaluationInFirestore(
       ? userData.recentAttempts
       : [];
 
-    const updatedRecent = prevRecent.map((att) =>
-      att.attemptId === attemptId
-        ? {
-            ...att,
-            ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
-            ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
-            ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
-            ...(patch.aiWritingEvaluation !== undefined ? { aiWritingEvaluation: patch.aiWritingEvaluation } : {}),
-            ...(patch.aiSpeakingEvaluation !== undefined ? { aiSpeakingEvaluation: patch.aiSpeakingEvaluation } : {}),
-            ...(patch.aiDiagnosticReport !== undefined ? { aiDiagnosticReport: patch.aiDiagnosticReport } : {}),
-          }
-        : att
-    );
+    const updatedRecent = prevRecent.map((att) => {
+      const slim = buildLightweightAttemptSummary(att);
+      if (slim.attemptId !== attemptId) return slim;
+      return {
+        ...slim,
+        ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
+        ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
+        ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
+      };
+    });
 
     const userPatch: Record<string, any> = {
-      recentAttempts: updatedRecent,
+      recentAttempts: updatedRecent.slice(0, 15),
       lastActiveAt: Date.now(),
     };
     if (typeof patch.vstepBandScore === 'number' && patch.vstepBandScore > prevBestBand) {
       userPatch.bestVstepBandScore = patch.vstepBandScore;
     }
-    await safeSetDoc(userDocRef, sanitizeForFirestore(userPatch), { merge: true });
+    await safeSetDocDetailed(userDocRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
   } catch (err) {
-    console.warn('Notice syncing AI evaluation to Firestore attempt:', err);
+    console.error(`[Firestore AI Eval Sync Error] users/${safeUid}/attempts/${attemptId}:`, err);
   }
 }
 
@@ -1041,22 +1351,22 @@ export async function fetchUserAttempts(userId: string): Promise<UserExamAttempt
 }
 
 /**
- * Trims huge base64 audio strings (> 50KB) from an in-progress attempt so Cloud Firestore
- * auto-save documents never exceed the 1MiB document limit while preserving all answers,
- * writing drafts, speaking transcripts, highlights, and scratchpad notes.
+ * Strips any base64 audio data URLs and enforces the <900 KB safe Firestore document cap
+ * on in-progress drafts while preserving all answers, writing drafts, speaking transcripts,
+ * highlights, and scratchpad notes.
  */
 export function trimInProgressForFirestore(attempt: InProgressAttempt): InProgressAttempt {
   const clone: InProgressAttempt = { ...attempt };
 
   if (clone.speakingSubmission) {
     const spk = { ...clone.speakingSubmission };
-    if (typeof spk.part1AudioDataUrl === 'string' && spk.part1AudioDataUrl.length > 50000) {
+    if (typeof spk.part1AudioDataUrl === 'string' && spk.part1AudioDataUrl.startsWith('data:')) {
       delete spk.part1AudioDataUrl;
     }
-    if (typeof spk.part2AudioDataUrl === 'string' && spk.part2AudioDataUrl.length > 50000) {
+    if (typeof spk.part2AudioDataUrl === 'string' && spk.part2AudioDataUrl.startsWith('data:')) {
       delete spk.part2AudioDataUrl;
     }
-    if (typeof spk.part3AudioDataUrl === 'string' && spk.part3AudioDataUrl.length > 50000) {
+    if (typeof spk.part3AudioDataUrl === 'string' && spk.part3AudioDataUrl.startsWith('data:')) {
       delete spk.part3AudioDataUrl;
     }
     clone.speakingSubmission = spk;
@@ -1064,13 +1374,13 @@ export function trimInProgressForFirestore(attempt: InProgressAttempt): InProgre
 
   if (clone.speakingDraft) {
     const spkDraft = { ...clone.speakingDraft };
-    if (typeof spkDraft.part1AudioDataUrl === 'string' && spkDraft.part1AudioDataUrl.length > 50000) {
+    if (typeof spkDraft.part1AudioDataUrl === 'string' && spkDraft.part1AudioDataUrl.startsWith('data:')) {
       delete spkDraft.part1AudioDataUrl;
     }
-    if (typeof spkDraft.part2AudioDataUrl === 'string' && spkDraft.part2AudioDataUrl.length > 50000) {
+    if (typeof spkDraft.part2AudioDataUrl === 'string' && spkDraft.part2AudioDataUrl.startsWith('data:')) {
       delete spkDraft.part2AudioDataUrl;
     }
-    if (typeof spkDraft.part3AudioDataUrl === 'string' && spkDraft.part3AudioDataUrl.length > 50000) {
+    if (typeof spkDraft.part3AudioDataUrl === 'string' && spkDraft.part3AudioDataUrl.startsWith('data:')) {
       delete spkDraft.part3AudioDataUrl;
     }
     clone.speakingDraft = spkDraft;
@@ -1088,6 +1398,15 @@ export function trimInProgressForFirestore(attempt: InProgressAttempt): InProgre
       }
     });
     clone.scratchpadNotes = safeNotes;
+  }
+
+  const sizeBytes = estimateJsonBytes(clone);
+  if (sizeBytes > FIRESTORE_MAX_SAFE_BYTES) {
+    console.warn(
+      `[ExamService] In-progress draft for ${clone.testId} exceeded ${FIRESTORE_MAX_SAFE_BYTES} bytes (${sizeBytes} bytes). Trimming highlights/notes.`
+    );
+    clone.userHighlights = [];
+    clone.scratchpadNotes = undefined;
   }
 
   return clone;
@@ -2082,16 +2401,18 @@ export async function saveTeacherAttemptFeedback(
       const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
         ? userData.recentAttempts
         : [];
-      const updatedRecent = prevRecent.map((att) =>
-        att.attemptId === attemptId
-          ? {
-              ...att,
-              ...patch,
-            }
-          : att
-      );
+      const updatedRecent = prevRecent.map((att) => {
+        const slim = buildLightweightAttemptSummary(att);
+        if (slim.attemptId !== attemptId) return slim;
+        return {
+          ...slim,
+          ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
+          ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
+          ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
+        };
+      });
       const userPatch: Record<string, any> = {
-        recentAttempts: updatedRecent,
+        recentAttempts: updatedRecent.slice(0, 15),
         lastActiveAt: Date.now(),
       };
       if (
@@ -2100,7 +2421,7 @@ export async function saveTeacherAttemptFeedback(
       ) {
         userPatch.bestVstepBandScore = recalculatedBand;
       }
-      await safeSetDoc(userRef, sanitizeForFirestore(userPatch), { merge: true });
+      await safeSetDocDetailed(userRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
     }
 
     return {
@@ -2109,7 +2430,7 @@ export async function saveTeacherAttemptFeedback(
       updatedVstepBandScore: recalculatedBand,
     };
   } catch (err) {
-    console.warn('Notice saving teacher feedback to Firestore:', err);
+    console.error(`[Firestore Teacher Feedback Error] users/${targetUid}/attempts/${attemptId}:`, err);
     return {
       updatedWritingScore: patch.writingScore,
       updatedSpeakingScore: patch.speakingScore,

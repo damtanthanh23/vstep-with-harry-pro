@@ -45,6 +45,7 @@ import {
 } from '../../services/vocabCloudService';
 import { auth } from '../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { useAuth } from '../../context/AuthContext';
 import { VocabRoadmapsTab } from './vocab/VocabRoadmapsTab';
 import { VocabMyDecksTab } from './vocab/VocabMyDecksTab';
 import { VocabStudyHubTab } from './vocab/VocabStudyHubTab';
@@ -95,6 +96,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   activeWorkspace: propWorkspace,
   onWorkspaceChange,
 }) => {
+  const { isAdmin } = useAuth();
   // Current authenticated user tracking for strict partition isolation
   const [currentUserId, setCurrentUserId] = useState<string>('guest');
   const [currentUserDisplayName, setCurrentUserDisplayName] = useState<string | null>(null);
@@ -724,45 +726,47 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Real-time Cloud Database Backup Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-4 sm:p-5 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-2xl bg-white/20 border-2 border-white/30 flex items-center justify-center shrink-0 backdrop-blur-xs">
-            <Database className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FFC800] animate-pulse" />
-              <span className="font-black text-xs uppercase tracking-wider text-lime-100">
-                Sao Lưu Thực Tế Trên Database Cloud Firestore
-              </span>
+      {/* Real-time Cloud Database Backup Banner (Admin/Technical Only) */}
+      {isAdmin && (
+        <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-4 sm:p-5 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-2xl bg-white/20 border-2 border-white/30 flex items-center justify-center shrink-0 backdrop-blur-xs">
+              <Database className="h-5 w-5 text-white" />
             </div>
-            <div className="text-[11px] sm:text-xs text-white/95 font-bold mt-0.5">
-              Toàn bộ 15 Chủ đề chính thức VSTEP B1 & bộ từ vựng cá nhân ({cloudStatus?.totalWords || '850+'} từ) được sao lưu trên database:{' '}
-              <span className="font-mono font-black text-[#FFC800]">
-                ai-studio-vsteptutor-6c9f7e6d-6d42-4864-9991-780c76d9f4dc
-              </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FFC800] animate-pulse" />
+                <span className="font-black text-xs uppercase tracking-wider text-lime-100">
+                  Sao Lưu Thực Tế Trên Database Cloud Firestore
+                </span>
+              </div>
+              <div className="text-[11px] sm:text-xs text-white/95 font-bold mt-0.5">
+                Toàn bộ 15 Chủ đề chính thức VSTEP B1 & bộ từ vựng cá nhân ({cloudStatus?.totalWords || '850+'} từ) được sao lưu trên database:{' '}
+                <span className="font-mono font-black text-[#FFC800]">
+                  ai-studio-vsteptutor-6c9f7e6d-6d42-4864-9991-780c76d9f4dc
+                </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          {cloudStatus?.lastBackupAt && (
-            <span className="text-[11px] text-lime-100 font-bold hidden sm:inline">
-              Sao lưu: {new Date(cloudStatus.lastBackupAt).toLocaleTimeString('vi-VN')} {new Date(cloudStatus.lastBackupAt).toLocaleDateString('vi-VN')}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleManualBackup}
-            disabled={isBackingUpCloud}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isBackingUpCloud ? 'animate-spin' : ''}`} />
-            <span>{isBackingUpCloud ? 'Đang sao lưu...' : 'Sao lưu lên Database ngay'}</span>
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {cloudStatus?.lastBackupAt && (
+              <span className="text-[11px] text-lime-100 font-bold hidden sm:inline">
+                Sao lưu: {new Date(cloudStatus.lastBackupAt).toLocaleTimeString('vi-VN')} {new Date(cloudStatus.lastBackupAt).toLocaleDateString('vi-VN')}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleManualBackup}
+              disabled={isBackingUpCloud}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isBackingUpCloud ? 'animate-spin' : ''}`} />
+              <span>{isBackingUpCloud ? 'Đang sao lưu...' : 'Sao lưu lên Database ngay'}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {cloudBackupSuccessMessage && (
         <div className="rounded-2xl bg-[#D7FFB8] border-2 border-[#58CC02] border-b-4 border-b-[#46A302] p-3.5 text-xs font-black text-[#2B6600] flex items-center gap-2 animate-in fade-in">

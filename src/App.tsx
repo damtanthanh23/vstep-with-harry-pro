@@ -83,7 +83,11 @@ import {
   hydrateQuestionsFromStorage,
   savePracticeAnswerImmediately,
   fetchPracticeAuditLogs,
+  flushPendingSubmissionQueue,
+  getPendingSubmissionQueue,
+  RecordAttemptResult,
 } from './services/examService';
+import { waitForAuthReady, FIRESTORE_ERROR_EVENT } from './firebase';
 import { getPartRelativeNumber } from './types/exam';
 import { FeedbackModal, FeedbackContextData } from './components/FeedbackModal';
 import { AdminFeedbackModal } from './components/AdminFeedbackModal';
@@ -400,6 +404,19 @@ export default function App() {
   const [activeAiDiagnostic, setActiveAiDiagnostic] = useState<any>(null);
   const [activeTeacherFeedback, setActiveTeacherFeedback] = useState<any>(undefined);
 
+  // Explicit Cloud Submission Persistence Status & Error Toast
+  const [submissionSaveStatus, setSubmissionSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [submissionSaveError, setSubmissionSaveError] = useState<string | null>(null);
+  const lastSubmissionPayloadRef = useRef<{
+    attempt: UserExamAttempt;
+    guestInfo?: { name?: string; email?: string };
+    testId: string;
+  } | null>(null);
+  const [firestoreToast, setFirestoreToast] = useState<{
+    message: string;
+    type: 'error' | 'success' | 'info';
+  } | null>(null);
+
   // Strict Fullscreen & Tab-Switch Proctoring State
   const [strictExamMode, setStrictExamMode] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -422,6 +439,8 @@ export default function App() {
   });
   const [isScratchpadOpen, setIsScratchpadOpen] = useState<boolean>(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState<boolean>(false);
+  const [keyboardShortcutsEnabled, setKeyboardShortcutsEnabled] = useState<boolean>(true);
+  const [highlightTriggerCounter, setHighlightTriggerCounter] = useState<number>(0);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatusType>('idle');
 
   // Timers & Pause State (Items 11 & 15)
@@ -722,6 +741,53 @@ export default function App() {
     });
   }, [currentUser]);
 
+  // Listen to global Firestore write error events and surface a visible toast instead of failing silently
+  useEffect(() => {
+    const handleFirestoreErr = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ path?: string; code?: string; message?: string }>).detail;
+      if (!detail?.message) return;
+      setFirestoreToast({
+        type: 'error',
+        message: `Lỗi đồng bộ dữ liệu (${detail.code || 'firestore'}): ${detail.message}`,
+      });
+    };
+    window.addEventListener(FIRESTORE_ERROR_EVENT, handleFirestoreErr as EventListener);
+    return () => {
+      window.removeEventListener(FIRESTORE_ERROR_EVENT, handleFirestoreErr as EventListener);
+    };
+  }, []);
+
+  // Auto-dismiss Firestore toast after 7 seconds
+  useEffect(() => {
+    if (!firestoreToast) return;
+    const t = window.setTimeout(() => setFirestoreToast(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [firestoreToast]);
+
+  // Auto-flush any locally queued unsynced exam submissions on boot, auth login, and network reconnect
+  useEffect(() => {
+    const runQueueFlush = async () => {
+      const queued = getPendingSubmissionQueue();
+      if (queued.length === 0) return;
+      const res = await flushPendingSubmissionQueue(currentUser?.uid);
+      if (res.synced > 0) {
+        setFirestoreToast({
+          type: 'success',
+          message: `Đã tự động đồng bộ ${res.synced} bài nộp đang chờ lên Cloud thành công.`,
+        });
+      }
+    };
+
+    runQueueFlush();
+    const handleOnline = () => {
+      runQueueFlush();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [currentUser?.uid]);
+
   // Keep a mutable ref of rapidly changing timer/navigation state so auto-save never re-triggers on 1-second clock ticks
   const liveSessionMetricsRef = useRef({
     timeRemainingSeconds,
@@ -832,18 +898,14 @@ export default function App() {
     scratchpadNotes,
   ]);
 
-  // Helper to execute Cloud Firestore sync and update status indicators
+  // Helper to execute Cloud Firestore sync and update status indicators (guarded against redundant state updates)
   const syncSnapshotToCloud = useCallback(
     async (snap: InProgressAttempt) => {
-      if (!currentUser) {
-        setCloudSyncStatus('offline_saved');
+      if (!currentUser || !navigator.onLine) {
+        setCloudSyncStatus((prev) => (prev === 'offline_saved' ? prev : 'offline_saved'));
         return;
       }
-      if (!navigator.onLine) {
-        setCloudSyncStatus('offline_saved');
-        return;
-      }
-      setCloudSyncStatus('syncing_cloud');
+      setCloudSyncStatus((prev) => (prev === 'syncing_cloud' ? prev : 'syncing_cloud'));
       lastCloudSyncAtRef.current = Date.now();
       const ok = await saveInProgressAttemptToFirestore(currentUser.uid, snap);
       const timeStr = new Date().toLocaleTimeString('vi-VN', {
@@ -852,65 +914,70 @@ export default function App() {
         second: '2-digit',
       });
       if (ok) {
-        setCloudSyncStatus('synced_cloud');
-        setLastSavedText(`Cloud ${timeStr}`);
+        setCloudSyncStatus((prev) => (prev === 'synced_cloud' ? prev : 'synced_cloud'));
+        const nextText = `Cloud ${timeStr}`;
+        setLastSavedText((prev) => (prev === nextText ? prev : nextText));
       } else {
-        setCloudSyncStatus('sync_error');
-        setLastSavedText(`Lưu máy ${timeStr}`);
+        setCloudSyncStatus((prev) => (prev === 'sync_error' ? prev : 'sync_error'));
+        const nextText = `Lưu máy ${timeStr}`;
+        setLastSavedText((prev) => (prev === nextText ? prev : nextText));
       }
     },
     [currentUser]
   );
 
+  // Keep stable refs to snapshot builder and cloud syncer so the autosave effect never re-runs on callback identity changes
+  const buildInProgressSnapshotRef = useRef(buildInProgressSnapshot);
+  buildInProgressSnapshotRef.current = buildInProgressSnapshot;
+  const syncSnapshotToCloudRef = useRef(syncSnapshotToCloud);
+  syncSnapshotToCloudRef.current = syncSnapshotToCloud;
+
   // 2-Tier Smart Auto-Save:
-  // Tier 1 (Local): Instant 500ms localStorage backup + live inProgressMap state update + active reload recovery snapshot
+  // Tier 1 (Local): Debounced 1000ms localStorage backup (never synchronous inside render/typing path, never triggers redundant parent map re-renders)
   // Tier 2 (Cloud): Throttled Firestore backup at most once every 45 seconds when changes occur
   useEffect(() => {
     if (currentScreen !== 'exam') return;
     if (!hasAnyExamProgress) return;
 
     const uidPrefix = currentUser?.uid || 'guest';
-    const hasWritingAny =
-      writingSubmission.task1Text.trim().length > 0 ||
-      writingSubmission.task2Text.trim().length > 0;
-    const hasSpeakingAny =
-      speakingSubmission.part1Text.trim().length > 0 ||
-      speakingSubmission.part2Text.trim().length > 0 ||
-      speakingSubmission.part3Text.trim().length > 0 ||
-      Boolean(speakingSubmission.part1AudioDataUrl) ||
-      Boolean(speakingSubmission.part2AudioDataUrl) ||
-      Boolean(speakingSubmission.part3AudioDataUrl);
-
-    try {
-      if (hasWritingAny) {
-        localStorage.setItem(
-          `langcert_writing_draft_${uidPrefix}_${selectedTestId}`,
-          JSON.stringify(writingSubmission)
-        );
-        localStorage.setItem(
-          `langcert_writing_draft_${selectedTestId}`,
-          JSON.stringify(writingSubmission)
-        );
-      }
-      if (hasSpeakingAny) {
-        localStorage.setItem(
-          `langcert_speaking_draft_${uidPrefix}_${selectedTestId}`,
-          JSON.stringify(speakingSubmission)
-        );
-        localStorage.setItem(
-          `langcert_speaking_draft_${selectedTestId}`,
-          JSON.stringify(speakingSubmission)
-        );
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-
-    setCloudSyncStatus('saving_local');
 
     const debounceTimer = setTimeout(() => {
-      const snap = buildInProgressSnapshot();
+      const snap = buildInProgressSnapshotRef.current();
+      const hasWritingAny =
+        snap.writingSubmission &&
+        (snap.writingSubmission.task1Text.trim().length > 0 ||
+          snap.writingSubmission.task2Text.trim().length > 0);
+      const hasSpeakingAny =
+        snap.speakingSubmission &&
+        (snap.speakingSubmission.part1Text.trim().length > 0 ||
+          snap.speakingSubmission.part2Text.trim().length > 0 ||
+          snap.speakingSubmission.part3Text.trim().length > 0 ||
+          Boolean(snap.speakingSubmission.part1AudioDataUrl) ||
+          Boolean(snap.speakingSubmission.part2AudioDataUrl) ||
+          Boolean(snap.speakingSubmission.part3AudioDataUrl));
+
       try {
+        if (hasWritingAny && snap.writingSubmission) {
+          localStorage.setItem(
+            `langcert_writing_draft_${uidPrefix}_${selectedTestId}`,
+            JSON.stringify(snap.writingSubmission)
+          );
+          localStorage.setItem(
+            `langcert_writing_draft_${selectedTestId}`,
+            JSON.stringify(snap.writingSubmission)
+          );
+        }
+        if (hasSpeakingAny && snap.speakingSubmission) {
+          localStorage.setItem(
+            `langcert_speaking_draft_${uidPrefix}_${selectedTestId}`,
+            JSON.stringify(snap.speakingSubmission)
+          );
+          localStorage.setItem(
+            `langcert_speaking_draft_${selectedTestId}`,
+            JSON.stringify(snap.speakingSubmission)
+          );
+        }
+
         localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
         localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
         localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
@@ -921,20 +988,16 @@ export default function App() {
         localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
         localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
       } catch {
-        // Ignore storage errors
+        // Ignore storage quota errors
       }
-
-      setInProgressMap((prev) => ({
-        ...prev,
-        [selectedTestId]: snap,
-      }));
 
       const nowStr = new Date().toLocaleTimeString('vi-VN', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
       });
-      setLastSavedText(`Lưu máy ${nowStr}`);
+      const nextSavedLabel = `Lưu máy ${nowStr}`;
+      setLastSavedText((prev) => (prev === nextSavedLabel ? prev : nextSavedLabel));
 
       if (currentUser && isOnline) {
         const CLOUD_THROTTLE_MS = 45000;
@@ -945,22 +1008,22 @@ export default function App() {
             clearTimeout(pendingCloudSyncTimerRef.current);
             pendingCloudSyncTimerRef.current = null;
           }
-          syncSnapshotToCloud(snap);
+          syncSnapshotToCloudRef.current(snap);
         } else {
-          setCloudSyncStatus('synced_cloud');
+          setCloudSyncStatus((prev) => (prev === 'synced_cloud' ? prev : 'synced_cloud'));
           if (!pendingCloudSyncTimerRef.current) {
             const remainingWait = Math.max(4000, CLOUD_THROTTLE_MS - elapsedSinceLastCloud);
             pendingCloudSyncTimerRef.current = setTimeout(() => {
               pendingCloudSyncTimerRef.current = null;
-              const latestSnap = buildInProgressSnapshot();
-              syncSnapshotToCloud(latestSnap);
+              const latestSnap = buildInProgressSnapshotRef.current();
+              syncSnapshotToCloudRef.current(latestSnap);
             }, remainingWait);
           }
         }
       } else {
-        setCloudSyncStatus('offline_saved');
+        setCloudSyncStatus((prev) => (prev === 'offline_saved' ? prev : 'offline_saved'));
       }
-    }, 500);
+    }, 1000);
 
     return () => clearTimeout(debounceTimer);
   }, [
@@ -975,8 +1038,6 @@ export default function App() {
     userHighlights,
     eliminatedOptions,
     scratchpadNotes,
-    buildInProgressSnapshot,
-    syncSnapshotToCloud,
     currentUser,
     isOnline,
     inProgressStorageKey,
@@ -1262,24 +1323,48 @@ export default function App() {
   // Current Group & Questions
   const currentGroup = activeQuestionGroups[currentGroupIndex] || activeQuestionGroups[0];
 
-  // Automatically configure & auto-play Real Listening Audio (with Canonical Cloud/Server/IDB Discovery)
+  // Automatically configure & auto-play Real Listening Audio (with Canonical Cloud/Server/IDB Discovery + en-US TTS Script Fallback)
   useEffect(() => {
     if (currentScreen !== 'exam') return;
 
     if (currentGroup.section !== 'LISTENING') {
-      examAudioManager.pause();
-      setActiveAudioBadgeLabel(undefined);
+      if (examAudioManager.isPlaying()) {
+        examAudioManager.pause();
+      }
+      setActiveAudioBadgeLabel((prev) => (prev === undefined ? prev : undefined));
       return;
     }
 
     const activePartNum = currentGroup.partNumber || 1;
     const shouldAutoPlayNow = currentGroup.type === 'questions' && !isPaused;
 
+    // Prepare en-US TTS script fallback for this Listening part in case no MP3 is uploaded yet
+    const partListeningQuestions = activeExamQuestions.filter(
+      (q) => q.section === 'LISTENING' && q.partNumber === activePartNum
+    );
+    const seenScripts = new Set<string>();
+    const combinedPartScript = partListeningQuestions
+      .map((q) => {
+        const cleanScript = (q.audioScript || '').trim();
+        if (!cleanScript || seenScripts.has(cleanScript)) return '';
+        seenScripts.add(cleanScript);
+        return cleanScript;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+    examAudioManager.setPartScriptFallback(
+      combinedPartScript,
+      `${selectedTestId}::L${activePartNum}`
+    );
+
     // 1. Temporary Local Fallback for THIS specific Listening Part only (does not touch database audio)
     const localPartOverride = sessionPartAudioOverrides[activePartNum];
     if (localPartOverride) {
-      setCustomAudioName(localPartOverride.fileName);
-      setActiveAudioBadgeLabel(`Local · Part ${activePartNum}`);
+      setCustomAudioName((prev) =>
+        prev === localPartOverride.fileName ? prev : localPartOverride.fileName
+      );
+      const localBadge = `Local · Part ${activePartNum}`;
+      setActiveAudioBadgeLabel((prev) => (prev === localBadge ? prev : localBadge));
       examAudioManager.setCustomAudioUrl(
         localPartOverride.url,
         localPartOverride.fileName,
@@ -1299,8 +1384,9 @@ export default function App() {
       : activeTestMetadata.audioFileName || activeTestMetadata.partAudioFileNames?.[partKey];
 
     const defaultBadge = isPerPartMode ? `Audio Part ${activePartNum}` : 'Audio toàn bài';
-    setCustomAudioName(configuredFileName || defaultBadge);
-    setActiveAudioBadgeLabel(defaultBadge);
+    const nextAudioName = configuredFileName || defaultBadge;
+    setCustomAudioName((prev) => (prev === nextAudioName ? prev : nextAudioName));
+    setActiveAudioBadgeLabel((prev) => (prev === defaultBadge ? prev : defaultBadge));
 
     examAudioManager.loadExamPartAudio({
       testId: selectedTestId,
@@ -1313,7 +1399,7 @@ export default function App() {
       autoPlayWhenReady: shouldAutoPlayNow,
       onResolvedLabel: (label) => {
         if (label) {
-          setCustomAudioName(label);
+          setCustomAudioName((prev) => (prev === label ? prev : label));
         }
       },
     });
@@ -1322,6 +1408,7 @@ export default function App() {
     selectedTestId,
     sessionPartAudioOverrides,
     activeTestMetadata,
+    activeExamQuestions,
     currentGroup.type,
     currentGroup.section,
     currentGroup.partNumber,
@@ -1374,18 +1461,176 @@ export default function App() {
     );
   }, [currentGroup, activeExamQuestions]);
 
-  // Answered count & progress percentage
-  const answeredCount = useMemo(() => {
-    return Object.values(answers).filter((val) => val && val.trim().length > 0).length;
-  }, [answers]);
+  // Filtered MCQ questions belonging ONLY to selectedPartsForSession (e.g., 8 Qs when practicing Listening Part 1 only)
+  const sessionMcqQuestions = useMemo(() => {
+    const selectedSet = new Set(selectedPartsForSession);
+    if (selectedSet.size === 0) return activeExamQuestions;
+    return activeExamQuestions.filter((q) => {
+      const pCode = `${q.section === 'LISTENING' ? 'L' : 'R'}${q.partNumber}`;
+      return selectedSet.has(pCode);
+    });
+  }, [activeExamQuestions, selectedPartsForSession]);
 
-  const progressPercent = Math.min(100, Math.round((answeredCount / 75) * 100));
+  // Answered count strictly for active session MCQ questions
+  const answeredCount = useMemo(() => {
+    return sessionMcqQuestions.filter((q) => (answers[q.id] || '').trim().length > 0).length;
+  }, [sessionMcqQuestions, answers]);
+
+  const progressPercent = useMemo(() => {
+    const selectedSet = new Set(selectedPartsForSession);
+    const activeMcqs = activeExamQuestions.filter((q) => {
+      const pCode = `${q.section === 'LISTENING' ? 'L' : 'R'}${q.partNumber}`;
+      return selectedSet.size === 0 || selectedSet.has(pCode);
+    });
+    const completedMcqs = activeMcqs.filter((q) => (answers[q.id] || '').trim().length > 0).length;
+
+    let totalItems = activeMcqs.length;
+    let completedItems = completedMcqs;
+
+    if (selectedSet.has('W1')) {
+      totalItems += 1;
+      if (writingSubmission.task1WordCount > 0 || writingSubmission.task1Text.trim().length > 0) {
+        completedItems += 1;
+      }
+    }
+    if (selectedSet.has('W2')) {
+      totalItems += 1;
+      if (writingSubmission.task2WordCount > 0 || writingSubmission.task2Text.trim().length > 0) {
+        completedItems += 1;
+      }
+    }
+    if (selectedSet.has('S1')) {
+      totalItems += 1;
+      if (
+        speakingSubmission.part1WordCount > 0 ||
+        speakingSubmission.part1Text.trim().length > 0 ||
+        Boolean(speakingSubmission.part1AudioUrl) ||
+        Boolean(speakingSubmission.part1AudioDataUrl)
+      ) {
+        completedItems += 1;
+      }
+    }
+    if (selectedSet.has('S2')) {
+      totalItems += 1;
+      if (
+        speakingSubmission.part2WordCount > 0 ||
+        speakingSubmission.part2Text.trim().length > 0 ||
+        Boolean(speakingSubmission.part2AudioUrl) ||
+        Boolean(speakingSubmission.part2AudioDataUrl)
+      ) {
+        completedItems += 1;
+      }
+    }
+    if (selectedSet.has('S3')) {
+      totalItems += 1;
+      if (
+        speakingSubmission.part3WordCount > 0 ||
+        speakingSubmission.part3Text.trim().length > 0 ||
+        Boolean(speakingSubmission.part3AudioUrl) ||
+        Boolean(speakingSubmission.part3AudioDataUrl)
+      ) {
+        completedItems += 1;
+      }
+    }
+
+    if (totalItems <= 0) return 0;
+    return Math.min(100, Math.round((completedItems / totalItems) * 100));
+  }, [
+    selectedPartsForSession,
+    activeExamQuestions,
+    answers,
+    writingSubmission,
+    speakingSubmission,
+  ]);
 
   // Current active prompt audio script
   const activePromptAudioScript = useMemo(() => {
     const q = activeExamQuestions.find((item) => item.id === activeQuestionId);
     return q?.audioScript;
   }, [activeQuestionId, activeExamQuestions]);
+
+  // Stable memoized Writing & Speaking task lists and guarded submission updaters (A1)
+  const activeWritingTasks = useMemo(
+    () => activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS,
+    [activeTestMetadata.writingTasks]
+  );
+
+  const activeSpeakingTasks = useMemo(
+    () => activeTestMetadata.speakingTasks || SAMPLE_VSTEP_SPEAKING_TASKS,
+    [activeTestMetadata.speakingTasks]
+  );
+
+  const handleWritingSubmissionChange = useCallback((next: WritingSubmission) => {
+    setWritingSubmission((prev) => {
+      if (
+        prev.task1Text === next.task1Text &&
+        prev.task1WordCount === next.task1WordCount &&
+        prev.task2Text === next.task2Text &&
+        prev.task2WordCount === next.task2WordCount
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSpeakingSubmissionChange = useCallback((next: SpeakingSubmission) => {
+    setSpeakingSubmission((prev) => {
+      if (
+        prev.part1Text === next.part1Text &&
+        prev.part1WordCount === next.part1WordCount &&
+        prev.part1AudioUrl === next.part1AudioUrl &&
+        prev.part1AudioDataUrl === next.part1AudioDataUrl &&
+        prev.part1DurationSec === next.part1DurationSec &&
+        prev.part2Text === next.part2Text &&
+        prev.part2WordCount === next.part2WordCount &&
+        prev.part2AudioUrl === next.part2AudioUrl &&
+        prev.part2AudioDataUrl === next.part2AudioDataUrl &&
+        prev.part2DurationSec === next.part2DurationSec &&
+        prev.part3Text === next.part3Text &&
+        prev.part3WordCount === next.part3WordCount &&
+        prev.part3AudioUrl === next.part3AudioUrl &&
+        prev.part3AudioDataUrl === next.part3AudioDataUrl &&
+        prev.part3DurationSec === next.part3DurationSec
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleExamMode = useCallback(() => {
+    setExamMode((prev) => (prev === 'exam' ? 'practice' : 'exam'));
+  }, []);
+
+  const handleOpenSubmitModal = useCallback(() => {
+    setIsSubmitModalOpen(true);
+  }, []);
+
+  const handlePauseExamRoom = useCallback(() => {
+    examAudioManager.pause();
+    setIsPaused(true);
+  }, []);
+
+  const handleToggleScratchpad = useCallback(() => {
+    setIsScratchpadOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenShortcutsModal = useCallback(() => {
+    setIsShortcutsModalOpen(true);
+  }, []);
+
+  const handleToggleKeyboardShortcuts = useCallback(() => {
+    setKeyboardShortcutsEnabled((prev) => !prev);
+  }, []);
+
+  const handleToggleSummaryDrawer = useCallback(() => {
+    setIsSummaryDrawerOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenTranscriptPanel = useCallback(() => {
+    setScriptToggleCounter((c) => c + 1);
+  }, []);
 
   // Strict Writing Scores based on official VSTEP 4-criteria rubric
   const writingScores = useMemo(() => {
@@ -1395,13 +1640,13 @@ export default function App() {
 
     const strictEval = evaluateWritingStrictRubric(
       writingSubmission,
-      activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS
+      activeWritingTasks
     );
     return {
       task1Score: strictEval.task1Score,
       task2Score: strictEval.task2Score,
     };
-  }, [selectedPartsForSession, writingSubmission, activeTestMetadata.writingTasks]);
+  }, [selectedPartsForSession, writingSubmission, activeWritingTasks]);
 
   // Strict Speaking Scores based on official VSTEP 5-criteria rubric on 10-point scale
   const speakingScores = useMemo(() => {
@@ -1639,6 +1884,8 @@ export default function App() {
       setSelectedPartsForSession(ALL_PRACTICE_PARTS);
     }
     setElapsedSeconds(attempt.timeSpentSeconds || 0);
+    setSubmissionSaveStatus('idle');
+    setSubmissionSaveError(null);
     setIsHistoryModalOpen(false);
     setCurrentScreen('results');
   };
@@ -1991,45 +2238,59 @@ export default function App() {
     }
   };
 
-  // Exam Room Keyboard Shortcuts: 1-4 / A-D (select option), F (flag question), Left/Right (navigate), Space (play/pause audio)
+  // Single Consolidated Exam Room Keyboard Shortcuts Handler:
+  // A-D / 1-4 (MCQ only), F (flag), H (highlight), N (scratchpad), Left/Right (navigate), Space (Listening play/pause), ? (shortcuts guide)
   useEffect(() => {
-    if (
-      currentScreen !== 'exam' ||
-      isPaused ||
+    const anyModalOpen =
       isSubmitModalOpen ||
       isTimeUpModalOpen ||
-      isFeedbackModalOpen
-    ) {
+      isFeedbackModalOpen ||
+      isShortcutsModalOpen ||
+      isLoginModalOpen ||
+      isProfileModalOpen ||
+      isHistoryModalOpen ||
+      isTabWarningModalOpen ||
+      isEquipmentCheckOpen ||
+      preStartModalOpen ||
+      isAdminPinModalOpen ||
+      isAiPdfModalOpen ||
+      isAdminFeedbackModalOpen ||
+      Boolean(zoomCard);
+
+    if (currentScreen !== 'exam' || isPaused || !keyboardShortcutsEnabled || anyModalOpen) {
       return;
     }
 
+    const isEditableElement = (el: EventTarget | null): boolean => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) {
+        return true;
+      }
+      return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'));
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          target.isContentEditable
-        ) {
-          return;
-        }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) {
+        return;
       }
 
+      // Global shortcuts across all exam screens (when not typing & no modal open)
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setIsScratchpadOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setIsShortcutsModalOpen((prev) => !prev);
+        return;
+      }
+
+      // Remaining shortcuts only run on MCQ question stages (never on Writing / Speaking / Transition)
       if (currentGroup.type !== 'questions' || currentQuestions.length === 0) {
-        // Still allow N (Scratchpad) and ? (Shortcuts Guide) on Transition, Writing, or Speaking screens
-        if (e.key === 'n' || e.key === 'N') {
-          e.preventDefault();
-          setIsScratchpadOpen((prev) => !prev);
-          return;
-        }
-        if (e.key === '?') {
-          e.preventDefault();
-          setIsShortcutsModalOpen((prev) => !prev);
-          return;
-        }
         return;
       }
 
@@ -2052,7 +2313,14 @@ export default function App() {
         return;
       }
 
-      // 1-4 or A-D: Select MCQ Option for active question (respects Practice Mode anti-cheat lock inside handleAnswerChange)
+      // H: Trigger Highlight on currently selected text in QuestionStage
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        setHighlightTriggerCounter((prev) => prev + 1);
+        return;
+      }
+
+      // 1-4 or A-D: Select MCQ Option for active question only
       const upperKey = e.key.toUpperCase();
       let optIndex = -1;
       if (upperKey === '1' || upperKey === 'A') optIndex = 0;
@@ -2060,10 +2328,18 @@ export default function App() {
       else if (upperKey === '3' || upperKey === 'C') optIndex = 2;
       else if (upperKey === '4' || upperKey === 'D') optIndex = 3;
 
-      if (optIndex !== -1 && activeQ && activeQ.options && activeQ.options[optIndex]) {
-        e.preventDefault();
-        handleAnswerChange(activeQ.id, activeQ.options[optIndex].id);
-        return;
+      if (optIndex !== -1 && activeQ) {
+        if (activeQ.type === 'multi_text_match') {
+          const letters = ['A', 'B', 'C', 'D'];
+          e.preventDefault();
+          handleAnswerChange(activeQ.id, letters[optIndex]);
+          return;
+        }
+        if (activeQ.options && activeQ.options[optIndex]) {
+          e.preventDefault();
+          handleAnswerChange(activeQ.id, activeQ.options[optIndex].id);
+          return;
+        }
       }
 
       // ArrowRight / ArrowLeft: Move to next/previous question in active part (or next/prev group)
@@ -2098,9 +2374,21 @@ export default function App() {
   }, [
     currentScreen,
     isPaused,
+    keyboardShortcutsEnabled,
     isSubmitModalOpen,
     isTimeUpModalOpen,
     isFeedbackModalOpen,
+    isShortcutsModalOpen,
+    isLoginModalOpen,
+    isProfileModalOpen,
+    isHistoryModalOpen,
+    isTabWarningModalOpen,
+    isEquipmentCheckOpen,
+    preStartModalOpen,
+    isAdminPinModalOpen,
+    isAiPdfModalOpen,
+    isAdminFeedbackModalOpen,
+    zoomCard,
     currentGroup,
     currentQuestions,
     activeQuestionId,
@@ -2112,27 +2400,68 @@ export default function App() {
     flagged,
   ]);
 
-  // Submit and save attempt to Firestore
-  const submitExamAndSave = (guestInfo?: { name?: string; email?: string }) => {
+  // Helper to clear in-progress drafts ONLY AFTER Cloud Firestore confirms the attempt was saved
+  const clearSubmittedTestDrafts = useCallback(
+    (uidPrefix: string, testIdToClear: string) => {
+      if (pendingCloudSyncTimerRef.current) {
+        clearTimeout(pendingCloudSyncTimerRef.current);
+        pendingCloudSyncTimerRef.current = null;
+      }
+
+      if (uidPrefix && uidPrefix !== 'guest') {
+        clearInProgressAttemptFromFirestore(uidPrefix, testIdToClear).catch(() => {});
+      }
+
+      markInProgressClearedLocally(uidPrefix, testIdToClear);
+      setInProgressMap((prev) => {
+        const next = { ...prev };
+        delete next[testIdToClear];
+        try {
+          localStorage.setItem(inProgressStorageKey, JSON.stringify(next));
+          localStorage.setItem('langcert_in_progress_map', JSON.stringify(next));
+          localStorage.removeItem(`langcert_inprogress_${uidPrefix}_${testIdToClear}`);
+          localStorage.removeItem(`langcert_inprogress_${testIdToClear}`);
+          localStorage.removeItem(`langcert_writing_draft_${uidPrefix}_${testIdToClear}`);
+          localStorage.removeItem(`langcert_writing_draft_${testIdToClear}`);
+          localStorage.removeItem(`langcert_speaking_draft_${uidPrefix}_${testIdToClear}`);
+          localStorage.removeItem(`langcert_speaking_draft_${testIdToClear}`);
+          localStorage.removeItem(`vstep_active_exam_session_v1_${uidPrefix}`);
+          localStorage.removeItem('vstep_active_exam_session_v1');
+        } catch {
+          // Ignore storage cleanup errors
+        }
+        return next;
+      });
+    },
+    [inProgressStorageKey]
+  );
+
+  // Submit and save attempt to Firestore with explicit confirmation, auth hydration wait, and safe draft retention on failure
+  const submitExamAndSave = async (guestInfo?: { name?: string; email?: string }) => {
     examAudioManager.pause();
     setIsSubmitModalOpen(false);
     setIsTimeUpModalOpen(false);
     setIsPaused(false);
 
+    // Score strictly against the MCQ questions selected for this session (e.g., 8 Qs for Listening Part 1 only)
+    const questionsToScore = sessionMcqQuestions;
+
     let correctCount = 0;
     let listeningScore = 0;
     let readingScore = 0;
 
-    activeExamQuestions.forEach((q) => {
+    questionsToScore.forEach((q) => {
       const userAns = (answers[q.id] || '').trim().toLowerCase();
       let isCorrect = false;
 
-      if (Array.isArray(q.correctAnswer)) {
-        isCorrect = q.correctAnswer.some(
-          (ans) => ans.trim().toLowerCase() === userAns
-        );
-      } else {
-        isCorrect = q.correctAnswer.trim().toLowerCase() === userAns;
+      if (userAns.length > 0) {
+        if (Array.isArray(q.correctAnswer)) {
+          isCorrect = q.correctAnswer.some(
+            (ans) => ans.trim().toLowerCase() === userAns
+          );
+        } else {
+          isCorrect = (q.correctAnswer || '').trim().toLowerCase() === userAns;
+        }
       }
 
       if (isCorrect) {
@@ -2143,7 +2472,7 @@ export default function App() {
     });
 
     const evalResult = calculateExamResults(
-      activeExamQuestions,
+      questionsToScore,
       answers,
       elapsedSeconds,
       writingScores,
@@ -2179,8 +2508,15 @@ export default function App() {
       // Ignore
     }
 
+    // Wait up to 5 seconds for Firebase Auth hydration if currentUser is temporarily null
+    let effectiveUid = currentUser?.uid || '';
+    if (!effectiveUid) {
+      const hydratedUser = await waitForAuthReady(5000);
+      effectiveUid = hydratedUser?.uid || 'guest';
+    }
+
     // Load any existing practice audit logs for this test to store cross-reference log
-    const localPracticeAuditKey = `langcert_practice_audit_${currentUser?.uid || 'guest'}_${selectedTestId}`;
+    const localPracticeAuditKey = `langcert_practice_audit_${effectiveUid}_${selectedTestId}`;
     let auditLogs: any[] = [];
     try {
       const rawAudit = localStorage.getItem(localPracticeAuditKey);
@@ -2195,7 +2531,7 @@ export default function App() {
       testTitle: activeTestMetadata.title,
       mode: examMode,
       score: correctCount,
-      totalQuestions: activeExamQuestions.length,
+      totalQuestions: questionsToScore.length,
       percentage,
       grade,
       vstepBandScore: Number((percentage / 10).toFixed(1)),
@@ -2215,56 +2551,98 @@ export default function App() {
       practicedQuestionsCount: auditLogs.length > 0 ? auditLogs.length : undefined,
     };
 
-    recordUserAttempt(currentUser?.uid || 'guest', attempt, guestInfo).catch((err) => {
-      console.warn('Could not record attempt to Firestore:', err);
-    });
+    lastSubmissionPayloadRef.current = {
+      attempt,
+      guestInfo,
+      testId: selectedTestId,
+    };
+
+    // Show Results screen immediately with explicit "Đang lưu bài lên hệ thống..." status
+    setSubmissionSaveStatus('saving');
+    setSubmissionSaveError(null);
+    setCurrentScreen('results');
+    clearSessionLocalAudioOverrides();
+
     recordMistakesFromAttempt({
-      uid: currentUser?.uid || 'guest',
+      uid: effectiveUid,
       testId: selectedTestId,
       testTitle: activeTestMetadata.title,
-      questions: activeExamQuestions,
+      questions: questionsToScore,
       answers,
       selectedParts: selectedPartsForSession,
     });
-    recordStudyActivity(`Hoàn thành đề: ${activeTestMetadata.title}`, currentUser?.uid);
+    recordStudyActivity(`Hoàn thành đề: ${activeTestMetadata.title}`, effectiveUid === 'guest' ? undefined : effectiveUid);
 
-    if (pendingCloudSyncTimerRef.current) {
-      clearTimeout(pendingCloudSyncTimerRef.current);
-      pendingCloudSyncTimerRef.current = null;
-    }
+    try {
+      const saveResult: RecordAttemptResult = await recordUserAttempt(
+        effectiveUid,
+        attempt,
+        guestInfo
+      );
 
-    if (currentUser) {
-      clearInProgressAttemptFromFirestore(currentUser.uid, selectedTestId).catch(() => {});
-    }
-
-    const uidPrefix = currentUser?.uid || 'guest';
-    markInProgressClearedLocally(uidPrefix, selectedTestId);
-    setInProgressMap((prev) => {
-      const next = { ...prev };
-      delete next[selectedTestId];
-      try {
-        localStorage.setItem(inProgressStorageKey, JSON.stringify(next));
-        localStorage.setItem('langcert_in_progress_map', JSON.stringify(next));
-        localStorage.removeItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`);
-        localStorage.removeItem(`langcert_inprogress_${selectedTestId}`);
-        localStorage.removeItem(`langcert_writing_draft_${uidPrefix}_${selectedTestId}`);
-        localStorage.removeItem(`langcert_writing_draft_${selectedTestId}`);
-        localStorage.removeItem(`langcert_speaking_draft_${uidPrefix}_${selectedTestId}`);
-        localStorage.removeItem(`langcert_speaking_draft_${selectedTestId}`);
-        localStorage.removeItem(`vstep_active_exam_session_v1_${uidPrefix}`);
-        localStorage.removeItem('vstep_active_exam_session_v1');
-      } catch {
-        // Ignore
+      if (saveResult.savedToCloud) {
+        setSubmissionSaveStatus('saved');
+        setSubmissionSaveError(null);
+        // ONLY clear in-progress drafts AFTER Firestore confirms write success!
+        clearSubmittedTestDrafts(effectiveUid, selectedTestId);
+      } else {
+        // Keep drafts intact so student never loses work!
+        setSubmissionSaveStatus('error');
+        const errMsg =
+          saveResult.errorMessage ||
+          'Không thể lưu bài lên máy chủ lúc này. Bài làm đã được giữ an toàn trên máy và sẽ tự đồng bộ khi có mạng.';
+        setSubmissionSaveError(errMsg);
+        setFirestoreToast({
+          type: 'error',
+          message: `Chưa lưu được bài lên Cloud: ${errMsg}`,
+        });
       }
-      return next;
-    });
-
-    setCurrentScreen('results');
-    clearSessionLocalAudioOverrides();
+    } catch (err) {
+      console.error('[App] Unexpected error in submitExamAndSave:', err);
+      setSubmissionSaveStatus('error');
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setSubmissionSaveError(errMsg);
+      setFirestoreToast({
+        type: 'error',
+        message: `Lỗi lưu bài thi: ${errMsg}`,
+      });
+    }
   };
 
+  const handleRetrySaveSubmission = useCallback(async () => {
+    const payload = lastSubmissionPayloadRef.current;
+    if (!payload) return;
+    setSubmissionSaveStatus('saving');
+    setSubmissionSaveError(null);
+
+    let effectiveUid = currentUser?.uid || '';
+    if (!effectiveUid) {
+      const hydratedUser = await waitForAuthReady(5000);
+      effectiveUid = hydratedUser?.uid || 'guest';
+    }
+
+    try {
+      const res = await recordUserAttempt(effectiveUid, payload.attempt, payload.guestInfo);
+      if (res.savedToCloud) {
+        setSubmissionSaveStatus('saved');
+        setSubmissionSaveError(null);
+        clearSubmittedTestDrafts(effectiveUid, payload.testId);
+        setFirestoreToast({
+          type: 'success',
+          message: 'Đã lưu bài thi lên hệ thống thành công!',
+        });
+      } else {
+        setSubmissionSaveStatus('error');
+        setSubmissionSaveError(res.errorMessage || 'Thử lưu lại chưa thành công. Vui lòng kiểm tra kết nối mạng.');
+      }
+    } catch (err) {
+      setSubmissionSaveStatus('error');
+      setSubmissionSaveError(err instanceof Error ? err.message : String(err));
+    }
+  }, [currentUser?.uid, clearSubmittedTestDrafts]);
+
   const handleConfirmSubmit = (guestInfo?: { name?: string; email?: string }) => {
-    submitExamAndSave(guestInfo);
+    void submitExamAndSave(guestInfo);
   };
 
   // Temporary local audio upload for the active Listening Part ONLY (never modifies database audio; resets after exam)
@@ -2472,6 +2850,33 @@ export default function App() {
     return null;
   }, [inProgressMap, currentUser]);
 
+  const renderFirestoreToast = () => {
+    if (!firestoreToast) return null;
+    return (
+      <div
+        role="alert"
+        className={`fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-[120] rounded-2xl border-2 border-b-4 px-4 py-3 shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 ${
+          firestoreToast.type === 'error'
+            ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-400 border-b-rose-600 text-rose-900 dark:text-rose-100'
+            : firestoreToast.type === 'success'
+            ? 'bg-[#E5F9D6] dark:bg-emerald-950/95 border-[#58CC02] border-b-[#46A302] text-[#2B6601] dark:text-emerald-100'
+            : 'bg-sky-50 dark:bg-sky-950/95 border-sky-400 border-b-sky-600 text-sky-900 dark:text-sky-100'
+        }`}
+      >
+        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+        <p className="text-xs font-bold leading-snug flex-1">{firestoreToast.message}</p>
+        <button
+          type="button"
+          onClick={() => setFirestoreToast(null)}
+          className="rounded-lg p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+          aria-label="Đóng thông báo"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    );
+  };
+
   const renderReloadRecoveryBanner = () => {
     if (!recoverableExamSession || dismissedRecoveryBanner) return null;
 
@@ -2596,6 +3001,7 @@ export default function App() {
           }
           onOpenAdminFeedbackModal={() => setIsAdminFeedbackModalOpen(true)}
         />
+        {renderFirestoreToast()}
         {renderReloadRecoveryBanner()}
         <LoginModal
           isOpen={isLoginModalOpen}
@@ -2705,6 +3111,7 @@ export default function App() {
           completedScoresMap={completedScoresMap}
           customQuestionsMap={customQuestionsMap}
         />
+        {renderFirestoreToast()}
         {renderReloadRecoveryBanner()}
 
         {/* Pre-Start Part & Timer Configuration Modal (Item 15 & 16) */}
@@ -2740,13 +3147,28 @@ export default function App() {
                       <span>Bạn đang có bài làm dở ở bộ đề này!</span>
                     </div>
                     <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300 mt-0.5">
-                      Đã trả lời{' '}
+                      Đã làm{' '}
                       {
                         Object.values(existingInProgressForPending.answers || {}).filter(
                           (v) => v && v.trim().length > 0
                         ).length
                       }
-                      /75 câu trắc nghiệm · Chế độ:{' '}
+                      /75 câu Nghe–Đọc
+                      {existingInProgressForPending.writingSubmission &&
+                      (existingInProgressForPending.writingSubmission.task1WordCount > 0 ||
+                        existingInProgressForPending.writingSubmission.task2WordCount > 0)
+                        ? ' + bài Viết'
+                        : ''}
+                      {existingInProgressForPending.speakingSubmission &&
+                      (existingInProgressForPending.speakingSubmission.part1WordCount > 0 ||
+                        existingInProgressForPending.speakingSubmission.part2WordCount > 0 ||
+                        existingInProgressForPending.speakingSubmission.part3WordCount > 0 ||
+                        Boolean(existingInProgressForPending.speakingSubmission.part1AudioDataUrl) ||
+                        Boolean(existingInProgressForPending.speakingSubmission.part2AudioDataUrl) ||
+                        Boolean(existingInProgressForPending.speakingSubmission.part3AudioDataUrl))
+                        ? ' + bài Nói'
+                        : ''}{' '}
+                      (4 kỹ năng L-R-W-S) · Chế độ:{' '}
                       {existingInProgressForPending.mode === 'exam' ? 'Thi thử' : 'Luyện tập'}
                     </p>
                   </div>
@@ -3270,10 +3692,14 @@ export default function App() {
     return (
       <>
         <ResultsView
-          questions={activeExamQuestions}
+          questions={sessionMcqQuestions}
           answers={answers}
           timeSpentSeconds={elapsedSeconds || Math.max(0, initialTimeSeconds - timeRemainingSeconds)}
           testTitle={activeTestMetadata.title}
+          selectedParts={selectedPartsForSession}
+          saveStatus={submissionSaveStatus}
+          saveError={submissionSaveError}
+          onRetrySave={handleRetrySaveSubmission}
           writingSubmission={hasWritingInSession ? writingSubmission : undefined}
           writingTasks={activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS}
           writingScores={writingScores}
@@ -3284,7 +3710,7 @@ export default function App() {
             }
             if (activeAttemptId) {
               const recalc = calculateExamResults(
-                activeExamQuestions,
+                sessionMcqQuestions,
                 answers,
                 elapsedSeconds,
                 scores,
@@ -3311,7 +3737,7 @@ export default function App() {
             }
             if (activeAttemptId) {
               const recalc = calculateExamResults(
-                activeExamQuestions,
+                sessionMcqQuestions,
                 answers,
                 elapsedSeconds,
                 writingScores,
@@ -3352,6 +3778,7 @@ export default function App() {
             })
           }
         />
+        {renderFirestoreToast()}
         <FeedbackModal
           isOpen={isFeedbackModalOpen}
           onClose={() => setIsFeedbackModalOpen(false)}
@@ -3383,13 +3810,10 @@ export default function App() {
           tabSwitchCount={tabSwitchCount}
           onToggleFullscreen={handleToggleFullscreen}
           showAudioPlayer={currentGroup.section === 'LISTENING' && currentGroup.type !== 'transition'}
-          onToggleMode={() => setExamMode((prev) => (prev === 'exam' ? 'practice' : 'exam'))}
-          onSubmitClick={() => setIsSubmitModalOpen(true)}
+          onToggleMode={handleToggleExamMode}
+          onSubmitClick={handleOpenSubmitModal}
           onExitClick={handleBackToTests}
-          onPauseClick={() => {
-            examAudioManager.pause();
-            setIsPaused(true);
-          }}
+          onPauseClick={handlePauseExamRoom}
           onSaveAndExitPractice={examMode === 'practice' ? handleSaveAndExitPractice : undefined}
           onUploadAudioFile={handleUploadAudio}
           customAudioName={customAudioName}
@@ -3400,16 +3824,14 @@ export default function App() {
           onForceCloudSync={handleForceCloudSync}
           isScratchpadOpen={isScratchpadOpen}
           scratchpadBadgeCount={scratchpadBadgeCount}
-          onToggleScratchpad={() => setIsScratchpadOpen((prev) => !prev)}
-          onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
+          onToggleScratchpad={handleToggleScratchpad}
+          onOpenShortcutsModal={handleOpenShortcutsModal}
           onOpenTranscript={
             examMode === 'practice' &&
             currentGroup.type === 'questions' &&
             currentGroup.section !== 'WRITING' &&
             currentGroup.section !== 'SPEAKING'
-              ? () => {
-                  setScriptToggleCounter((c) => c + 1);
-                }
+              ? handleOpenTranscriptPanel
               : undefined
           }
           onReportIssueClick={() => {
@@ -3439,12 +3861,16 @@ export default function App() {
           {currentGroup.type === 'transition' ? (
             <SectionTransitionView
               section={currentGroup.section}
+              selectedParts={selectedPartsForSession}
+              sectionQuestionsCount={
+                sessionMcqQuestions.filter((q) => q.section === currentGroup.section).length
+              }
               onProceed={handleNextGroup}
             />
           ) : currentGroup.type === 'writing' ? (
             <WritingSectionStage
               submission={writingSubmission}
-              onChange={setWritingSubmission}
+              onChange={handleWritingSubmissionChange}
               mode={examMode}
               onProceedToReview={() => {
                 const hasSpeakingNext = activeQuestionGroups.some((g) => g.type === 'speaking');
@@ -3454,16 +3880,16 @@ export default function App() {
                   setIsSubmitModalOpen(true);
                 }
               }}
-              tasks={activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS}
+              tasks={activeWritingTasks}
               activeTaskIndex={activeWritingTaskIndex}
               onTaskIndexChange={setActiveWritingTaskIndex}
             />
           ) : currentGroup.type === 'speaking' ? (
             <SpeakingSectionStage
               submission={speakingSubmission}
-              onChange={setSpeakingSubmission}
-              onProceedToReview={() => setIsSubmitModalOpen(true)}
-              tasks={activeTestMetadata.speakingTasks || SAMPLE_VSTEP_SPEAKING_TASKS}
+              onChange={handleSpeakingSubmissionChange}
+              onProceedToReview={handleOpenSubmitModal}
+              tasks={activeSpeakingTasks}
               activePartIndex={activeSpeakingPartIndex}
               onPartIndexChange={setActiveSpeakingPartIndex}
               isPracticeMode={examMode === 'practice'}
@@ -3476,14 +3902,17 @@ export default function App() {
               flagged={flagged}
               mode={examMode}
               externalScriptToggleCounter={scriptToggleCounter}
+              externalHighlightTriggerCounter={highlightTriggerCounter}
               userHighlights={userHighlights}
               onUserHighlightsChange={setUserHighlights}
               eliminatedOptions={eliminatedOptions}
               onEliminatedOptionsChange={setEliminatedOptions}
               isScratchpadOpen={isScratchpadOpen}
-              onToggleScratchpad={() => setIsScratchpadOpen((prev) => !prev)}
+              onToggleScratchpad={handleToggleScratchpad}
               onAppendToScratchpad={handleAppendToScratchpad}
-              onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
+              onOpenShortcutsModal={handleOpenShortcutsModal}
+              keyboardShortcutsEnabled={keyboardShortcutsEnabled}
+              onToggleKeyboardShortcuts={handleToggleKeyboardShortcuts}
               onAnswerChange={handleAnswerChange}
               onToggleFlag={handleToggleFlag}
               onSelectQuestion={setActiveQuestionId}
@@ -3495,7 +3924,7 @@ export default function App() {
         {/* Right Slide-out Summary Board Drawer (4 Skills L - R - W - S) */}
         <SummaryBoardDrawer
           isOpen={isSummaryDrawerOpen}
-          onToggle={() => setIsSummaryDrawerOpen(!isSummaryDrawerOpen)}
+          onToggle={handleToggleSummaryDrawer}
           testTitle={activeTestMetadata.title}
           activeQuestionId={activeQuestionId}
           activeSection={currentGroup.section}
@@ -3719,13 +4148,15 @@ export default function App() {
         </div>
       )}
 
+      {renderFirestoreToast()}
+
       {/* Submit Confirmation Dialog (Matches image_6294e89d.png) */}
       <SubmitModal
         isOpen={isSubmitModalOpen}
         timeRemainingSeconds={isTimedSession ? timeRemainingSeconds : elapsedSeconds}
         flaggedCount={Object.values(flagged).filter(Boolean).length}
-        unansweredCount={Math.max(0, activeExamQuestions.length - answeredCount)}
-        totalQuestions={activeExamQuestions.length}
+        unansweredCount={Math.max(0, sessionMcqQuestions.length - answeredCount)}
+        totalQuestions={sessionMcqQuestions.length}
         onContinue={() => setIsSubmitModalOpen(false)}
         onSubmit={handleConfirmSubmit}
       />

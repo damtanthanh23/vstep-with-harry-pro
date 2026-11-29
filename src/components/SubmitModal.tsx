@@ -78,7 +78,10 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
         {/* Message */}
         <h3 className="mb-1 text-xl font-black text-[#3C3C3C] dark:text-white">
-          Thời gian còn {minutes}m {seconds.toString().padStart(2, '0')}s
+          Thời gian còn{' '}
+          {minutes >= 60
+            ? `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`
+            : `${minutes} phút ${seconds.toString().padStart(2, '0')} giây`}
         </h3>
         <p className="mb-4 text-xs font-bold text-[#777777] dark:text-slate-400">
           Bạn có chắc chắn muốn nộp bài thi ngay bây giờ?

@@ -40,7 +40,7 @@ export const ReadingPracticeView: React.FC<ReadingPracticeViewProps> = ({
     {
       part: 1,
       title: 'Passage 1: Đọc hiểu Đời sống & Xã hội',
-      range: 'Câu 36 – 45 (10 câu)',
+      range: 'Câu 1 – 10 (10 câu)',
       desc: 'Đọc bài văn dài khoảng 400–500 từ về chủ đề đời sống hàng ngày, văn hóa, xã hội và chọn đáp án A, B, C, D.',
       tip: 'Đọc câu hỏi trước để xác định từ khóa, chú ý các câu hỏi tìm ý chính (Main idea) và từ vựng trong ngữ cảnh.',
       highlight: true,
@@ -48,14 +48,14 @@ export const ReadingPracticeView: React.FC<ReadingPracticeViewProps> = ({
     {
       part: 2,
       title: 'Passage 2: Đọc hiểu Khoa học & Tự nhiên',
-      range: 'Câu 46 – 55 (10 câu)',
+      range: 'Câu 11 – 20 (10 câu)',
       desc: 'Đọc bài báo khoa học thường thức, môi trường hoặc công nghệ và trả lời 10 câu hỏi trắc nghiệm A, B, C, D.',
       tip: 'Chú ý các câu hỏi đại từ quy chiếu (it, they, which) và câu hỏi chèn câu vào vị trí [A], [B], [C], [D].',
     },
     {
       part: 3,
       title: 'Passage 3: Đọc hiểu Giáo dục & Lịch sử',
-      range: 'Câu 56 – 65 (10 câu)',
+      range: 'Câu 21 – 30 (10 câu)',
       desc: 'Đọc văn bản học thuật chuyên sâu hơn với giao diện chia đôi màn hình độc lập giúp đối chiếu đoạn văn nhanh chóng.',
       tip: 'Cẩn thận với các phương án bẫy (distractors) chứa từ giống bài đọc nhưng sai lệch quan hệ nhân quả.',
       highlight: true,
@@ -63,7 +63,7 @@ export const ReadingPracticeView: React.FC<ReadingPracticeViewProps> = ({
     {
       part: 4,
       title: 'Passage 4: Đọc hiểu Học thuật & Nghiên cứu (B2–C1)',
-      range: 'Câu 66 – 75 (10 câu)',
+      range: 'Câu 31 – 40 (10 câu)',
       desc: 'Đọc bài nghiên cứu học thuật nâng cao, kiểm tra kỹ năng suy luận (Inference), thái độ tác giả và mục đích đoạn văn.',
       tip: 'Phân bổ thời gian hợp lý (khoảng 15 phút/Passage) và dùng tính năng highlight dẫn chứng khi luyện tập.',
     },

@@ -29,6 +29,7 @@ class AudioManager {
   private volume: number = 0.85;
   private playbackRate: number = 1.0;
   private isSpeechActive: boolean = false;
+  private isSpeechPaused: boolean = false;
   private pendingAutoPlay: boolean = false;
   private isResolvingUrl: boolean = false;
   private audioLoadFailed: boolean = false;
@@ -39,6 +40,29 @@ class AudioManager {
   private lastExamPartParams: LoadExamPartAudioParams | null = null;
   private unlockGestureHandler: (() => void) | null = null;
   private listeners: Set<() => void> = new Set();
+
+  // SpeechSynthesis fallback state for Listening parts without an MP3 file
+  private partScriptText: string = '';
+  private partScriptKey: string = '';
+  private speechChunks: string[] = [];
+  private speechChunkIndex: number = 0;
+  private speechEstimatedDuration: number = 0;
+  private speechChunkStartTimes: number[] = [];
+  private speechPlaybackSessionId: number = 0;
+  private speechTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  private withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallbackValue: T): Promise<T> {
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<T>((resolve) => {
+      timerId = setTimeout(() => resolve(fallbackValue), timeoutMs);
+    });
+    return Promise.race([
+      promise.finally(() => {
+        if (timerId) clearTimeout(timerId);
+      }),
+      timeoutPromise,
+    ]);
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -131,12 +155,175 @@ class AudioManager {
     window.addEventListener('keydown', this.unlockGestureHandler, { once: true });
   }
 
+  private splitScriptIntoChunks(scriptText: string): string[] {
+    const cleaned = (scriptText || '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return [];
+    const rawSentences = cleaned.split(/(?<=[.!?])\s+/);
+    const chunks: string[] = [];
+    for (const sentence of rawSentences) {
+      const s = sentence.trim();
+      if (!s) continue;
+      if (s.length <= 220) {
+        chunks.push(s);
+      } else {
+        const subParts = s.split(/(?<=[,;:])\s+/);
+        let current = '';
+        for (const sub of subParts) {
+          if ((current + ' ' + sub).trim().length > 220 && current) {
+            chunks.push(current.trim());
+            current = sub;
+          } else {
+            current = (current + ' ' + sub).trim();
+          }
+        }
+        if (current.trim()) chunks.push(current.trim());
+      }
+    }
+    return chunks;
+  }
+
+  private rebuildSpeechChunkTiming() {
+    this.speechChunkStartTimes = [];
+    let acc = 0;
+    const wordsPerSec = 2.4 * Math.max(0.5, this.playbackRate);
+    for (const chunk of this.speechChunks) {
+      this.speechChunkStartTimes.push(acc);
+      const words = chunk.split(/\s+/).filter(Boolean).length;
+      acc += Math.max(1.2, words / wordsPerSec);
+    }
+    this.speechEstimatedDuration = acc;
+  }
+
   /**
-   * No-op kept for backward API compatibility — automatic TTS fallback in Listening exams is disabled
-   * so students strictly hear real MP3 audio files.
+   * Registers the Listening part transcript for automatic en-US speechSynthesis fallback
+   * whenever an exam part has no real MP3 audio file available.
    */
-  public setPartScriptFallback(_scriptText: string, _partKey: string) {
-    // Intentionally disabled: never replace real exam MP3 playback with synthetic speechSynthesis
+  public setPartScriptFallback(scriptText: string, partKey: string) {
+    const cleanScript = (scriptText || '').trim();
+    if (this.partScriptKey === partKey && this.partScriptText === cleanScript) {
+      return;
+    }
+    const wasSpeaking = this.isSpeechActive;
+    if (wasSpeaking && this.partScriptKey !== partKey) {
+      this.cancelAnySpeechSynthesis();
+    }
+    this.partScriptKey = partKey;
+    this.partScriptText = cleanScript;
+    this.speechChunks = this.splitScriptIntoChunks(cleanScript);
+    this.speechChunkIndex = 0;
+    this.isSpeechPaused = false;
+    this.rebuildSpeechChunkTiming();
+    this.notifyListeners();
+  }
+
+  public isUsingSpeechFallback(): boolean {
+    if (this.isResolvingUrl) return false;
+    const missingMp3 = !this.customAudioUrl || this.audioLoadFailed;
+    return (
+      missingMp3 &&
+      this.speechChunks.length > 0 &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    );
+  }
+
+  private pickEnglishUsVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices || voices.length === 0) return null;
+    return (
+      voices.find((v) => v.lang === 'en-US' && /google|natural|samantha|aria|jenny/i.test(v.name)) ||
+      voices.find((v) => v.lang === 'en-US' || v.lang === 'en_US') ||
+      voices.find((v) => v.lang.startsWith('en')) ||
+      null
+    );
+  }
+
+  private playSpeechFallbackFromIndex(startIdx: number) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.speechChunks.length === 0) return;
+
+    if (this.audio && !this.audio.paused) {
+      this.audio.pause();
+    }
+
+    const boundedIdx = Math.max(0, Math.min(this.speechChunks.length - 1, startIdx));
+    this.speechPlaybackSessionId += 1;
+    const sessionId = this.speechPlaybackSessionId;
+
+    if (this.speechTimerId) {
+      clearTimeout(this.speechTimerId);
+      this.speechTimerId = null;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore
+    }
+
+    this.speechChunkIndex = boundedIdx;
+    this.isSpeechActive = true;
+    this.isSpeechPaused = false;
+    this.notifyListeners();
+
+    const speakChunk = (idx: number) => {
+      if (sessionId !== this.speechPlaybackSessionId) return;
+      if (idx >= this.speechChunks.length) {
+        this.isSpeechActive = false;
+        this.isSpeechPaused = false;
+        this.speechChunkIndex = 0;
+        this.notifyListeners();
+        return;
+      }
+
+      this.speechChunkIndex = idx;
+      this.notifyListeners();
+
+      const rawText = this.speechChunks[idx];
+      const cleanedChunk = rawText
+        .replace(
+          /^(?:Speaker\s+)?([A-Z]|Man|Woman|Male|Female|Boy|Girl|Host|Radio Host|Interviewer|Receptionist|Customer|Clerk|Narrator|Professor|Student|Guide|Announcer|Secretary|Curator|HR Director|Automated Voice|Doctor|Teacher)(?:\s*\d+)?\s*[:.-]\s*/i,
+          ''
+        )
+        .trim();
+
+      const utterance = new SpeechSynthesisUtterance(cleanedChunk || rawText);
+      utterance.lang = 'en-US';
+      utterance.volume = this.volume;
+      utterance.rate = Math.max(0.5, Math.min(2.0, this.playbackRate));
+      const voice = this.pickEnglishUsVoice();
+      if (voice) utterance.voice = voice;
+
+      utterance.onend = () => {
+        if (sessionId !== this.speechPlaybackSessionId) return;
+        this.speechTimerId = setTimeout(() => {
+          this.speechTimerId = null;
+          speakChunk(idx + 1);
+        }, 180);
+      };
+
+      utterance.onerror = (ev: SpeechSynthesisErrorEvent) => {
+        if (sessionId !== this.speechPlaybackSessionId) return;
+        if (ev?.error === 'canceled' || ev?.error === 'interrupted') return;
+        this.isSpeechActive = false;
+        this.isSpeechPaused = false;
+        this.notifyListeners();
+      };
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        this.isSpeechActive = false;
+        this.isSpeechPaused = false;
+        this.notifyListeners();
+      }
+    };
+
+    this.speechTimerId = setTimeout(() => {
+      this.speechTimerId = null;
+      speakChunk(boundedIdx);
+    }, 60);
   }
 
   /**
@@ -183,8 +370,8 @@ class AudioManager {
   /**
    * Canonical Exam Part Audio Loader:
    * Resolves the real MP3 file or external link for `(testId, partNum)` across all storage layers
-   * (Configured URL -> Local IDB -> Server Discovery -> Firebase Storage CDN -> Firestore Test Doc -> Cloud Chunks).
-   * Never falls back to synthetic TTS voice.
+   * with an 8-second timeout so the loading spinner never hangs indefinitely.
+   * When no MP3 is available, gracefully falls back to en-US speechSynthesis reading the part script.
    */
   public async loadExamPartAudio(params: LoadExamPartAudioParams) {
     this.lastExamPartParams = params;
@@ -224,15 +411,19 @@ class AudioManager {
     }
     this.notifyListeners();
 
-    const { playableUrl, resolvedLabel } = await resolveStudentExamAudioUrl({
-      testId: params.testId,
-      partNum: params.partNum,
-      audioMode: params.audioMode,
-      configuredUrl: cleanUrl,
-      configuredFileName: params.configuredFileName,
-      partAudioUrls: params.partAudioUrls,
-      partAudioFileNames: params.partAudioFileNames,
-    });
+    const { playableUrl, resolvedLabel } = await this.withTimeout(
+      resolveStudentExamAudioUrl({
+        testId: params.testId,
+        partNum: params.partNum,
+        audioMode: params.audioMode,
+        configuredUrl: cleanUrl,
+        configuredFileName: params.configuredFileName,
+        partAudioUrls: params.partAudioUrls,
+        partAudioFileNames: params.partAudioFileNames,
+      }).catch(() => ({ playableUrl: null, resolvedLabel: undefined })),
+      8000,
+      { playableUrl: null, resolvedLabel: undefined }
+    );
 
     if (this.rawSourceKey !== compositeKey) return;
     this.isResolvingUrl = false;
@@ -258,10 +449,14 @@ class AudioManager {
     } else {
       this.customAudioUrl = null;
       this.audioLoadFailed = true;
+      const shouldAutoPlaySpeech = this.pendingAutoPlay;
       this.pendingAutoPlay = false;
       if (this.audio) {
         this.audio.pause();
         this.audio.removeAttribute('src');
+      }
+      if (shouldAutoPlaySpeech && this.isUsingSpeechFallback()) {
+        this.playSpeechFallbackFromIndex(0);
       }
     }
 
@@ -321,7 +516,11 @@ class AudioManager {
     }
     this.notifyListeners();
 
-    const resolvedUrl = await resolvePlayableAudioUrl(cleanUrl, fileName);
+    const resolvedUrl = await this.withTimeout(
+      resolvePlayableAudioUrl(cleanUrl, fileName).catch(() => null),
+      8000,
+      null
+    );
     this.isResolvingUrl = false;
 
     if (this.rawSourceKey !== compositeKey) return;
@@ -401,8 +600,6 @@ class AudioManager {
   }
 
   public play() {
-    this.cancelAnySpeechSynthesis();
-
     if (this.isResolvingUrl) {
       this.pendingAutoPlay = true;
       this.notifyListeners();
@@ -410,10 +607,16 @@ class AudioManager {
     }
 
     if (!this.customAudioUrl || this.audioLoadFailed) {
+      if (this.isUsingSpeechFallback()) {
+        const resumeIdx = this.isSpeechPaused ? this.speechChunkIndex : 0;
+        this.playSpeechFallbackFromIndex(resumeIdx);
+        return;
+      }
       this.retryLoadAudio(true);
       return;
     }
 
+    this.cancelAnySpeechSynthesis();
     if (this.audio) {
       if (this.audio.readyState >= 2) {
         this.pendingAutoPlay = false;
@@ -428,19 +631,25 @@ class AudioManager {
     }
   }
 
-  public autoPlayForListeningPart(_fallbackScript?: string, _partKey?: string) {
+  public autoPlayForListeningPart(fallbackScript?: string, partKey?: string) {
+    if (fallbackScript && partKey) {
+      this.setPartScriptFallback(fallbackScript, partKey);
+    }
     if (this.isPlaying()) return;
     this.play();
   }
 
-  private speechTimerId: ReturnType<typeof setTimeout> | null = null;
-
-  private cancelAnySpeechSynthesis() {
+  private cancelAnySpeechSynthesis(preservePausePosition = false) {
+    this.speechPlaybackSessionId += 1;
     if (this.speechTimerId) {
       clearTimeout(this.speechTimerId);
       this.speechTimerId = null;
     }
     this.isSpeechActive = false;
+    if (!preservePausePosition) {
+      this.isSpeechPaused = false;
+      this.speechChunkIndex = 0;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -456,7 +665,11 @@ class AudioManager {
     if (this.audio) {
       this.audio.pause();
     }
-    this.cancelAnySpeechSynthesis();
+    const wasSpeakingFallback = this.isSpeechActive && this.isUsingSpeechFallback();
+    this.cancelAnySpeechSynthesis(wasSpeakingFallback);
+    if (wasSpeakingFallback) {
+      this.isSpeechPaused = true;
+    }
     this.notifyListeners();
   }
 
@@ -465,14 +678,17 @@ class AudioManager {
    * and resets position cleanly when transitioning away from Listening sections or exiting exam.
    */
   public stopAndRelease() {
-    this.pause();
+    this.pendingAutoPlay = false;
+    this.clearGestureUnlock();
     if (this.audio) {
+      this.audio.pause();
       try {
         this.audio.currentTime = 0;
       } catch {
         // Ignore
       }
     }
+    this.cancelAnySpeechSynthesis(false);
     this.notifyListeners();
   }
 
@@ -494,12 +710,16 @@ class AudioManager {
   }
 
   public hasMissingAudioError(): boolean {
+    if (this.isUsingSpeechFallback()) return false;
     return this.isExpectingRealFile && this.audioLoadFailed && !this.isResolvingUrl;
   }
 
   public getCurrentTime(): number {
     if (this.audio && this.customAudioUrl && !this.audioLoadFailed && !this.isResolvingUrl) {
       return this.audio.currentTime || 0;
+    }
+    if (this.isUsingSpeechFallback()) {
+      return this.speechChunkStartTimes[this.speechChunkIndex] || 0;
     }
     return 0;
   }
@@ -514,6 +734,9 @@ class AudioManager {
       this.audio.duration > 0
     ) {
       return this.audio.duration;
+    }
+    if (this.isUsingSpeechFallback()) {
+      return this.speechEstimatedDuration;
     }
     return 0;
   }
@@ -530,10 +753,44 @@ class AudioManager {
         // Ignore seek before metadata ready
       }
       this.notifyListeners();
+      return;
+    }
+
+    if (this.isUsingSpeechFallback() && this.speechChunkStartTimes.length > 0) {
+      let targetIdx = 0;
+      for (let i = 0; i < this.speechChunkStartTimes.length; i++) {
+        if (this.speechChunkStartTimes[i] <= clamped) {
+          targetIdx = i;
+        } else {
+          break;
+        }
+      }
+      this.speechChunkIndex = targetIdx;
+      if (this.isSpeechActive) {
+        this.playSpeechFallbackFromIndex(targetIdx);
+      } else {
+        this.isSpeechPaused = true;
+        this.notifyListeners();
+      }
     }
   }
 
   public seekRelative(deltaSeconds: number) {
+    if (this.isUsingSpeechFallback() && this.speechChunks.length > 0) {
+      const step = deltaSeconds < 0 ? -1 : 1;
+      const nextIdx = Math.max(
+        0,
+        Math.min(this.speechChunks.length - 1, this.speechChunkIndex + step)
+      );
+      this.speechChunkIndex = nextIdx;
+      if (this.isSpeechActive) {
+        this.playSpeechFallbackFromIndex(nextIdx);
+      } else {
+        this.isSpeechPaused = true;
+        this.notifyListeners();
+      }
+      return;
+    }
     const target = this.getCurrentTime() + deltaSeconds;
     this.seek(target);
   }
@@ -547,6 +804,13 @@ class AudioManager {
     this.playbackRate = sanitized;
     if (this.audio) {
       this.audio.playbackRate = sanitized;
+    }
+    if (this.speechChunks.length > 0) {
+      this.rebuildSpeechChunkTiming();
+      if (this.isSpeechActive && this.isUsingSpeechFallback()) {
+        this.playSpeechFallbackFromIndex(this.speechChunkIndex);
+        return;
+      }
     }
     this.notifyListeners();
   }
@@ -572,7 +836,7 @@ class AudioManager {
   }
 
   public hasAudioSource(): boolean {
-    return !!(this.customAudioUrl && !this.audioLoadFailed);
+    return !!(this.customAudioUrl && !this.audioLoadFailed) || this.isUsingSpeechFallback();
   }
 
   public playExamChime() {
@@ -630,7 +894,7 @@ class AudioManager {
     this.speechTimerId = setTimeout(() => {
       this.speechTimerId = null;
       const utterance = new SpeechSynthesisUtterance(cleanedSpeechText || text);
-      utterance.lang = 'en-GB';
+      utterance.lang = 'en-US';
       utterance.volume = this.volume;
       utterance.rate = 0.95 * this.playbackRate;
 
@@ -655,21 +919,9 @@ class AudioManager {
         utterance.pitch = 1.0;
       }
 
-      const voices = window.speechSynthesis.getVoices();
-      const ukVoices = voices.filter(
-        (v) => v.lang === 'en-GB' || v.lang === 'en_GB'
-      );
-      if (
-        ukVoices.length > 1 &&
-        (normSpeaker === 'B' || normSpeaker.includes('MAN'))
-      ) {
-        utterance.voice = ukVoices[1] || ukVoices[0];
-      } else {
-        const ukVoice =
-          ukVoices[0] || voices.find((v) => v.lang.startsWith('en'));
-        if (ukVoice) {
-          utterance.voice = ukVoice;
-        }
+      const voice = this.pickEnglishUsVoice();
+      if (voice) {
+        utterance.voice = voice;
       }
 
       this.isSpeechActive = true;

@@ -149,30 +149,30 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
   return (
     <header className="sticky top-0 z-40 w-full bg-[#58CC02] text-white shadow-md border-b-2 border-[#46a302] select-none">
       {/* Top Main Navigation Bar */}
-      <div className="flex h-16 items-center justify-between px-3 sm:px-6 gap-2">
+      <div className="flex min-h-16 flex-wrap xl:flex-nowrap items-center justify-between px-2.5 sm:px-5 py-1.5 gap-1.5 sm:gap-2">
         {/* Left: Instructions dropdown & Audio player trigger */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           {/* Collapse/Expand Toggle Button: Shows "Hiện hướng dẫn" when collapsed */}
           {isInstructionCollapsed ? (
             <button
               type="button"
               onClick={handleToggleInstructionCollapse}
-              className="flex items-center gap-1.5 rounded-xl bg-white/25 hover:bg-white/35 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-black text-white shadow-2xs transition-all cursor-pointer whitespace-nowrap animate-in fade-in duration-200"
+              className="flex items-center gap-1.5 rounded-xl bg-white/25 hover:bg-white/35 px-2.5 py-1.5 text-xs font-black text-white shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0 animate-in fade-in duration-200"
               title="Mở lại thanh hướng dẫn làm bài"
             >
               <Eye className="h-4 w-4 text-lime-200 shrink-0" />
-              <span>Hiện hướng dẫn</span>
+              <span className="hidden lg:inline">Hiện hướng dẫn</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0" />
             </button>
           ) : (
             <button
               type="button"
               onClick={handleToggleInstructionCollapse}
-              className="hidden sm:flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-black transition-all cursor-pointer whitespace-nowrap"
+              className="hidden sm:flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 px-2.5 py-1.5 text-xs font-black transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Thu gọn thanh hướng dẫn để giải phóng diện tích làm bài"
             >
               <EyeOff className="h-4 w-4 shrink-0" />
-              <span>Ẩn hướng dẫn</span>
+              <span className="hidden 2xl:inline">Ẩn hướng dẫn</span>
               <ChevronUp className="h-3.5 w-3.5 shrink-0" />
             </button>
           )}
@@ -189,7 +189,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
 
           {/* Inline Audio Player Bar on Desktop / Laptop (Hidden in Reading & Writing) */}
           {showAudioPlayer && (
-            <div className="hidden md:block">
+            <div className="hidden md:flex min-w-0 shrink">
               <InteractiveAudioPlayer
                 onUploadFile={onUploadAudioFile}
                 customAudioName={customAudioName}
@@ -204,7 +204,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={() => setIsAudioPlayerDrawerOpen(!isAudioPlayerDrawerOpen)}
-              className="md:hidden flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 transition-colors cursor-pointer"
+              className="md:hidden flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 transition-colors cursor-pointer shrink-0"
               title="Mở thanh Audio"
             >
               <Headphones className="h-5 w-5" />
@@ -216,16 +216,18 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onOpenTranscript}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white text-[#46A302] hover:bg-lime-50 px-3 py-1.5 text-xs font-black shadow-xs border-2 border-lime-200 border-b-4 border-b-lime-400 active:border-b-0 active:translate-y-1 transition-all cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white text-[#46A302] hover:bg-lime-50 px-2.5 py-1.5 text-xs font-black shadow-xs border-2 border-lime-200 border-b-4 border-b-lime-400 active:border-b-0 active:translate-y-1 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="Xem Script & Dịch (Cột trái)"
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>Xem Script & Dịch (Cột trái)</span>
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden 2xl:inline">Xem Script &amp; Dịch</span>
+              <span className="2xl:hidden">Script</span>
             </button>
           )}
         </div>
 
         {/* Center: Timer + Pause Button (with interactive Local/Cloud Sync badge stacked underneath) */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div
             className="flex items-center gap-2 font-mono text-sm sm:text-base font-black tabular-nums tracking-wide text-white bg-black/20 border-b-2 border-black/25 px-3 py-1.5 rounded-xl"
             title={
@@ -300,13 +302,13 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
         </div>
 
         {/* Right: Scratchpad + Shortcuts + Fullscreen/Proctoring + Theme + Report Bug + Teacher Mode + Submit + Menu */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* Scratchpad Notes Button (Works across all 4 skills, Shortcut: N) */}
           {onToggleScratchpad && (
             <button
               type="button"
               onClick={onToggleScratchpad}
-              className={`relative flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`relative flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 isScratchpadOpen
                   ? 'bg-[#FFC800] text-amber-950 border-2 border-[#FF9600] border-b-3 border-b-[#E58700] shadow-xs'
                   : 'bg-white/20 hover:bg-white/30 text-white border border-white/25 border-b-3 border-b-black/25'
@@ -314,7 +316,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
               title="Bật/Tắt Sổ Ghi Chú Nháp & Danh sách Highlight (Phím tắt: N)"
             >
               <StickyNote className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden lg:inline">Sổ nháp</span>
+              <span className="hidden 2xl:inline">Sổ nháp</span>
               {scratchpadBadgeCount > 0 && (
                 <span
                   className={`rounded-md px-1.5 py-0.2 text-[10px] font-mono font-black tabular-nums ${
@@ -397,11 +399,11 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onReportIssueClick}
-              className="flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 px-2.5 sm:px-3 py-1.5 text-xs font-black text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 px-2 py-1.5 text-xs font-black text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Báo lỗi câu hỏi này hoặc góp ý cho Mr.Harry"
             >
               <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden md:inline">Báo lỗi</span>
+              <span className="hidden 2xl:inline">Báo lỗi</span>
             </button>
           )}
 
@@ -590,8 +592,17 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                 </p>
               </div>
 
+              <div>
+                <h4 className="font-black text-slate-900 text-sm">Phần 4: SPEAKING (3 Parts - ~12 Phút - Tính điểm thang 10)</h4>
+                <p className="mt-1 leading-relaxed">
+                  • <strong>Speaking Part 1 (Social Interaction - 3 phút):</strong> Trả lời câu hỏi tương tác xã hội theo 2 chủ đề quen thuộc.<br />
+                  • <strong>Speaking Part 2 (Solution Discussion - 4 phút):</strong> Chọn 1 giải pháp tối ưu trong 3 phương án và giải thích lý do.<br />
+                  • <strong>Speaking Part 3 (Topic Development - 5 phút):</strong> Phát triển chủ đề theo sơ đồ tư duy (Mind-map) và trả lời câu hỏi mở rộng.
+                </p>
+              </div>
+
               <div className="rounded-2xl bg-lime-50 p-3.5 text-xs text-lime-900 font-bold border border-lime-200">
-                Mẹo: Điểm từng kỹ năng được quy đổi sang <strong>Thang điểm 10 (làm tròn 0.5)</strong>: 4.0–5.5 đạt <strong>B1 (Bậc 3)</strong>, 6.0–8.0 đạt <strong>B2 (Bậc 4)</strong>, và 8.5–10.0 đạt <strong>C1 (Bậc 5)</strong>!
+                Mẹo: Điểm 4 kỹ năng (Listening, Reading, Writing, Speaking) được quy đổi sang <strong>Thang điểm 10 (làm tròn 0.5)</strong>: 4.0–5.5 đạt <strong>B1 (Bậc 3)</strong>, 6.0–8.0 đạt <strong>B2 (Bậc 4)</strong>, và 8.5–10.0 đạt <strong>C1 (Bậc 5)</strong>!
               </div>
             </div>
 

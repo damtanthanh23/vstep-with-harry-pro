@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Mic,
   Square,
@@ -102,6 +102,81 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   const speechRecRef = useRef<any>(null);
   const recordIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const submissionRef = useRef<SpeakingSubmission>(submission);
+  const onChangeRef = useRef(onChange);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coachAbortRef = useRef<AbortController | null>(null);
+
+  // Local controlled text state for Parts 1-3 so typing never drops keystrokes or triggers update loops
+  const [localTexts, setLocalTexts] = useState<[string, string, string]>([
+    submission.part1Text || '',
+    submission.part2Text || '',
+    submission.part3Text || '',
+  ]);
+  const localTextsRef = useRef<[string, string, string]>([
+    submission.part1Text || '',
+    submission.part2Text || '',
+    submission.part3Text || '',
+  ]);
+  const lastEmittedTextsRef = useRef<[string, string, string]>([
+    submission.part1Text || '',
+    submission.part2Text || '',
+    submission.part3Text || '',
+  ]);
+
+  submissionRef.current = submission;
+  onChangeRef.current = onChange;
+
+  const countWords = useCallback((text: string): number => {
+    return text
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 0).length;
+  }, []);
+
+  // Sync from parent ONLY when external prop genuinely differs from last emitted local text
+  useEffect(() => {
+    const incoming: [string, string, string] = [
+      submission.part1Text || '',
+      submission.part2Text || '',
+      submission.part3Text || '',
+    ];
+    let changed = false;
+    const nextLocal: [string, string, string] = [...localTextsRef.current];
+    for (let i = 0; i < 3; i++) {
+      if (incoming[i] !== lastEmittedTextsRef.current[i]) {
+        lastEmittedTextsRef.current[i] = incoming[i];
+        nextLocal[i] = incoming[i];
+        changed = true;
+      }
+    }
+    if (changed) {
+      localTextsRef.current = nextLocal;
+      setLocalTexts(nextLocal);
+    }
+  }, [submission.part1Text, submission.part2Text, submission.part3Text]);
+
+  const flushTextToParent = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const [p1, p2, p3] = localTextsRef.current;
+    const [e1, e2, e3] = lastEmittedTextsRef.current;
+    if (p1 === e1 && p2 === e2 && p3 === e3) return;
+    lastEmittedTextsRef.current = [p1, p2, p3];
+    const latest = submissionRef.current;
+    const updated: SpeakingSubmission = {
+      ...latest,
+      part1Text: p1,
+      part1WordCount: countWords(p1),
+      part2Text: p2,
+      part2WordCount: countWords(p2),
+      part3Text: p3,
+      part3WordCount: countWords(p3),
+    };
+    submissionRef.current = updated;
+    onChangeRef.current(updated);
+  }, [countWords]);
 
   const playExamBeep = (type: 'tick' | 'start_record' | 'stop_record') => {
     if (!soundBeepEnabled) return;
@@ -146,14 +221,13 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
     }
   };
 
-  useEffect(() => {
-    submissionRef.current = submission;
-  }, [submission]);
-
   const activePartIndex =
     controlledIndex !== undefined ? controlledIndex : internalPartIndex;
+  const activePartIndexRef = useRef<0 | 1 | 2>(activePartIndex);
+  activePartIndexRef.current = activePartIndex;
 
   const setActivePartIndex = (idx: 0 | 1 | 2) => {
+    flushTextToParent();
     if (isRecording) {
       stopRecordingSession();
     }
@@ -168,19 +242,18 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   const task = activeTasks[activePartIndex] || activeTasks[0];
   const activeCoachResult = coachResultByPart[activePartIndex] || null;
 
-  const currentText =
-    activePartIndex === 0
-      ? submission.part1Text
-      : activePartIndex === 1
-      ? submission.part2Text
-      : submission.part3Text;
+  const currentText = localTexts[activePartIndex] || '';
 
-  const currentWordCount =
-    activePartIndex === 0
-      ? submission.part1WordCount
-      : activePartIndex === 1
-      ? submission.part2WordCount
-      : submission.part3WordCount;
+  const localWordCounts = useMemo(
+    () => [
+      countWords(localTexts[0]),
+      countWords(localTexts[1]),
+      countWords(localTexts[2]),
+    ],
+    [localTexts, countWords]
+  );
+
+  const currentWordCount = localWordCounts[activePartIndex] || 0;
 
   const currentAudioUrl =
     activePartIndex === 0
@@ -202,12 +275,13 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
     let cancelled = false;
     const rawSource = currentAudioUrl || currentAudioDataUrl || '';
     if (!rawSource) {
-      setResolvedAudioSrc(null);
+      setResolvedAudioSrc((prev) => (prev === null ? prev : null));
       return;
     }
     resolvePlayableAudioUrl(rawSource).then((playable) => {
       if (!cancelled) {
-        setResolvedAudioSrc(playable || rawSource);
+        const nextVal = playable || rawSource;
+        setResolvedAudioSrc((prev) => (prev === nextVal ? prev : nextVal));
       }
     });
     return () => {
@@ -222,11 +296,27 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
       ? submission.part2DurationSec
       : submission.part3DurationSec;
 
-  const countWords = (text: string): number => {
-    return text
-      .trim()
-      .split(/\s+/)
-      .filter((w) => w.length > 0).length;
+  const handleLocalTextChange = (newText: string, immediate = false) => {
+    if (isReviewMode) return;
+    const partIdx = activePartIndexRef.current;
+    const nextTuple: [string, string, string] = [...localTextsRef.current];
+    nextTuple[partIdx] = newText;
+    localTextsRef.current = nextTuple;
+    setLocalTexts(nextTuple);
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (immediate) {
+      flushTextToParent();
+    } else {
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        flushTextToParent();
+      }, 500);
+    }
   };
 
   const updateCurrentPartSubmission = (
@@ -237,82 +327,115 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
       durationSec: number;
     }>
   ) => {
+    const partIdx = activePartIndexRef.current;
     const latest = submissionRef.current;
-    const nextText = partial.text !== undefined ? partial.text : currentText;
-    const nextWords = countWords(nextText);
-    const nextAudio =
-      'audioUrl' in partial ? partial.audioUrl : currentAudioUrl;
-    const nextAudioDataUrl =
-      'audioDataUrl' in partial ? partial.audioDataUrl : currentAudioDataUrl;
-    const nextDur =
-      partial.durationSec !== undefined
-        ? partial.durationSec
-        : currentDurationSec || 0;
+    const nextText =
+      partial.text !== undefined ? partial.text : localTextsRef.current[partIdx];
+    const nextTuple: [string, string, string] = [...localTextsRef.current];
+    nextTuple[partIdx] = nextText;
+    localTextsRef.current = nextTuple;
+    lastEmittedTextsRef.current = [...nextTuple];
+    setLocalTexts(nextTuple);
 
-    if (activePartIndex === 0) {
-      onChange({
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const nextWords = countWords(nextText);
+    const curAudioUrl =
+      partIdx === 0
+        ? latest.part1AudioUrl
+        : partIdx === 1
+        ? latest.part2AudioUrl
+        : latest.part3AudioUrl;
+    const curAudioDataUrl =
+      partIdx === 0
+        ? latest.part1AudioDataUrl
+        : partIdx === 1
+        ? latest.part2AudioDataUrl
+        : latest.part3AudioDataUrl;
+    const curDur =
+      partIdx === 0
+        ? latest.part1DurationSec
+        : partIdx === 1
+        ? latest.part2DurationSec
+        : latest.part3DurationSec;
+
+    const nextAudio = 'audioUrl' in partial ? partial.audioUrl : curAudioUrl;
+    const nextAudioDataUrl =
+      'audioDataUrl' in partial ? partial.audioDataUrl : curAudioDataUrl;
+    const nextDur =
+      partial.durationSec !== undefined ? partial.durationSec : curDur || 0;
+
+    let updated: SpeakingSubmission;
+    if (partIdx === 0) {
+      updated = {
         ...latest,
         part1Text: nextText,
         part1WordCount: nextWords,
         part1AudioUrl: nextAudio,
         part1AudioDataUrl: nextAudioDataUrl,
         part1DurationSec: nextDur,
-      });
-    } else if (activePartIndex === 1) {
-      onChange({
+      };
+    } else if (partIdx === 1) {
+      updated = {
         ...latest,
         part2Text: nextText,
         part2WordCount: nextWords,
         part2AudioUrl: nextAudio,
         part2AudioDataUrl: nextAudioDataUrl,
         part2DurationSec: nextDur,
-      });
+      };
     } else {
-      onChange({
+      updated = {
         ...latest,
         part3Text: nextText,
         part3WordCount: nextWords,
         part3AudioUrl: nextAudio,
         part3AudioDataUrl: nextAudioDataUrl,
         part3DurationSec: nextDur,
-      });
+      };
     }
+    submissionRef.current = updated;
+    onChangeRef.current(updated);
   };
 
-  // Phase countdown timer (Prep 1m / Speak 3-4m) with Exam Beep & Auto-Recording
+  // Phase countdown timer (Prep 1m / Speak 3-4m) with Exam Beep & Auto-Recording (no nested setState inside updater)
   useEffect(() => {
     if (timerPhase === 'idle') return;
     const interval = setInterval(() => {
-      setPhaseSecondsLeft((prev) => {
-        if (prev >= 2 && prev <= 4) {
-          playExamBeep('tick');
-        }
-        if (prev <= 1) {
-          if (timerPhase === 'prep') {
-            playExamBeep('start_record');
-            setTimerPhase('speak');
-            if (autoRecordOnSpeak && !isRecording && !isReviewMode) {
-              setTimeout(() => {
-                startRecordingSession();
-              }, 120);
-            }
-            return task.speakSeconds || 180;
-          }
-          playExamBeep('stop_record');
-          setTimerPhase('idle');
-          if (isRecording) {
-            setTimeout(() => {
-              stopRecordingSession();
-            }, 80);
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      setPhaseSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
+  }, [timerPhase]);
+
+  useEffect(() => {
+    if (timerPhase === 'idle') return;
+    if (phaseSecondsLeft >= 1 && phaseSecondsLeft <= 3) {
+      playExamBeep('tick');
+    } else if (phaseSecondsLeft === 0) {
+      if (timerPhase === 'prep') {
+        playExamBeep('start_record');
+        setTimerPhase('speak');
+        setPhaseSecondsLeft(task.speakSeconds || 180);
+        if (autoRecordOnSpeak && !isRecording && !isReviewMode) {
+          setTimeout(() => {
+            startRecordingSession();
+          }, 120);
+        }
+      } else if (timerPhase === 'speak') {
+        playExamBeep('stop_record');
+        setTimerPhase('idle');
+        if (isRecording) {
+          setTimeout(() => {
+            stopRecordingSession();
+          }, 80);
+        }
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timerPhase, task.speakSeconds, autoRecordOnSpeak, soundBeepEnabled, isRecording, isReviewMode]);
+  }, [phaseSecondsLeft, timerPhase]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -323,6 +446,8 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
       setSttSupported(false);
     }
     return () => {
+      flushTextToParent();
+      coachAbortRef.current?.abort();
       stopRecordingSession();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -405,12 +530,8 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
             }
           }
           if (newTranscript.trim()) {
-            const currentVal =
-              activePartIndex === 0
-                ? submissionRef.current.part1Text
-                : activePartIndex === 1
-                ? submissionRef.current.part2Text
-                : submissionRef.current.part3Text;
+            const partIdx = activePartIndexRef.current;
+            const currentVal = localTextsRef.current[partIdx] || '';
             const combined = (currentVal ? currentVal.trim() + ' ' : '') + newTranscript.trim();
             updateCurrentPartSubmission({ text: combined });
           }
@@ -500,12 +621,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             {activeTasks.map((t, idx) => {
               const pIdx = idx as 0 | 1 | 2;
-              const words =
-                pIdx === 0
-                  ? submission.part1WordCount
-                  : pIdx === 1
-                  ? submission.part2WordCount
-                  : submission.part3WordCount;
+              const words = localWordCounts[pIdx] || 0;
               const hasAudio =
                 pIdx === 0
                   ? Boolean(submission.part1AudioUrl || submission.part1AudioDataUrl)
@@ -979,6 +1095,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                     type="button"
                     onClick={async () => {
                       if (isCoaching) return;
+                      flushTextToParent();
                       const trimmed = currentText.trim();
                       if (countWords(trimmed) < 6) {
                         setCoachError(
@@ -988,6 +1105,11 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                       }
                       setIsCoaching(true);
                       setCoachError(null);
+                      coachAbortRef.current?.abort();
+                      const controller = new AbortController();
+                      coachAbortRef.current = controller;
+                      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
                       try {
                         let promptSummary = task.title || `Speaking Part ${task.partNumber}`;
                         if (task.partNumber === 1 && task.topicClusters) {
@@ -1003,6 +1125,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                         const response = await fetch('/api/ai/coach-speaking', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
+                          signal: controller.signal,
                           body: JSON.stringify({
                             partNumber: task.partNumber,
                             promptText: promptSummary,
@@ -1012,7 +1135,16 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                           }),
                         });
                         if (!response.ok) {
-                          throw new Error('Không thể kết nối máy chủ chấm bài nói AI.');
+                          let serverMsg = '';
+                          try {
+                            const errJson = await response.json();
+                            serverMsg = errJson?.error || errJson?.message || '';
+                          } catch {
+                            // ignore
+                          }
+                          throw new Error(
+                            serverMsg || `Máy chủ chấm AI Speaking tạm thời bận (mã ${response.status}). Vui lòng thử lại sau vài giây.`
+                          );
                         }
                         const data: InStageSpeakingCoachResult = await response.json();
                         setCoachResultByPart((prev) => ({
@@ -1020,10 +1152,20 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                           [activePartIndex]: data,
                         }));
                       } catch (err: any) {
-                        setCoachError(
-                          err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.'
-                        );
+                        if (err?.name === 'AbortError') {
+                          setCoachError(
+                            'Hết thời gian chờ phản hồi từ Giám khảo AI (quá 45 giây). Vui lòng kiểm tra kết nối mạng và bấm thử lại.'
+                          );
+                        } else {
+                          setCoachError(
+                            err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.'
+                          );
+                        }
                       } finally {
+                        window.clearTimeout(timeoutId);
+                        if (coachAbortRef.current === controller) {
+                          coachAbortRef.current = null;
+                        }
                         setIsCoaching(false);
                       }
                     }}
@@ -1034,7 +1176,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                     {isCoaching ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Đang chấm AI 4 tiêu chí...</span>
+                        <span>AI đang chấm, có thể mất 20–40 giây...</span>
                       </>
                     ) : (
                       <>
@@ -1050,9 +1192,8 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 rows={11}
                 readOnly={isReviewMode}
                 value={currentText}
-                onChange={(e) =>
-                  updateCurrentPartSubmission({ text: e.target.value })
-                }
+                onChange={(e) => handleLocalTextChange(e.target.value, false)}
+                onBlur={flushTextToParent}
                 placeholder={
                   activePartIndex === 0
                     ? "Bấm 'Bắt đầu Ghi âm' và trả lời bằng tiếng Anh, hoặc nhập câu trả lời của bạn tại đây...\nVí dụ: In my free time, I enjoy reading books and jogging in the park because..."
@@ -1316,6 +1457,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    flushTextToParent();
                     if (isRecording) stopRecordingSession();
                     handleProceed();
                   }}

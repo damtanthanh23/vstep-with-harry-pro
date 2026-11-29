@@ -888,6 +888,36 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
           detail: 'Chưa có Audio Script (Lời thoại giải thích).',
         });
       }
+
+      // Flag self-contradictory explanations (NEVER auto-edit correctAnswer)
+      const expText = (q.explanation || '').trim();
+      if (expText.length > 0) {
+        const selfContradictRegex =
+          /không liên quan|không thể xác nhận|cả bốn phương án|cả 4 phương án|không có đáp án đúng|không tìm thấy đáp án|không đủ thông tin để chọn|lỗi đề|mâu thuẫn|không khớp với đáp án/i;
+        const explicitKeyMatch = expText.match(
+          /(?:đáp án đúng(?:\s*là)?|chọn(?:\s*đáp án)?|correct answer(?:\s*is)?)\s*[:\-]?\s*\(?([A-D])\)?\b/i
+        );
+        const normalizedCorrect = Array.isArray(q.correctAnswer)
+          ? String(q.correctAnswer[0] || '').trim().toUpperCase()
+          : String(q.correctAnswer || '').trim().toUpperCase();
+        const keyMismatch =
+          explicitKeyMatch &&
+          normalizedCorrect.length === 1 &&
+          explicitKeyMatch[1].toUpperCase() !== normalizedCorrect;
+
+        if (selfContradictRegex.test(expText) || keyMismatch) {
+          issues.push({
+            id: `q-${q.id}-contradict`,
+            severity: 'error',
+            partTabId: tabId,
+            questionId: q.id,
+            label: qLabel,
+            detail: keyMismatch
+              ? `Giải thích ghi đáp án ${explicitKeyMatch?.[1].toUpperCase()} nhưng đáp án lưu là ${normalizedCorrect} — giáo viên cần rà soát thủ công.`
+              : 'Giải thích có nội dung mâu thuẫn / báo không có đáp án phù hợp — giáo viên cần kiểm tra lại đáp án & lời giải.',
+          });
+        }
+      }
     });
 
     // Check Writing Tasks 1 & 2
@@ -1747,14 +1777,14 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
 
   return (
     <div className="force-light min-h-screen bg-slate-100 flex flex-col text-slate-800">
-      {/* Top Studio Bar with Explicit Draft vs Published Visual Distinction */}
+      {/* Top Studio Bar with Explicit Draft vs Published Visual Distinction (Solid Sticky Background) */}
       <header
-        className={`sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b-2 px-4 sm:px-6 py-3 shadow-xs ${
+        className={`sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2.5 border-b-2 px-4 sm:px-6 py-2.5 shadow-sm ${
           isDraftMode
-            ? 'border-amber-400 bg-gradient-to-r from-amber-50/90 via-amber-50/40 to-white'
+            ? 'border-amber-400 bg-amber-50'
             : isEditing
-            ? 'border-indigo-200 bg-gradient-to-r from-indigo-50/70 via-white to-white'
-            : 'border-lime-300 bg-gradient-to-r from-lime-50/80 via-white to-white'
+            ? 'border-indigo-200 bg-white'
+            : 'border-lime-300 bg-white'
         }`}
       >
         <div className="flex items-center gap-3">
@@ -3626,8 +3656,8 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         {/* =================================================================== */}
         {/* RIGHT COLUMN (6 COLS): STICKY LIVE EXAM PREVIEW & THUMBNAIL MAP     */}
         {/* =================================================================== */}
-        <div className="lg:col-span-6 lg:sticky lg:top-16 space-y-4">
-          <div className="rounded-3xl border-2 border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col max-h-[calc(100vh-5.5rem)]">
+        <div className="lg:col-span-6 lg:sticky lg:top-28 lg:self-start space-y-4">
+          <div className="rounded-3xl border-2 border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col max-h-[calc(100vh-8rem)]">
             {/* Top Preview Control Header */}
             <div className="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

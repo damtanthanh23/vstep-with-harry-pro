@@ -677,8 +677,8 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
           </div>
 
           <div className="flex items-center gap-3 self-end md:self-center shrink-0">
-            {/* Quick role change for Admin */}
-            {(isSuperAdmin || (isCurrentAdmin && !isSuperAdminEmail)) && onRoleChange && (
+            {/* Quick role change for Admin (locked for Super Admin accounts) */}
+            {!isSuperAdminEmail && (isSuperAdmin || isCurrentAdmin) && onRoleChange && (
               <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
                 <span className="text-[11px] font-extrabold text-slate-500 pl-1.5">Vai trò:</span>
                 <select

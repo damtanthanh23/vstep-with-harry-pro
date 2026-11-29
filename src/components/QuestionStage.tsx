@@ -77,6 +77,7 @@ interface QuestionStageProps {
   mode: 'exam' | 'practice';
   isReviewMode?: boolean;
   externalScriptToggleCounter?: number;
+  externalHighlightTriggerCounter?: number;
   userHighlights?: ExamUserHighlight[];
   onUserHighlightsChange?: React.Dispatch<React.SetStateAction<ExamUserHighlight[]>>;
   eliminatedOptions?: Record<number, string[]>;
@@ -85,6 +86,8 @@ interface QuestionStageProps {
   onToggleScratchpad?: () => void;
   onAppendToScratchpad?: (snippet: string, sourceLabel: string) => void;
   onOpenShortcutsModal?: () => void;
+  keyboardShortcutsEnabled?: boolean;
+  onToggleKeyboardShortcuts?: () => void;
   onAnswerChange: (questionId: number, value: string) => void;
   onToggleFlag?: (questionId: number) => void;
   onSelectQuestion: (questionId: number) => void;
@@ -105,6 +108,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   mode,
   isReviewMode = false,
   externalScriptToggleCounter = 0,
+  externalHighlightTriggerCounter = 0,
   userHighlights: controlledHighlights,
   onUserHighlightsChange,
   eliminatedOptions: controlledEliminated,
@@ -113,6 +117,8 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   onToggleScratchpad,
   onAppendToScratchpad,
   onOpenShortcutsModal,
+  keyboardShortcutsEnabled: controlledShortcutsEnabled,
+  onToggleKeyboardShortcuts,
   onAnswerChange,
   onToggleFlag,
   onSelectQuestion,
@@ -171,7 +177,10 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
 
   // Floating Text Selection Popover & Keyboard Shortcut States
   const [selectionPopover, setSelectionPopover] = useState<SelectionPopoverState | null>(null);
-  const [keyboardShortcutsEnabled, setKeyboardShortcutsEnabled] = useState<boolean>(true);
+  const [internalShortcutsEnabled, setInternalShortcutsEnabled] = useState<boolean>(true);
+  const keyboardShortcutsEnabled = controlledShortcutsEnabled ?? internalShortcutsEnabled;
+  const handleToggleShortcuts =
+    onToggleKeyboardShortcuts ?? (() => setInternalShortcutsEnabled((prev) => !prev));
   const [lastShortcutHint, setLastShortcutHint] = useState<string | null>(null);
 
   useEffect(() => {
@@ -522,178 +531,50 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     setSelectionPopover((prev) => (prev ? { ...prev, isSavedSrs: true } : null));
   };
 
-  // VSTEP Computer-Based Exam Keyboard Shortcuts (A/B/C/D, 1/2/3/4, Left/Right Arrows, F to Flag)
+  // Respond to consolidated 'H' highlight shortcut triggered from App.tsx
   useEffect(() => {
-    if (!keyboardShortcutsEnabled || Boolean(quickSavePayload)) return;
-
-    const showHint = (msg: string) => {
-      setLastShortcutHint(msg);
+    if (!externalHighlightTriggerCounter) return;
+    const highlightedNow = addSelectionHighlight(highlightPenColor || 'yellow');
+    if (highlightedNow) {
+      setLastShortcutHint('Đã tô sáng cụm từ đã chọn');
       window.setTimeout(() => {
-        setLastShortcutHint((prev) => (prev === msg ? null : prev));
+        setLastShortcutHint((prev) =>
+          prev === 'Đã tô sáng cụm từ đã chọn' ? null : prev
+        );
       }, 1600);
-    };
+    } else {
+      setHighlightPenColor((prev) => {
+        const next = prev ? null : 'yellow';
+        const msg = next ? 'Đã BẬT Bút tô sáng (Vàng)' : 'Đã TẮT Bút tô sáng';
+        setLastShortcutHint(msg);
+        window.setTimeout(() => {
+          setLastShortcutHint((cur) => (cur === msg ? null : cur));
+        }, 1600);
+        return next;
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalHighlightTriggerCounter]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const activeEl = document.activeElement as HTMLElement | null;
-      const tag = activeEl?.tagName?.toUpperCase() || '';
-      if (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        activeEl?.isContentEditable
-      ) {
-        return;
+  // Smoothly scroll the active question card into view when activeQuestionId changes (←/→, ExamFooter, SummaryBoard)
+  const prevActiveQuestionIdRef = useRef<number>(activeQuestionId);
+  useEffect(() => {
+    if (!activeQuestionId) return;
+    if (prevActiveQuestionIdRef.current === activeQuestionId) return;
+    prevActiveQuestionIdRef.current = activeQuestionId;
+
+    setOpenAccordionIds((prev) =>
+      prev[activeQuestionId] ? prev : { ...prev, [activeQuestionId]: true }
+    );
+
+    const timer = window.setTimeout(() => {
+      const cardEl = document.getElementById(`question-card-${activeQuestionId}`);
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-
-      if (!questions || questions.length === 0) return;
-      const currentIdx = Math.max(
-        0,
-        questions.findIndex((q) => q.id === activeQuestionId)
-      );
-      const currentQ = questions[currentIdx] || questions[0];
-
-      if (e.key === 'ArrowLeft') {
-        if (currentIdx > 0) {
-          e.preventDefault();
-          const prevQ = questions[currentIdx - 1];
-          setOpenAccordionIds((prev) => ({ ...prev, [prevQ.id]: true }));
-          onSelectQuestion(prevQ.id);
-          const rel = getPartRelativeNumber(prevQ.id, questions);
-          showHint(`← Chuyển sang Câu ${rel}`);
-          window.setTimeout(() => {
-            document
-              .getElementById(`question-card-${prevQ.id}`)
-              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 40);
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowRight') {
-        if (currentIdx < questions.length - 1) {
-          e.preventDefault();
-          const nextQ = questions[currentIdx + 1];
-          setOpenAccordionIds((prev) => ({ ...prev, [nextQ.id]: true }));
-          onSelectQuestion(nextQ.id);
-          const rel = getPartRelativeNumber(nextQ.id, questions);
-          showHint(`→ Chuyển sang Câu ${rel}`);
-          window.setTimeout(() => {
-            document
-              .getElementById(`question-card-${nextQ.id}`)
-              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 40);
-        }
-        return;
-      }
-
-      if (e.key.toLowerCase() === 'f') {
-        if (!isReviewMode && onToggleFlag && currentQ) {
-          e.preventDefault();
-          onToggleFlag(currentQ.id);
-          const rel = getPartRelativeNumber(currentQ.id, questions);
-          showHint(
-            flagged[currentQ.id] ? `Đã bỏ cờ Câu ${rel}` : `⚑ Đã gắn cờ Câu ${rel}`
-          );
-        }
-        return;
-      }
-
-      if (e.key.toLowerCase() === 'h') {
-        e.preventDefault();
-        const highlightedNow = addSelectionHighlight(highlightPenColor || 'yellow');
-        if (highlightedNow) {
-          showHint('Đã tô sáng cụm từ đã chọn');
-        } else {
-          setHighlightPenColor((prev) => {
-            const next = prev ? null : 'yellow';
-            showHint(next ? 'Đã BẬT Bút tô sáng (Vàng)' : 'Đã TẮT Bút tô sáng');
-            return next;
-          });
-        }
-        return;
-      }
-
-      if (e.key.toLowerCase() === 'n') {
-        if (onToggleScratchpad) {
-          e.preventDefault();
-          onToggleScratchpad();
-          showHint(isScratchpadOpen ? 'Đã đóng Sổ ghi chú nháp' : 'Đã mở Sổ ghi chú nháp');
-        }
-        return;
-      }
-
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-        if (onOpenShortcutsModal) {
-          e.preventDefault();
-          onOpenShortcutsModal();
-        }
-        return;
-      }
-
-      const keyMap: Record<string, string> = {
-        a: 'A',
-        b: 'B',
-        c: 'C',
-        d: 'D',
-        '1': 'A',
-        '2': 'B',
-        '3': 'C',
-        '4': 'D',
-      };
-      const mappedOption = keyMap[e.key.toLowerCase()];
-      if (mappedOption && currentQ) {
-        const currentAns = answers[currentQ.id] || '';
-        const isAnswered = Boolean(currentAns && currentAns.trim().length > 0);
-        const isLocked = isReviewMode || (mode === 'practice' && isAnswered);
-        if (isLocked) return;
-
-        if (currentQ.type === 'multi_text_match') {
-          e.preventDefault();
-          onAnswerChange(currentQ.id, mappedOption);
-          const rel = getPartRelativeNumber(currentQ.id, questions);
-          showHint(`Câu ${rel}: Đã chọn Text ${mappedOption}`);
-          return;
-        }
-
-        if (Array.isArray(currentQ.options) && currentQ.options.length > 0) {
-          const matchedOpt = currentQ.options.find(
-            (o) => o.id.toUpperCase() === mappedOption
-          );
-          if (matchedOpt) {
-            e.preventDefault();
-            if (isOptionEliminated(currentQ.id, matchedOpt.id)) {
-              toggleEliminateOption(currentQ.id, matchedOpt.id);
-            }
-            onAnswerChange(currentQ.id, matchedOpt.id);
-            const rel = getPartRelativeNumber(currentQ.id, questions);
-            showHint(`Câu ${rel}: Đã chọn đáp án ${matchedOpt.id}`);
-          }
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [
-    keyboardShortcutsEnabled,
-    quickSavePayload,
-    questions,
-    activeQuestionId,
-    answers,
-    flagged,
-    mode,
-    isReviewMode,
-    highlightPenColor,
-    isScratchpadOpen,
-    onToggleScratchpad,
-    onOpenShortcutsModal,
-    onAnswerChange,
-    onSelectQuestion,
-    onToggleFlag,
-  ]);
+    }, 45);
+    return () => window.clearTimeout(timer);
+  }, [activeQuestionId]);
 
   const removeUserHighlight = (id: string) => {
     setUserHighlights((prev) => prev.filter((h) => h.id !== id));
@@ -778,13 +659,15 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   useEffect(() => {
     if (questions.length > 0) {
       setOpenAccordionIds((prev) => {
+        let changed = false;
         const next = { ...prev };
         questions.forEach((q) => {
           if (next[q.id] === undefined) {
             next[q.id] = true;
+            changed = true;
           }
         });
-        return next;
+        return changed ? next : prev;
       });
     }
   }, [questions]);
@@ -1291,7 +1174,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
         )}
         <button
           type="button"
-          onClick={() => setKeyboardShortcutsEnabled((prev) => !prev)}
+          onClick={handleToggleShortcuts}
           className={`rounded-lg px-2 py-0.5 text-[10px] font-black border transition-colors cursor-pointer ${
             keyboardShortcutsEnabled
               ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'

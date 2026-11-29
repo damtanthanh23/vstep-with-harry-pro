@@ -373,7 +373,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 >
                   <Award className="h-3.5 w-3.5 text-[#FFC800] shrink-0" />
                   <span>
-                    {bestScore}/{totalQ} điểm
+                    {((bestScore / Math.max(1, totalQ)) * 10).toFixed(1)}/10 · {bestScore}/{totalQ} câu
                   </span>
                 </button>
               ) : (
@@ -743,7 +743,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
             >
               <Award className="h-3.5 w-3.5 text-[#FF9600] shrink-0" />
               <span>
-                Điểm: {bestScore !== undefined ? bestScore : 0}/{totalQ}
+                Điểm: {bestScore !== undefined ? ((bestScore / Math.max(1, totalQ)) * 10).toFixed(1) : '0.0'}/10
               </span>
             </button>
           )}

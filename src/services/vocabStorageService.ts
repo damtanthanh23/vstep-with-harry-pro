@@ -223,10 +223,19 @@ export function loadUserVocabState(userId?: string | null): UserVocabPartitionSt
   };
 }
 
+export const VOCAB_POINTS_UPDATED_EVENT = 'vstep_vocab_points_updated';
+
 export function saveUserVocabState(state: UserVocabPartitionState): void {
   const key = getPartitionKey(state.userId);
   try {
     localStorage.setItem(key, JSON.stringify(state));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(VOCAB_POINTS_UPDATED_EVENT, {
+          detail: { userId: state.userId, pointsBalance: state.pointsBalance },
+        })
+      );
+    }
   } catch (e) {
     console.warn('Error saving vocab partition state:', e);
   }

@@ -40,6 +40,10 @@ import { LeaderboardView } from './views/LeaderboardView';
 import { StudentManagementView } from './views/admin/StudentManagementView';
 import { useAuth } from '../context/AuthContext';
 import {
+  loadUserVocabState,
+  VOCAB_POINTS_UPDATED_EVENT,
+} from '../services/vocabStorageService';
+import {
   getStreakStatus,
   STREAK_UPDATED_EVENT,
   ComputedStreakStatus,
@@ -122,10 +126,11 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
   completedScoresMap = {},
   customQuestionsMap = {},
 }) => {
-  const { canManageExams } = useAuth();
+  const { canManageExams, currentUser, userProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<NavTabType>('home');
+  const [userPoints, setUserPoints] = useState<number>(() => loadUserVocabState('guest').pointsBalance || 0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [deleteCountdown, setDeleteCountdown] = useState<number>(3);
@@ -175,6 +180,28 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
     window.addEventListener(STREAK_UPDATED_EVENT, handleStreakUpdate);
     return () => window.removeEventListener(STREAK_UPDATED_EVENT, handleStreakUpdate);
   }, []);
+
+  // Keep Sidebar reward points strictly unified with VocabularyB1View & userProfile
+  useEffect(() => {
+    const uid = currentUser?.uid || 'guest';
+    const syncPoints = () => {
+      const localPts = loadUserVocabState(uid).pointsBalance || 0;
+      const profilePts = typeof userProfile?.pointsBalance === 'number' ? userProfile.pointsBalance : 0;
+      setUserPoints(Math.max(localPts, profilePts));
+    };
+    syncPoints();
+    const handlePointsUpdate = (e: Event) => {
+      const ce = e as CustomEvent<{ userId?: string; pointsBalance?: number }>;
+      if (typeof ce.detail?.pointsBalance === 'number') {
+        const profilePts = typeof userProfile?.pointsBalance === 'number' ? userProfile.pointsBalance : 0;
+        setUserPoints(Math.max(ce.detail.pointsBalance, profilePts));
+      } else {
+        syncPoints();
+      }
+    };
+    window.addEventListener(VOCAB_POINTS_UPDATED_EVENT, handlePointsUpdate);
+    return () => window.removeEventListener(VOCAB_POINTS_UPDATED_EVENT, handlePointsUpdate);
+  }, [currentUser?.uid, userProfile?.pointsBalance]);
 
   // 3-second countdown timer whenever deleteTarget is opened
   useEffect(() => {
@@ -513,7 +540,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans transition-colors">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans transition-colors">
       {/* 1. Left Collapsible Sidebar (Desktop) */}
       <Sidebar
         activeTab={activeTab}
@@ -528,7 +555,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
         onOpenAdminFeedback={onOpenAdminFeedback}
         isAdminFeedbackOpen={isAdminFeedbackOpen}
         unreadFeedbackCount={unreadFeedbackCount}
-        userPoints={650}
+        userPoints={userPoints}
       />
 
       {/* 2. Main Area */}
@@ -553,7 +580,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
         />
 
         {/* Content Container */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 overflow-x-clip px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
           {/* TAB 1: Trang chủ (Dashboard) */}
           {activeTab === 'home' && (
             <DashboardHomeView
