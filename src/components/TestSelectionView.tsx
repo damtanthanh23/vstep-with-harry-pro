@@ -31,14 +31,34 @@ import { Sidebar, NavTabType } from './navigation/Sidebar';
 import { MobileBottomNav } from './navigation/MobileBottomNav';
 import { TopBarHeader } from './navigation/TopBarHeader';
 import { DashboardHomeView } from './views/DashboardHomeView';
-import { ListeningPracticeView } from './views/ListeningPracticeView';
-import { ReadingPracticeView } from './views/ReadingPracticeView';
-import { WritingSpeakingPracticeView } from './views/WritingSpeakingPracticeView';
-import { MistakeNotebookView } from './views/MistakeNotebookView';
-import { VocabularyB1View } from './views/VocabularyB1View';
-import { LeaderboardView } from './views/LeaderboardView';
-import { StudentManagementView } from './views/admin/StudentManagementView';
+import { LazySectionSkeleton } from './LazyLoadFallback';
 import { useAuth } from '../context/AuthContext';
+
+const ListeningPracticeView = React.lazy(() =>
+  import('./views/ListeningPracticeView').then((m) => ({ default: m.ListeningPracticeView }))
+);
+const ReadingPracticeView = React.lazy(() =>
+  import('./views/ReadingPracticeView').then((m) => ({ default: m.ReadingPracticeView }))
+);
+const WritingSpeakingPracticeView = React.lazy(() =>
+  import('./views/WritingSpeakingPracticeView').then((m) => ({
+    default: m.WritingSpeakingPracticeView,
+  }))
+);
+const MistakeNotebookView = React.lazy(() =>
+  import('./views/MistakeNotebookView').then((m) => ({ default: m.MistakeNotebookView }))
+);
+const VocabularyB1View = React.lazy(() =>
+  import('./views/VocabularyB1View').then((m) => ({ default: m.VocabularyB1View }))
+);
+const LeaderboardView = React.lazy(() =>
+  import('./views/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const StudentManagementView = React.lazy(() =>
+  import('./views/admin/StudentManagementView').then((m) => ({
+    default: m.StudentManagementView,
+  }))
+);
 import {
   loadUserVocabState,
   VOCAB_POINTS_UPDATED_EVENT,
@@ -1027,58 +1047,74 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
 
           {/* TAB 3: Luyện nghe (Listening) */}
           {activeTab === 'listening' && (
-            <ListeningPracticeView
-              tests={tests}
-              onStartTest={onStartTest}
-              onSelectMode={onSelectMode}
-              onOpenTranscriptModal={() => {}}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải mục Luyện nghe..." />}>
+              <ListeningPracticeView
+                tests={tests}
+                onStartTest={onStartTest}
+                onSelectMode={onSelectMode}
+                onOpenTranscriptModal={() => {}}
+              />
+            </React.Suspense>
           )}
 
           {/* TAB 4: Luyện đọc (Reading) */}
           {activeTab === 'reading' && (
-            <ReadingPracticeView
-              tests={tests}
-              onStartTest={onStartTest}
-              onSelectMode={onSelectMode}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải mục Luyện đọc..." />}>
+              <ReadingPracticeView
+                tests={tests}
+                onStartTest={onStartTest}
+                onSelectMode={onSelectMode}
+              />
+            </React.Suspense>
           )}
 
           {/* TAB 4A: Luyện Viết & Nói (Writing & Speaking Hub) */}
           {activeTab === 'writing_speaking' && (
-            <WritingSpeakingPracticeView
-              tests={tests}
-              onStartTest={onStartTest}
-              onSelectMode={onSelectMode}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải mục Luyện Viết & Nói..." />}>
+              <WritingSpeakingPracticeView
+                tests={tests}
+                onStartTest={onStartTest}
+                onSelectMode={onSelectMode}
+              />
+            </React.Suspense>
           )}
 
           {/* TAB 4B: Sổ tay câu hỏi hay sai (Mistake Notebook & Redo) */}
           {activeTab === 'mistakes' && (
-            <MistakeNotebookView
-              tests={tests}
-              customQuestionsMap={customQuestionsMap}
-              onStartTest={(testId, section, part) => onStartTest(testId, section, part)}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Sổ tay câu sai..." />}>
+              <MistakeNotebookView
+                tests={tests}
+                customQuestionsMap={customQuestionsMap}
+                onStartTest={(testId, section, part) => onStartTest(testId, section, part)}
+              />
+            </React.Suspense>
           )}
 
           {/* TAB 5: Từ vựng B1 */}
           {activeTab === 'vocab' && (
-            <VocabularyB1View
-              tests={tests}
-              selectedTestFilterId={selectedVocabTestFilterId}
-              onClearTestFilter={() => setSelectedVocabTestFilterId(undefined)}
-              activeWorkspace={vocabWorkspace}
-              onWorkspaceChange={setVocabWorkspace}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Kho Từ vựng VSTEP..." />}>
+              <VocabularyB1View
+                tests={tests}
+                selectedTestFilterId={selectedVocabTestFilterId}
+                onClearTestFilter={() => setSelectedVocabTestFilterId(undefined)}
+                activeWorkspace={vocabWorkspace}
+                onWorkspaceChange={setVocabWorkspace}
+              />
+            </React.Suspense>
           )}
 
           {/* TAB 6: Bảng xếp hạng */}
-          {activeTab === 'leaderboard' && <LeaderboardView />}
+          {activeTab === 'leaderboard' && (
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Bảng xếp hạng..." />}>
+              <LeaderboardView />
+            </React.Suspense>
+          )}
 
           {/* TAB 7: Quản lý học viên (Gated to Admin & Teachers) */}
           {activeTab === 'students' && (
-            <StudentManagementView onOpenTest={(testId) => onStartTest(testId)} />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải trang Quản lý học viên..." />}>
+              <StudentManagementView onOpenTest={(testId) => onStartTest(testId)} />
+            </React.Suspense>
           )}
         </main>
       </div>

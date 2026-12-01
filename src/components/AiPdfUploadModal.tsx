@@ -198,7 +198,7 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
             onClick={onClose}
             disabled={isLoading}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-6 w-6" />
           </button>
         </div>

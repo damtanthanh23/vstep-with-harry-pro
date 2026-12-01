@@ -584,7 +584,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
                     key={w}
                     type="button"
                     onClick={() => onWidthPresetChange(w)}
-                    className={`rounded-lg px-2 py-1 text-[10px] font-black transition-all cursor-pointer ${
+                    className={`rounded-lg px-2 py-1 text-xs font-black transition-all cursor-pointer ${
                       active
                         ? 'bg-[#58CC02] text-white shadow-2xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -604,7 +604,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
               onClick={onClose}
               className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
               title="Thu gọn cột Script"
-            >
+             aria-label="Thu gọn cột Script">
               <X className="h-4 w-4" />
             </button>
           )}
@@ -761,7 +761,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
                                   turn.speaker
                                 );
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-lime-100 dark:hover:bg-lime-950 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-lime-100 dark:hover:bg-lime-950 px-2 py-0.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600 border border-slate-200 dark:border-slate-700 cursor-pointer"
                               title="Nghe phát âm lượt thoại này"
                             >
                               <Volume2 className="h-3 w-3 text-emerald-600" />
@@ -775,7 +775,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
                                 handleToggleTurnTranslation(turn);
                               }}
                               disabled={isLoadingThis}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-700 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950 px-2 py-0.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-700 border border-slate-200 dark:border-slate-700 cursor-pointer"
                             >
                               <Languages className="h-3 w-3 text-emerald-600" />
                               <span>

@@ -185,14 +185,15 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
       fetchUserAttempts(uid).catch(() => []),
       syncMistakesWithCloud({ uid, tests, customQuestionsMap }).catch(() => getMistakeRecords(uid)),
     ])
-      .then(([attempts]) => {
+      .then(async ([attempts]) => {
         if (!active) return;
-        const synced = syncMistakesFromHistoricalAttempts({
+        const synced = await syncMistakesFromHistoricalAttempts({
           uid,
           attempts,
           tests,
           customQuestionsMap,
         });
+        if (!active) return;
         setRecords(synced);
         if (uid && uid !== 'guest') {
           setIsCloudSynced(true);
@@ -573,7 +574,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
               onClick={() => handleDeleteRecord(record.key)}
               className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
               title="Xóa câu này khỏi sổ tay"
-            >
+             aria-label="Xóa câu này khỏi sổ tay">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
@@ -736,7 +737,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
                 <Wand2 className="h-4 w-4 text-[#FF9600]" />
                 <span>AI Giải Mã Bẫy Đáp Án Nhiễu (Distractor Analysis)</span>
               </span>
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700">
+              <span className="font-mono text-xs px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700">
                 Chọn nhầm: {record.userWrongAnswer} → Đúng: {record.correctAnswer}
               </span>
             </div>

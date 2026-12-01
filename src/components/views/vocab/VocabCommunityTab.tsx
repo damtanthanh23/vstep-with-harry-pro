@@ -86,7 +86,7 @@ export const VocabCommunityTab: React.FC<VocabCommunityTabProps> = ({
               onClick={onRefreshCloudDecks}
               className="p-2.5 rounded-2xl bg-white text-[#1899D6] border-2 border-white border-b-4 border-b-[#DDF4FF] hover:bg-sky-50 transition-all cursor-pointer active:border-b-0 active:translate-y-1"
               title="Làm mới bộ từ Cộng đồng từ Cloud"
-            >
+             aria-label="Làm mới bộ từ Cộng đồng từ Cloud">
               <RefreshCw className="w-4 h-4" />
             </button>
           )}
@@ -113,7 +113,7 @@ export const VocabCommunityTab: React.FC<VocabCommunityTabProps> = ({
                       {deck.itemCount || items.length} từ vựng
                     </span>
                     {deck.authorName && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#46A302] dark:text-[#58CC02]">
+                      <span className="inline-flex items-center gap-1 text-xs font-black text-[#46A302] dark:text-[#58CC02]">
                         <User className="w-3 h-3" />
                         <span>{deck.authorName}</span>
                       </span>
@@ -131,7 +131,7 @@ export const VocabCommunityTab: React.FC<VocabCommunityTabProps> = ({
 
                 {/* Sample items preview */}
                 <div className="mt-4 space-y-1.5 pt-3 border-t-2 border-[#F0F0F0] dark:border-slate-800">
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+                  <span className="text-xs font-black text-slate-400 uppercase tracking-wider block">
                     Từ vựng tiêu biểu:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -145,7 +145,7 @@ export const VocabCommunityTab: React.FC<VocabCommunityTabProps> = ({
                           type="button"
                           onClick={() => playDictionaryAudio(it.word, 'uk')}
                           className="hover:text-[#1CB0F6] text-slate-400 cursor-pointer"
-                        >
+                         aria-label="Nghe phát âm">
                           <Volume2 className="w-3 h-3" />
                         </button>
                       </span>
@@ -171,7 +171,7 @@ export const VocabCommunityTab: React.FC<VocabCommunityTabProps> = ({
                       ? 'bg-[#D7FFB8] dark:bg-emerald-950/60 text-[#46A302] dark:text-emerald-400 border-2 border-[#58CC02] border-b-4 border-b-[#46A302]'
                       : 'btn-duo-green'
                   }`}
-                >
+                 aria-label="Sao chép nội dung">
                   {isCloned ? (
                     <>
                       <Check className="w-3.5 h-3.5" /> Đã sao chép

@@ -183,7 +183,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             onClick={() => setIsInstructionsModalOpen(true)}
             className="flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 text-white transition-colors cursor-pointer shrink-0"
             title="Xem quy chế & hướng dẫn chi tiết từng kỹ năng thi VSTEP"
-          >
+           aria-label="Xem quy chế & hướng dẫn chi tiết từng kỹ năng thi VSTEP">
             <HelpCircle className="h-4 w-4" />
           </button>
 
@@ -206,7 +206,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
               onClick={() => setIsAudioPlayerDrawerOpen(!isAudioPlayerDrawerOpen)}
               className="md:hidden flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 transition-colors cursor-pointer shrink-0"
               title="Mở thanh Audio"
-            >
+             aria-label="Mở thanh Audio">
               <Headphones className="h-5 w-5" />
             </button>
           )}
@@ -261,7 +261,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                   type="button"
                   onClick={() => onForceCloudSync?.()}
                   disabled={!onForceCloudSync || cloudSyncStatus === 'syncing_cloud'}
-                  className={`mt-0.5 flex items-center gap-1 text-[10px] font-bold leading-none tabular-nums whitespace-nowrap hover:underline cursor-pointer ${
+                  className={`mt-0.5 flex items-center gap-1 text-xs font-bold leading-none tabular-nums whitespace-nowrap hover:underline cursor-pointer ${
                     !isOnline || cloudSyncStatus === 'offline_saved'
                       ? 'text-amber-200'
                       : cloudSyncStatus === 'sync_error'
@@ -319,7 +319,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
               <span className="hidden 2xl:inline">Sổ nháp</span>
               {scratchpadBadgeCount > 0 && (
                 <span
-                  className={`rounded-md px-1.5 py-0.2 text-[10px] font-mono font-black tabular-nums ${
+                  className={`rounded-md px-1.5 py-0.2 text-xs font-mono font-black tabular-nums ${
                     isScratchpadOpen
                       ? 'bg-amber-950 text-[#FFC800]'
                       : 'bg-[#FFC800] text-amber-950'
@@ -443,7 +443,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
               onClick={() => setIsExitMenuOpen(!isExitMenuOpen)}
               className="flex items-center justify-center rounded-xl p-1.5 text-white hover:bg-white/20 transition-colors cursor-pointer"
               title="Tùy chọn khác"
-            >
+             aria-label="Tùy chọn khác">
               <MoreHorizontal className="h-6 w-6" />
             </button>
 
@@ -561,7 +561,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
               <button
                 onClick={() => setIsInstructionsModalOpen(false)}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
+               aria-label="Đóng cửa sổ">
                 ✕
               </button>
             </div>

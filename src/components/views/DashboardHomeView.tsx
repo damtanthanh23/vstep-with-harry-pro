@@ -84,17 +84,19 @@ import {
 
 const TARGET_SCORES_STORAGE_KEY = 'langcert_target_scores_v1';
 
-const DEFAULT_TARGET_SCORES: UserTargetScores = {
-  overall: 6.5,
-  listening: 6.5,
-  reading: 6.5,
-  writing: 6.5,
-  speaking: 6.5,
+type VstepTargetLevel = 'B1' | 'B2' | 'C1';
+
+const LEVEL_TARGET_PRESETS: Record<VstepTargetLevel, UserTargetScores> = {
+  B1: { overall: 4.0, listening: 4.0, reading: 4.0, writing: 4.0, speaking: 4.0 },
+  B2: { overall: 6.0, listening: 6.0, reading: 6.0, writing: 6.0, speaking: 6.0 },
+  C1: { overall: 8.5, listening: 8.5, reading: 8.5, writing: 8.5, speaking: 8.5 },
 };
+
+const DEFAULT_TARGET_SCORES: UserTargetScores = { ...LEVEL_TARGET_PRESETS.B2 };
 
 function roundToHalfScore(val: number): number {
   const num = Number(val);
-  if (!Number.isFinite(num)) return 6.5;
+  if (!Number.isFinite(num)) return 6.0;
   return Math.round(Math.max(0, Math.min(10, num)) * 2) / 2;
 }
 
@@ -104,57 +106,77 @@ function clampVstepScore10(val: number): number {
   return Math.round(Math.max(0, Math.min(10, num)) * 2) / 2;
 }
 
-function normalizeLegacyScore(raw: unknown, fallback = 6.5): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
-  if (num > 10) {
-    // Legacy 50-point default 38 maps cleanly to VSTEP default 6.5 (B2)
-    if (num === 38) return 6.5;
-    return roundToHalfScore((num / 50) * 10);
-  }
-  return roundToHalfScore(num);
+function isLegacyUnconvertedScores(obj: any): boolean {
+  if (!obj || typeof obj !== 'object') return false;
+  // Detect old 50-point scale data (e.g., listening: 50 -> 10.0 while others were 4.0)
+  const vals = [obj.overall, obj.listening, obj.reading, obj.writing, obj.speaking]
+    .map((v) => Number(v))
+    .filter((v) => Number.isFinite(v));
+  return vals.some((v) => v > 10);
 }
 
-function loadSavedTargetScores(uid?: string, profileScores?: UserTargetScores): UserTargetScores {
-  if (profileScores && typeof profileScores.overall === 'number') {
-    const listening = normalizeLegacyScore(profileScores.listening, 6.5);
-    const reading = normalizeLegacyScore(profileScores.reading, 6.5);
-    const writing = normalizeLegacyScore(profileScores.writing, 6.5);
-    const speaking =
-      profileScores.speaking !== undefined
-        ? normalizeLegacyScore(profileScores.speaking, 6.5)
-        : 6.5;
-    const overall =
-      profileScores.overall > 10 || profileScores.speaking === undefined
-        ? roundToHalfScore((listening + reading + writing + speaking) / 4)
-        : normalizeLegacyScore(profileScores.overall, 6.5);
-    return { overall, listening, reading, writing, speaking };
+function sanitizeVstepTargetScores(raw: any): UserTargetScores | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (isLegacyUnconvertedScores(raw) && !raw.updatedAt) {
+    return null;
+  }
+  const hasAnyValid =
+    typeof raw.overall === 'number' &&
+    raw.overall > 0 &&
+    typeof raw.listening === 'number' &&
+    typeof raw.reading === 'number' &&
+    typeof raw.writing === 'number';
+  if (!hasAnyValid) return null;
+
+  const fallbackUniform = roundToHalfScore(raw.overall <= 10 ? raw.overall : 6.0);
+  const listening =
+    raw.listening <= 10 && raw.listening > 0
+      ? roundToHalfScore(raw.listening)
+      : fallbackUniform;
+  const reading =
+    raw.reading <= 10 && raw.reading > 0
+      ? roundToHalfScore(raw.reading)
+      : fallbackUniform;
+  const writing =
+    raw.writing <= 10 && raw.writing > 0
+      ? roundToHalfScore(raw.writing)
+      : fallbackUniform;
+  const speaking =
+    typeof raw.speaking === 'number' && raw.speaking <= 10 && raw.speaking > 0
+      ? roundToHalfScore(raw.speaking)
+      : fallbackUniform;
+  const overall = roundToHalfScore((listening + reading + writing + speaking) / 4);
+  return {
+    overall,
+    listening,
+    reading,
+    writing,
+    speaking,
+    ...(raw.updatedAt ? { updatedAt: raw.updatedAt } : {}),
+  };
+}
+
+function loadSavedTargetScores(
+  uid?: string,
+  profileScores?: UserTargetScores
+): { scores: UserTargetScores; hasSaved: boolean } {
+  const fromProfile = sanitizeVstepTargetScores(profileScores);
+  if (fromProfile) {
+    return { scores: fromProfile, hasSaved: true };
   }
   try {
     const raw = localStorage.getItem(`${TARGET_SCORES_STORAGE_KEY}_${uid || 'guest'}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      const listening = normalizeLegacyScore(parsed.listening, 6.5);
-      const reading = normalizeLegacyScore(parsed.reading, 6.5);
-      const writing = normalizeLegacyScore(parsed.writing, 6.5);
-      const speaking =
-        parsed.speaking !== undefined ? normalizeLegacyScore(parsed.speaking, 6.5) : 6.5;
-      const overall =
-        Number(parsed.overall) > 10 || parsed.speaking === undefined
-          ? roundToHalfScore((listening + reading + writing + speaking) / 4)
-          : normalizeLegacyScore(parsed.overall, 6.5);
-      return {
-        overall,
-        listening,
-        reading,
-        writing,
-        speaking,
-      };
+      const fromLocal = sanitizeVstepTargetScores(parsed);
+      if (fromLocal) {
+        return { scores: fromLocal, hasSaved: true };
+      }
     }
   } catch {
     // ignore
   }
-  return DEFAULT_TARGET_SCORES;
+  return { scores: DEFAULT_TARGET_SCORES, hasSaved: false };
 }
 
 interface DashboardHomeViewProps {
@@ -219,9 +241,16 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
   const [greetingInfo, setGreetingInfo] = useState(() => getTimeOfDayGreeting());
 
   // Goal Board (Bảng Mục Tiêu) States
-  const [targetScores, setTargetScores] = useState<UserTargetScores>(() =>
-    loadSavedTargetScores(currentUser?.uid, userProfile?.targetScores)
+  const initialGoalState = useMemo(
+    () => loadSavedTargetScores(currentUser?.uid, userProfile?.targetScores),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
   );
+  const [targetScores, setTargetScores] = useState<UserTargetScores>(initialGoalState.scores);
+  const [hasSavedTargetScores, setHasSavedTargetScores] = useState<boolean>(
+    initialGoalState.hasSaved
+  );
+  const [selectedPresetLevel, setSelectedPresetLevel] = useState<VstepTargetLevel>('B2');
   const [isEditingGoals, setIsEditingGoals] = useState<boolean>(false);
 
   // Daily Study Mission real-time metrics (SRS Due, Unmastered Mistakes, Historical Attempts)
@@ -292,7 +321,9 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
   }, [userProfile?.nickname, currentUser?.uid, defaultAccountName]);
 
   useEffect(() => {
-    setTargetScores(loadSavedTargetScores(currentUser?.uid, userProfile?.targetScores));
+    const loaded = loadSavedTargetScores(currentUser?.uid, userProfile?.targetScores);
+    setTargetScores(loaded.scores);
+    setHasSavedTargetScores(loaded.hasSaved);
   }, [currentUser?.uid, userProfile?.targetScores]);
 
   useEffect(() => {
@@ -353,8 +384,29 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
     });
   };
 
+  const handleApplyLevelPreset = (level: VstepTargetLevel) => {
+    setSelectedPresetLevel(level);
+    setTargetScores({ ...LEVEL_TARGET_PRESETS[level] });
+    setIsEditingGoals(true);
+  };
+
+  const handleOpenGoalEditor = () => {
+    if (!hasSavedTargetScores) {
+      setTargetScores({ ...LEVEL_TARGET_PRESETS[selectedPresetLevel] });
+    }
+    setIsEditingGoals(true);
+  };
+
+  const handleCancelEditGoals = () => {
+    const loaded = loadSavedTargetScores(currentUser?.uid, userProfile?.targetScores);
+    setTargetScores(loaded.scores);
+    setHasSavedTargetScores(loaded.hasSaved);
+    setIsEditingGoals(false);
+  };
+
   const handleSaveGoals = async () => {
     setIsEditingGoals(false);
+    setHasSavedTargetScores(true);
     const payload: UserTargetScores = {
       ...targetScores,
       updatedAt: Date.now(),
@@ -573,7 +625,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                     — {currentQuote.author}
                   </span>
                   <span>•</span>
-                  <span className="text-[10px] bg-white/80 dark:bg-slate-900/70 px-2 py-0.5 rounded-md border border-slate-200/70 dark:border-slate-700">
+                  <span className="text-xs bg-white/80 dark:bg-slate-900/70 px-2 py-0.5 rounded-md border border-slate-200/70 dark:border-slate-700">
                     Châm ngôn #{currentQuote.id}/{VIETNAMESE_STUDY_QUOTES.length}
                   </span>
                 </div>
@@ -610,72 +662,160 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                   <span>BẢNG MỤC TIÊU VSTEP B1–B2–C1</span>
                 </div>
 
-                {/* Compact Edit Button */}
+                {/* Compact Edit / Set Goal Buttons */}
                 {isEditingGoals ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCancelEditGoals}
+                      className="inline-flex items-center justify-center min-h-[40px] sm:min-h-[34px] rounded-xl bg-black/20 hover:bg-black/35 text-white px-3 py-1.5 text-xs font-extrabold transition-all cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveGoals}
+                      className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-[34px] rounded-xl bg-white text-[#2E7D32] hover:bg-lime-50 px-3 py-1.5 text-xs font-black shadow-xs transition-all cursor-pointer"
+                      title="Lưu mục tiêu điểm số"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Lưu</span>
+                    </button>
+                  </div>
+                ) : hasSavedTargetScores ? (
                   <button
                     type="button"
-                    onClick={handleSaveGoals}
-                    className="inline-flex items-center gap-1 rounded-xl bg-white text-[#2E7D32] hover:bg-lime-50 px-2.5 py-1 text-xs font-black shadow-xs transition-all cursor-pointer"
-                    title="Lưu mục tiêu điểm số"
+                    onClick={handleOpenGoalEditor}
+                    className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl bg-black/20 hover:bg-black/35 text-white border border-white/25 transition-all cursor-pointer"
+                    title="Chỉnh sửa mục tiêu điểm số 4 kỹ năng VSTEP (Thang 10, bước nhảy 0.5)"
+                    aria-label="Chỉnh sửa mục tiêu điểm số VSTEP"
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Lưu</span>
+                    <Edit3 className="h-4 w-4" />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setIsEditingGoals(true)}
-                    className="inline-flex items-center justify-center h-8 w-8 rounded-xl bg-black/20 hover:bg-black/35 text-white border border-white/25 transition-all cursor-pointer"
-                    title="Chỉnh sửa mục tiêu điểm số 4 kỹ năng VSTEP (Thang 10, bước nhảy 0.5)"
+                    onClick={handleOpenGoalEditor}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-white text-[#2E7D32] hover:bg-lime-50 px-3.5 py-2 text-xs font-black shadow-xs transition-all cursor-pointer"
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Target className="h-3.5 w-3.5" />
+                    <span>Đặt mục tiêu</span>
                   </button>
                 )}
               </div>
 
-              {/* Overall Target Score Display */}
-              <div className="flex flex-wrap items-baseline gap-2.5 mb-3">
-                <div className="flex items-baseline gap-1">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-lime-100">
-                    Overall:
-                  </span>
-                  {isEditingGoals ? (
-                    <input
-                      type="number"
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      value={targetScores.overall}
-                      onChange={(e) => handleOverallGoalChange(Number(e.target.value))}
-                      className="w-20 rounded-xl bg-white text-slate-900 px-2 py-0.5 text-xl font-black text-center focus:outline-hidden"
-                    />
-                  ) : (
-                    <span className="text-3xl sm:text-4xl font-black tabular-nums">
-                      {targetScores.overall.toFixed(1)}
+              {/* Overall Target Score Display OR Unset Prompt */}
+              {!hasSavedTargetScores && !isEditingGoals ? (
+                <div className="mb-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xl sm:text-2xl font-black text-white">
+                      Chưa đặt mục tiêu
                     </span>
-                  )}
-                  <span className="text-sm font-bold text-lime-100">/10</span>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-black bg-black/20 text-lime-100">
+                      Chọn bậc gợi ý nhanh
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        { level: 'B1' as const, score: '4.0' },
+                        { level: 'B2' as const, score: '6.0' },
+                        { level: 'C1' as const, score: '8.5' },
+                      ] as const
+                    ).map(({ level, score }) => (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => handleApplyLevelPreset(level)}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-white/15 hover:bg-white hover:text-[#2E7D32] border border-white/30 px-3 py-1.5 text-xs font-black text-white transition-all cursor-pointer"
+                      >
+                        <span>Bậc {level}</span>
+                        <span className="opacity-85">({score}/10)</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
+              ) : (
+                <div className="space-y-2.5 mb-3">
+                  <div className="flex flex-wrap items-baseline gap-2.5">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-lime-100">
+                        Overall:
+                      </span>
+                      {isEditingGoals ? (
+                        <input
+                          type="number"
+                          min={0}
+                          max={10}
+                          step={0.5}
+                          aria-label="Mục tiêu điểm Overall VSTEP"
+                          value={targetScores.overall}
+                          onChange={(e) => handleOverallGoalChange(Number(e.target.value))}
+                          className="w-20 rounded-xl bg-white text-slate-900 px-2 py-1 text-xl font-black text-center focus:outline-hidden"
+                        />
+                      ) : (
+                        <span className="text-3xl sm:text-4xl font-black tabular-nums">
+                          {targetScores.overall.toFixed(1)}
+                        </span>
+                      )}
+                      <span className="text-sm font-bold text-lime-100">/10</span>
+                    </div>
 
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-black shadow-2xs ${overallBadge.color}`}
-                >
-                  {overallBadge.label}
-                </span>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-black shadow-2xs ${overallBadge.color}`}
+                    >
+                      {overallBadge.label}
+                    </span>
 
-                {isEditingGoals && (
-                  <input
-                    type="range"
-                    min={0}
-                    max={10}
-                    step={0.5}
-                    value={targetScores.overall}
-                    onChange={(e) => handleOverallGoalChange(Number(e.target.value))}
-                    className="w-full sm:w-32 accent-amber-300 cursor-pointer h-1.5 rounded-lg"
-                    title="Kéo để chỉnh nhanh điểm Overall (Thang 10)"
-                  />
-                )}
-              </div>
+                    {isEditingGoals && (
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        aria-label="Thanh trượt mục tiêu điểm Overall"
+                        value={targetScores.overall}
+                        onChange={(e) => handleOverallGoalChange(Number(e.target.value))}
+                        className="w-full sm:w-32 accent-amber-300 cursor-pointer h-2 rounded-lg"
+                        title="Kéo để chỉnh nhanh điểm Overall (Thang 10)"
+                      />
+                    )}
+                  </div>
+
+                  {isEditingGoals && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-lime-100 mr-1">Gợi ý cả 4 kỹ năng:</span>
+                      {(
+                        [
+                          { level: 'B1' as const, score: 4.0 },
+                          { level: 'B2' as const, score: 6.0 },
+                          { level: 'C1' as const, score: 8.5 },
+                        ] as const
+                      ).map(({ level, score }) => {
+                        const isMatched =
+                          targetScores.listening === score &&
+                          targetScores.reading === score &&
+                          targetScores.writing === score &&
+                          (targetScores.speaking ?? score) === score;
+                        return (
+                          <button
+                            key={level}
+                            type="button"
+                            onClick={() => handleApplyLevelPreset(level)}
+                            className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                              isMatched
+                                ? 'bg-white text-[#2E7D32] border-white shadow-xs'
+                                : 'bg-black/20 text-white border-white/25 hover:bg-black/35'
+                            }`}
+                          >
+                            {level} · {score.toFixed(1)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 4 Individual VSTEP Skills (Listening, Reading, Writing, Speaking) */}
               <div className="space-y-2 bg-black/15 rounded-2xl p-3 border border-white/15 backdrop-blur-[2px]">
@@ -689,9 +829,9 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                 ).map(({ key, label, icon: SkillIcon }) => {
                   const val =
                     key === 'speaking'
-                      ? targetScores.speaking ?? 6.5
+                      ? targetScores.speaking ?? targetScores.overall
                       : targetScores[key];
-                  const pct = Math.min(100, Math.round((val / 10) * 100));
+                  const pct = hasSavedTargetScores ? Math.min(100, Math.round((val / 10) * 100)) : 0;
                   return (
                     <div key={key} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
@@ -706,31 +846,37 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                               min={0}
                               max={10}
                               step={0.5}
+                              aria-label={`Thanh trượt mục tiêu ${label}`}
                               value={val}
                               onChange={(e) =>
                                 handleSkillGoalChange(key, Number(e.target.value))
                               }
-                              className="w-20 sm:w-24 accent-lime-300 cursor-pointer h-1.5"
+                              className="w-20 sm:w-24 accent-lime-300 cursor-pointer h-2"
                             />
                             <input
                               type="number"
                               min={0}
                               max={10}
                               step={0.5}
+                              aria-label={`Điểm mục tiêu ${label}`}
                               value={val}
                               onChange={(e) =>
                                 handleSkillGoalChange(key, Number(e.target.value))
                               }
-                              className="w-14 rounded-lg bg-white text-slate-900 px-1.5 py-0.5 text-xs font-black text-center focus:outline-hidden"
+                              className="w-14 rounded-lg bg-white text-slate-900 px-1.5 py-1 text-xs font-black text-center focus:outline-hidden"
                             />
-                            <span className="text-[10px] font-bold text-lime-100">/10</span>
+                            <span className="text-xs font-bold text-lime-100">/10</span>
                           </div>
-                        ) : (
+                        ) : hasSavedTargetScores ? (
                           <span className="font-mono font-black text-white tabular-nums">
                             {val.toFixed(1)}/10{' '}
-                            <span className="text-[10px] font-bold text-lime-200">
+                            <span className="text-xs font-bold text-lime-200">
                               ({getSkillLevelLabel(val)})
                             </span>
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-lime-100/85">
+                            Chưa đặt
                           </span>
                         )}
                       </div>
@@ -752,7 +898,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
             <div className="shrink-0 self-center sm:self-end pt-1 sm:pt-0">
               <ZodiacPixelMascot
                 birthDate={userProfile?.birthDate}
-                targetOverall={targetScores.overall}
+                targetOverall={hasSavedTargetScores ? targetScores.overall : 6.0}
                 onOpenProfile={onOpenProfile}
               />
             </div>
@@ -851,7 +997,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                   }`}
                 >
                   <span
-                    className={`text-[10px] font-extrabold ${
+                    className={`text-xs font-extrabold ${
                       d.isToday ? 'text-white underline underline-offset-2' : 'text-orange-100'
                     }`}
                   >
@@ -869,7 +1015,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                     {d.active ? (
                       <Flame className="h-4 w-4 fill-orange-500 text-orange-500" />
                     ) : (
-                      <span className="text-[10px] font-bold tabular-nums">{d.dayNumber}</span>
+                      <span className="text-xs font-bold tabular-nums">{d.dayNumber}</span>
                     )}
                   </div>
                 </div>
@@ -952,7 +1098,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
 
                 <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700">
                   <div className="text-right">
-                    <div className="text-[10px] font-black uppercase text-slate-400">
+                    <div className="text-xs font-black uppercase text-slate-400">
                       Tiến độ hôm nay
                     </div>
                     <div className="font-mono text-xs sm:text-sm font-black tabular-nums text-slate-800 dark:text-white">
@@ -1153,11 +1299,11 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
             )
           : 0;
 
-        const targetL = userProfile?.targetScores?.listening ?? 6.5;
-        const targetR = userProfile?.targetScores?.reading ?? 6.5;
-        const targetW = userProfile?.targetScores?.writing ?? 6.0;
-        const targetS = userProfile?.targetScores?.speaking ?? 6.0;
-        const targetOverall = userProfile?.targetScores?.overall ?? 6.5;
+        const targetL = hasSavedTargetScores ? targetScores.listening : 0;
+        const targetR = hasSavedTargetScores ? targetScores.reading : 0;
+        const targetW = hasSavedTargetScores ? targetScores.writing : 0;
+        const targetS = hasSavedTargetScores ? targetScores.speaking ?? targetScores.overall : 0;
+        const targetOverall = hasSavedTargetScores ? targetScores.overall : 0;
 
         const skillRows = [
           {
@@ -1292,9 +1438,22 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                     <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                       Biểu đồ Tiến độ 4 Kỹ năng &amp; Chẩn đoán Điểm yếu theo Part
                     </h3>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-sky-100 dark:bg-sky-950/80 text-[#1899D6] dark:text-sky-300 border border-[#1CB0F6]">
-                      Mục tiêu Band: {targetOverall.toFixed(1)}/10
-                    </span>
+                    {hasSavedTargetScores ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider bg-sky-100 dark:bg-sky-950/80 text-[#1899D6] dark:text-sky-300 border border-[#1CB0F6]">
+                        Mục tiêu Band: {targetOverall.toFixed(1)}/10
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleOpenGoalEditor();
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-200 cursor-pointer"
+                      >
+                        Chưa đặt mục tiêu · Đặt ngay
+                      </button>
+                    )}
                   </div>
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
                     So sánh kỷ lục điểm 4 kỹ năng hiện tại với mục tiêu VSTEP và thống kê các Part bạn hay mắc bẫy nhất.
@@ -1363,11 +1522,11 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                                 >
                                   Hiện đạt: {row.current > 0 ? row.current.toFixed(1) : '—'} / 10
                                 </span>
-                                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                  Đích: {row.target.toFixed(1)}
+                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                                  Đích: {hasSavedTargetScores ? row.target.toFixed(1) : 'Chưa đặt'}
                                 </span>
-                                {isReached && (
-                                  <span className="text-[10px] font-black text-[#46A302] dark:text-lime-400">
+                                {hasSavedTargetScores && isReached && (
+                                  <span className="text-xs font-black text-[#46A302] dark:text-lime-400">
                                     ✓ Đạt
                                   </span>
                                 )}
@@ -1380,11 +1539,13 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                                 style={{ width: `${currentPct}%` }}
                               />
                               {/* Target Marker Line */}
-                              <div
-                                className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white z-10"
-                                style={{ left: `${targetPct}%` }}
-                                title={`Mục tiêu: ${row.target.toFixed(1)}/10`}
-                              />
+                              {hasSavedTargetScores && (
+                                <div
+                                  className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white z-10"
+                                  style={{ left: `${targetPct}%` }}
+                                  title={`Mục tiêu: ${row.target.toFixed(1)}/10`}
+                                />
+                              )}
                             </div>
                           </div>
                         );
@@ -1419,7 +1580,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                                 className="flex flex-col items-center justify-end h-full gap-1 group"
                                 title={`${att.testTitle}: ${band.toFixed(1)}/10`}
                               >
-                                <span className="font-mono text-[10px] font-black tabular-nums text-slate-700 dark:text-slate-200">
+                                <span className="font-mono text-xs font-black tabular-nums text-slate-700 dark:text-slate-200">
                                   {band.toFixed(1)}
                                 </span>
                                 <div className="w-full max-w-[36px] bg-slate-200 dark:bg-slate-700 rounded-t-lg h-12 flex items-end overflow-hidden">
@@ -1434,7 +1595,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                                     style={{ height: `${heightPct}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] font-bold text-slate-400 truncate max-w-full">
+                                <span className="text-xs font-bold text-slate-400 truncate max-w-full">
                                   Lần {idx + 1}
                                 </span>
                               </div>

@@ -35,8 +35,13 @@ import {
 } from '../types/exam';
 import { examAudioManager } from '../utils/audioManager';
 import { StructuredExplanationBox } from './StructuredExplanationBox';
-import { InteractiveScriptPanel, ScriptSectionItem } from './InteractiveTranscriptModal';
+import type { ScriptSectionItem } from './InteractiveTranscriptModal';
+import { LazySectionSkeleton } from './LazyLoadFallback';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModal';
+
+const InteractiveScriptPanel = React.lazy(() =>
+  import('./InteractiveTranscriptModal').then((m) => ({ default: m.InteractiveScriptPanel }))
+);
 import { B1_VOCAB_LIST } from '../data/b1VocabData';
 import { ExtendedVocabItem, UserVocabDeck } from '../types/vocab';
 import {
@@ -795,7 +800,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             key={w}
             type="button"
             onClick={() => setLeftPanelWidth(w)}
-            className={`rounded-lg px-2 py-1 text-[10px] font-black transition-all cursor-pointer ${
+            className={`rounded-lg px-2 py-1 text-xs font-black transition-all cursor-pointer ${
               active
                 ? 'bg-[#58CC02] text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -851,7 +856,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     return (
       <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
         <span
-          className="inline-flex items-center gap-1 px-1.5 text-[10px] font-black text-slate-600 dark:text-slate-300 select-none"
+          className="inline-flex items-center gap-1 px-1.5 text-xs font-black text-slate-600 dark:text-slate-300 select-none"
           title="Chọn màu bút rồi bôi đen văn bản trong bài đọc để tô sáng (Highlight)"
         >
           <Highlighter className="h-3.5 w-3.5 text-amber-500" />
@@ -873,7 +878,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                 }
               }}
               title={`${c.label} (Bôi đen từ khóa trong bài đọc để tô sáng)`}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-black border transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black border transition-all cursor-pointer ${
                 isActive
                   ? c.activeClass
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
@@ -889,7 +894,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             type="button"
             onClick={clearCurrentPartHighlights}
             title="Xóa toàn bộ vết tô sáng trong bài đọc này"
-            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
           >
             <Eraser className="h-3 w-3" />
             <span>Xóa ({currentPartHighlights.length})</span>
@@ -923,7 +928,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             });
           }}
           title="Bôi đen từ mới trong bài đọc rồi bấm để lưu nhanh vào Kho Flashcard SRS"
-          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-[10px] font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
         >
           <BookmarkPlus className="h-3 w-3" />
           <span>+ Lưu SRS</span>
@@ -959,7 +964,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                 onClick={() => examAudioManager.speakText(selectionPopover.text)}
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#58CC02] hover:bg-[#46A302] text-white transition-colors cursor-pointer"
                 title="Nghe phát âm chuẩn"
-              >
+               aria-label="Nghe phát âm chuẩn">
                 <Volume2 className="h-3.5 w-3.5" />
               </button>
               <div className="min-w-0">
@@ -968,13 +973,13 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                     {selectionPopover.text}
                   </span>
                   {selectionPopover.partOfSpeech && (
-                    <span className="rounded bg-slate-700 px-1.5 py-0.2 text-[10px] font-mono font-bold text-lime-300 shrink-0">
+                    <span className="rounded bg-slate-700 px-1.5 py-0.2 text-xs font-mono font-bold text-lime-300 shrink-0">
                       {selectionPopover.partOfSpeech}
                     </span>
                   )}
                 </div>
                 {selectionPopover.phonetic && (
-                  <span className="block text-[10px] font-mono text-slate-300 truncate">
+                  <span className="block text-xs font-mono text-slate-300 truncate">
                     {selectionPopover.phonetic}
                   </span>
                 )}
@@ -1103,21 +1108,21 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           <span>Phím tắt:</span>
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
             A–D
           </kbd>
           <span>/</span>
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
             1–4
           </kbd>
           <span>Chọn</span>
         </span>
         <span className="text-slate-300 dark:text-slate-600">·</span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
             ←
           </kbd>
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
             →
           </kbd>
           <span>Chuyển câu</span>
@@ -1126,21 +1131,21 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           <>
             <span className="text-slate-300 dark:text-slate-600">·</span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
                 F
               </kbd>
               <span>Cờ</span>
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
                 H
               </kbd>
               <span>Tô sáng</span>
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
                 N
               </kbd>
               <span>Sổ nháp</span>
@@ -1155,7 +1160,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           <button
             type="button"
             onClick={onToggleScratchpad}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-black border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
               isScratchpadOpen
                 ? 'bg-[#FFC800] border-[#E58700] text-amber-950'
                 : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
@@ -1170,7 +1175,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           <button
             type="button"
             onClick={onOpenShortcutsModal}
-            className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[10px] font-black text-slate-700 dark:text-slate-300 hover:border-[#58CC02] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-xs font-black text-slate-700 dark:text-slate-300 hover:border-[#58CC02] cursor-pointer"
             title="Xem đầy đủ bảng phím tắt phòng thi CBT (Phím tắt: ?)"
           >
             <HelpCircle className="h-3 w-3 text-[#58CC02]" />
@@ -1178,14 +1183,14 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           </button>
         )}
         {lastShortcutHint && (
-          <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-[10px] font-black text-white animate-in fade-in duration-150">
+          <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white animate-in fade-in duration-150">
             {lastShortcutHint}
           </span>
         )}
         <button
           type="button"
           onClick={handleToggleShortcuts}
-          className={`rounded-lg px-2 py-0.5 text-[10px] font-black border transition-colors cursor-pointer ${
+          className={`rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
             keyboardShortcutsEnabled
               ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
               : 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'
@@ -1210,7 +1215,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             ? 'Khôi phục phương án này (Hoặc nhấn chuột phải)'
             : 'Gạch loại trừ phương án nhiễu (Hoặc nhấn chuột phải)'
         }
-        className={`ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black border transition-all shrink-0 ${
+        className={`ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-black border transition-all shrink-0 ${
           eliminated
             ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
             : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-400 hover:text-rose-600 hover:border-rose-300 border-transparent'
@@ -1443,7 +1448,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                   ? 'bg-slate-900 dark:bg-slate-700 text-white'
                   : 'bg-[#58CC02] hover:bg-[#46a302] text-white shadow-xs border-b-2 border-[#3c8c02]'
               }`}
-            >
+             aria-label="Ẩn hoặc hiện cột văn bản">
               {isScriptPanelOpen ? (
                 <>
                   <PanelLeftClose className="h-4 w-4" />
@@ -1498,8 +1503,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                           imageCaption: q.imageCaption,
                         })
                       }
-                      className="mx-auto max-h-48 w-auto cursor-zoom-in rounded-lg object-contain"
-                    />
+                      className="mx-auto max-h-48 w-auto cursor-zoom-in rounded-lg object-contain" loading="lazy" decoding="async" />
                   </div>
                 )}
 
@@ -1539,7 +1543,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                         }`}
                       />
                       {mode === 'practice' && answered && (
-                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10px] font-black text-slate-500 bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-black text-slate-500 bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
                           <Lock className="h-3 w-3" /> Đã chốt
                         </span>
                       )}
@@ -1624,17 +1628,19 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
               style={{ width: `${leftPanelWidth}%` }}
               className="w-full lg:h-full max-lg:!w-full shrink-0"
             >
-              <InteractiveScriptPanel
-                title={`Audio Script & Dịch · Listening Part 3`}
-                subtitle={showTitle}
-                sections={scriptSections}
-                activeQuestionId={activeQuestionId}
-                highlightQuote={activeHighlightQuote}
-                widthPercent={leftPanelWidth}
-                onWidthPresetChange={setLeftPanelWidth}
-                onSelectQuestion={onSelectQuestion}
-                onClose={() => setIsScriptPanelOpen(false)}
-              />
+              <React.Suspense fallback={<LazySectionSkeleton label="Đang mở Audio Script..." />}>
+                <InteractiveScriptPanel
+                  title={`Audio Script & Dịch · Listening Part 3`}
+                  subtitle={showTitle}
+                  sections={scriptSections}
+                  activeQuestionId={activeQuestionId}
+                  highlightQuote={activeHighlightQuote}
+                  widthPercent={leftPanelWidth}
+                  onWidthPresetChange={setLeftPanelWidth}
+                  onSelectQuestion={onSelectQuestion}
+                  onClose={() => setIsScriptPanelOpen(false)}
+                />
+              </React.Suspense>
             </div>
 
             {renderResizerHandle()}
@@ -1757,7 +1763,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                         </div>
                       )}
                       {isUsed && (
-                        <span className="ml-2 inline-block rounded-md bg-lime-200 dark:bg-lime-800 px-2 py-0.5 text-[10px] font-black text-lime-900 dark:text-lime-200">
+                        <span className="ml-2 inline-block rounded-md bg-lime-200 dark:bg-lime-800 px-2 py-0.5 text-xs font-black text-lime-900 dark:text-lime-200">
                           Đã điền câu {usedRelNums.join(', ')}
                         </span>
                       )}
@@ -1827,8 +1833,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                         imageCaption: article.imageCaption,
                       })
                     }
-                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain"
-                  />
+                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                   {article.imageCaption && (
                     <p className="mt-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 italic">
                       {article.imageCaption}
@@ -1900,7 +1905,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
 
                           {mode === 'practice' && isTargetAnswered && (
                             <span
-                              className={`text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-1 ${
+                              className={`text-xs font-black px-1.5 py-0.5 rounded flex items-center gap-1 ${
                                 correct
                                   ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
                                   : 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200'
@@ -1946,7 +1951,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                                     <span className="font-semibold italic">"{targetQ.evidenceQuote}"</span>
                                   </span>
                                 </span>
-                                <span className="shrink-0 rounded-lg bg-amber-900 dark:bg-amber-100 text-white dark:text-amber-950 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                                <span className="shrink-0 rounded-lg bg-amber-900 dark:bg-amber-100 text-white dark:text-amber-950 px-2 py-0.5 text-xs md:text-[10px] font-black uppercase tracking-wider">
                                   Đối chiếu câu A–G cột trái
                                 </span>
                               </button>
@@ -2092,8 +2097,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                               src={card.imageUrl}
                               alt={card.imageCaption || card.title || `Text ${card.id}`}
                               onClick={() => onOpenZoomModal(card)}
-                              className="mx-auto max-h-40 w-auto cursor-zoom-in rounded-xl object-contain"
-                            />
+                              className="mx-auto max-h-40 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                             {card.imageCaption && (
                               <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 italic">
                                 {card.imageCaption}
@@ -2123,7 +2127,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                       </div>
 
                       <div className="mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-700 pt-2">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase">
+                        <span className="text-xs font-bold text-slate-400 uppercase">
                           Text {card.id}
                         </span>
                         <button
@@ -2131,7 +2135,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                           onClick={() => onOpenZoomModal(card)}
                           className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-lime-100 hover:text-[#58CC02] transition-colors cursor-pointer"
                           title="Phóng to thẻ văn bản"
-                        >
+                         aria-label="Phóng to thẻ văn bản">
                           <Maximize2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
@@ -2191,7 +2195,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                       </div>
                       <div className="flex items-center gap-2 shrink-0 ml-2">
                         {mode === 'practice' && isQAnswered && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-black text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-black text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
                             <Lock className="h-3 w-3" /> Đã chốt: Text {currentAnswer}
                           </span>
                         )}
@@ -2362,8 +2366,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                         imageCaption: article.imageCaption,
                       })
                     }
-                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain"
-                  />
+                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                   {article.imageCaption && (
                     <p className="mt-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 italic">
                       {article.imageCaption}
@@ -2439,7 +2442,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                       </label>
                       <div className="flex items-center gap-2">
                         {mode === 'practice' && answered && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-black text-slate-500 bg-white/80 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-black text-slate-500 bg-white/80 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
                             <Lock className="h-3 w-3" /> Đã chốt
                           </span>
                         )}
@@ -2645,8 +2648,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                         imageCaption: article.imageCaption,
                       })
                     }
-                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain"
-                  />
+                    className="mx-auto max-h-60 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                   {article.imageCaption && (
                     <p className="mt-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 italic">
                       {article.imageCaption}
@@ -2964,7 +2966,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                 ? 'bg-slate-900 dark:bg-slate-700 text-white'
                 : 'bg-[#58CC02] hover:bg-[#46a302] text-white shadow-xs border-b-2 border-[#3c8c02]'
             }`}
-          >
+           aria-label="Ẩn hoặc hiện cột văn bản">
             {isScriptPanelOpen ? (
               <>
                 <PanelLeftClose className="h-4 w-4" />
@@ -3068,7 +3070,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                               </span>
                             )}
                             {q.stimulusCard.tag && (
-                              <span className="rounded-lg bg-lime-100 dark:bg-lime-900/60 px-2 py-0.5 text-[10px] font-black text-lime-800 dark:text-lime-200">
+                              <span className="rounded-lg bg-lime-100 dark:bg-lime-900/60 px-2 py-0.5 text-xs font-black text-lime-800 dark:text-lime-200">
                                 {q.stimulusCard.tag}
                               </span>
                             )}
@@ -3091,8 +3093,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                                   imageCaption: q.stimulusCard!.imageCaption || q.imageCaption,
                                 })
                               }
-                              className="mx-auto max-h-52 w-auto cursor-zoom-in rounded-xl object-contain"
-                            />
+                              className="mx-auto max-h-52 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                             {(q.stimulusCard.imageCaption || q.imageCaption) && (
                               <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 italic">
                                 {q.stimulusCard.imageCaption || q.imageCaption}
@@ -3127,7 +3128,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                           }
                           className="absolute bottom-3 right-3 flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-lime-100 hover:text-[#58CC02] transition-colors cursor-pointer"
                           title="Phóng to thẻ văn bản / hình ảnh"
-                        >
+                         aria-label="Phóng to thẻ văn bản / hình ảnh">
                           <Maximize2 className="h-4 w-4" />
                         </button>
                       </div>
@@ -3189,8 +3190,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                                 imageCaption: q.imageCaption,
                               })
                             }
-                            className="mx-auto max-h-56 w-auto cursor-zoom-in rounded-xl object-contain"
-                          />
+                            className="mx-auto max-h-56 w-auto cursor-zoom-in rounded-xl object-contain" loading="lazy" decoding="async" />
                           {q.imageCaption && (
                             <p className="mt-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 italic">
                               {q.imageCaption}
@@ -3209,7 +3209,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                             <button
                               type="button"
                               onClick={() => examAudioManager.speakText(q.audioScript!)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-white/80 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:text-emerald-600 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-white/80 dark:bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-emerald-600 border border-slate-200 dark:border-slate-700 cursor-pointer"
                             >
                               <Volume2 className="h-3 w-3 text-emerald-600" />
                               <span>Nghe</span>
@@ -3419,25 +3419,27 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             style={{ width: `${leftPanelWidth}%` }}
             className="w-full max-lg:!w-full lg:h-full shrink-0"
           >
-            <InteractiveScriptPanel
-              title={
-                firstQ.section === 'LISTENING'
-                  ? `Audio Script & Dịch · Listening Part ${firstQ.partNumber}`
-                  : `Văn Bản & Dịch · Reading Part ${firstQ.partNumber}`
-              }
-              subtitle={
-                firstQ.section === 'LISTENING'
-                  ? 'Gom toàn bộ câu của từng người nói A, B, C & dịch nguyên khối'
-                  : 'Đối chiếu văn bản gốc, bằng chứng & bản dịch tiếng Việt'
-              }
-              sections={scriptSections}
-              activeQuestionId={activeQuestionId}
-              highlightQuote={activeHighlightQuote}
-              widthPercent={leftPanelWidth}
-              onWidthPresetChange={setLeftPanelWidth}
-              onSelectQuestion={onSelectQuestion}
-              onClose={() => setIsScriptPanelOpen(false)}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang mở bản ghi & dịch..." />}>
+              <InteractiveScriptPanel
+                title={
+                  firstQ.section === 'LISTENING'
+                    ? `Audio Script & Dịch · Listening Part ${firstQ.partNumber}`
+                    : `Văn Bản & Dịch · Reading Part ${firstQ.partNumber}`
+                }
+                subtitle={
+                  firstQ.section === 'LISTENING'
+                    ? 'Gom toàn bộ câu của từng người nói A, B, C & dịch nguyên khối'
+                    : 'Đối chiếu văn bản gốc, bằng chứng & bản dịch tiếng Việt'
+                }
+                sections={scriptSections}
+                activeQuestionId={activeQuestionId}
+                highlightQuote={activeHighlightQuote}
+                widthPercent={leftPanelWidth}
+                onWidthPresetChange={setLeftPanelWidth}
+                onSelectQuestion={onSelectQuestion}
+                onClose={() => setIsScriptPanelOpen(false)}
+              />
+            </React.Suspense>
           </div>
 
           {renderResizerHandle()}

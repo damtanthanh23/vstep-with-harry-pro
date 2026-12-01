@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { TESTS_LIST } from './data/testsList';
-import { TEST_1_QUESTIONS } from './data/test1Data';
+import { loadTest1Questions, getCachedTest1Questions } from './data/test1Loader';
 import {
   Question,
   StimulusCard,
@@ -20,24 +20,44 @@ import {
 import { TestSelectionView, SkillPackageType } from './components/TestSelectionView';
 import { LandingPageView } from './components/LandingPageView';
 import { LoginModal } from './components/LoginModal';
-import { UserProfileModal } from './components/UserProfileModal';
-import { AiPdfUploadModal } from './components/AiPdfUploadModal';
-import { InteractiveTranscriptModal } from './components/InteractiveTranscriptModal';
 import { ExamHeader, CloudSyncStatusType } from './components/ExamHeader';
 import { ExamScratchpadDrawer, ExamShortcutsGuideModal } from './components/ExamScratchpadModal';
 import { ExamFooter } from './components/ExamFooter';
 import { SummaryBoardDrawer } from './components/SummaryBoardDrawer';
 import { SectionTransitionView } from './components/SectionTransitionView';
-import { QuestionStage } from './components/QuestionStage';
 import { SubmitModal } from './components/SubmitModal';
-import { ResultsView } from './components/ResultsView';
 import { ImageZoomModal } from './components/ImageZoomModal';
-import { ExamBuilderView } from './components/ExamBuilderView';
 import { AudioCloudSyncBanner } from './components/AudioCloudSyncBanner';
-import { ExamHistoryModal } from './components/ExamHistoryModal';
-import { WritingSectionStage } from './components/WritingSectionStage';
-import { SpeakingSectionStage } from './components/SpeakingSectionStage';
+import { LazySectionSkeleton, LazyModalSkeleton } from './components/LazyLoadFallback';
 import { WritingSubmission, SAMPLE_B1_WRITING_TASKS } from './types/writing';
+
+const ExamBuilderView = React.lazy(() =>
+  import('./components/ExamBuilderView').then((m) => ({ default: m.ExamBuilderView }))
+);
+const ResultsView = React.lazy(() =>
+  import('./components/ResultsView').then((m) => ({ default: m.ResultsView }))
+);
+const AiPdfUploadModal = React.lazy(() =>
+  import('./components/AiPdfUploadModal').then((m) => ({ default: m.AiPdfUploadModal }))
+);
+const QuestionStage = React.lazy(() =>
+  import('./components/QuestionStage').then((m) => ({ default: m.QuestionStage }))
+);
+const WritingSectionStage = React.lazy(() =>
+  import('./components/WritingSectionStage').then((m) => ({ default: m.WritingSectionStage }))
+);
+const SpeakingSectionStage = React.lazy(() =>
+  import('./components/SpeakingSectionStage').then((m) => ({ default: m.SpeakingSectionStage }))
+);
+const ExamHistoryModal = React.lazy(() =>
+  import('./components/ExamHistoryModal').then((m) => ({ default: m.ExamHistoryModal }))
+);
+const UserProfileModal = React.lazy(() =>
+  import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const AdminFeedbackModal = React.lazy(() =>
+  import('./components/AdminFeedbackModal').then((m) => ({ default: m.AdminFeedbackModal }))
+);
 import {
   SpeakingSubmission,
   EMPTY_SPEAKING_SUBMISSION,
@@ -89,7 +109,6 @@ import {
 import { waitForAuthReady, FIRESTORE_ERROR_EVENT } from './firebase';
 import { getPartRelativeNumber } from './types/exam';
 import { FeedbackModal, FeedbackContextData } from './components/FeedbackModal';
-import { AdminFeedbackModal } from './components/AdminFeedbackModal';
 import { FeedbackReport, subscribeToFeedbackReports } from './services/feedbackService';
 import {
   recordStudyActivity,
@@ -1227,13 +1246,35 @@ export default function App() {
     return allTests.filter((t) => !isDraftTest(t));
   }, [allTests, canManageExams]);
 
+  // Lazily loaded built-in test-1 questions (only downloaded when opening test-1)
+  const [test1Questions, setTest1Questions] = useState<Question[]>(
+    () => getCachedTest1Questions() || []
+  );
+
+  useEffect(() => {
+    const needsTest1 =
+      (currentScreen === 'exam' || currentScreen === 'results') &&
+      !customQuestionsMap[selectedTestId] &&
+      test1Questions.length === 0;
+    if (!needsTest1) return;
+    let cancelled = false;
+    loadTest1Questions()
+      .then((qs) => {
+        if (!cancelled) setTest1Questions(qs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentScreen, selectedTestId, customQuestionsMap, test1Questions.length]);
+
   // Current active test questions
   const activeExamQuestions = useMemo(() => {
     if (customQuestionsMap[selectedTestId]) {
       return customQuestionsMap[selectedTestId];
     }
-    return TEST_1_QUESTIONS;
-  }, [selectedTestId, customQuestionsMap]);
+    return test1Questions;
+  }, [selectedTestId, customQuestionsMap, test1Questions]);
 
   // Active test metadata
   const activeTestMetadata = useMemo(() => {
@@ -2691,13 +2732,14 @@ export default function App() {
     }
   };
 
-  const loadAndEditTest = (testId: string) => {
+  const loadAndEditTest = async (testId: string) => {
     const targetTest = allTests.find((t) => t.id === testId);
     if (!targetTest) return;
 
     let targetQuestions = customQuestionsMap[testId];
     if (!targetQuestions || targetQuestions.length === 0) {
-      targetQuestions = TEST_1_QUESTIONS.map((q) => ({ ...q }));
+      const builtInQs = await loadTest1Questions();
+      targetQuestions = builtInQs.map((q) => ({ ...q }));
     }
 
     setEditingTest(targetTest);
@@ -2711,12 +2753,16 @@ export default function App() {
     const target = allTests.find((t) => t.id === testId);
     if (!target) return;
 
-    const targetQuestions =
+    let targetQuestions =
       customQuestionsMap[testId] && customQuestionsMap[testId].length > 0
         ? customQuestionsMap[testId]
         : target.questions && target.questions.length > 0
         ? target.questions
-        : TEST_1_QUESTIONS.map((q) => ({ ...q }));
+        : null;
+    if (!targetQuestions) {
+      const builtInQs = await loadTest1Questions();
+      targetQuestions = builtInQs.map((q) => ({ ...q }));
+    }
 
     const publishedTest = {
       ...target,
@@ -2887,7 +2933,7 @@ export default function App() {
               <Save className="h-4 w-4" />
             </span>
             <div>
-              <span className="block text-[10px] font-black uppercase tracking-wider text-[#E58700] dark:text-amber-400">
+              <span className="block text-xs font-black uppercase tracking-wider text-[#E58700] dark:text-amber-400">
                 Tự động lưu nháp • {savedTimeLabel ? `Lưu lúc ${savedTimeLabel}` : 'Vừa lưu'}
               </span>
               <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white line-clamp-1">
@@ -2900,7 +2946,7 @@ export default function App() {
             onClick={() => setDismissedRecoveryBanner(true)}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
             title="Ẩn thông báo này"
-          >
+           aria-label="Ẩn thông báo này">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -2994,11 +3040,15 @@ export default function App() {
           onClose={() => setIsFeedbackModalOpen(false)}
           contextData={feedbackContextData}
         />
-        <AdminFeedbackModal
-          isOpen={isAdminFeedbackModalOpen}
-          onClose={() => setIsAdminFeedbackModalOpen(false)}
-          reports={feedbackReports}
-        />
+        {isAdminFeedbackModalOpen && (
+          <React.Suspense fallback={<LazyModalSkeleton label="Đang tải trung tâm phản hồi..." />}>
+            <AdminFeedbackModal
+              isOpen={isAdminFeedbackModalOpen}
+              onClose={() => setIsAdminFeedbackModalOpen(false)}
+              reports={feedbackReports}
+            />
+          </React.Suspense>
+        )}
       </>
     );
   }
@@ -3031,17 +3081,21 @@ export default function App() {
     }
 
     return (
-      <ExamBuilderView
-        initialTest={editingTest}
-        initialQuestions={editingQuestions}
-        onBack={() => {
-          setEditingTest(null);
-          setEditingQuestions(null);
-          setCurrentScreen('selection');
-        }}
-        onTestSaved={handleTestSaved}
-        onSaveProgress={syncSavedTestIntoState}
-      />
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+        <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Trình soạn thảo đề thi..." />}>
+          <ExamBuilderView
+            initialTest={editingTest}
+            initialQuestions={editingQuestions}
+            onBack={() => {
+              setEditingTest(null);
+              setEditingQuestions(null);
+              setCurrentScreen('selection');
+            }}
+            onTestSaved={handleTestSaved}
+            onSaveProgress={syncSavedTestIntoState}
+          />
+        </React.Suspense>
+      </div>
     );
   }
 
@@ -3112,7 +3166,7 @@ export default function App() {
                   onClick={() => setPreStartModalOpen(false)}
                   className="btn-duo-white p-2 rounded-xl text-slate-500 hover:text-slate-800 cursor-pointer"
                   title="Đóng"
-                >
+                 aria-label="Đóng">
                   <X className="h-5 w-5" />
                 </button>
               </div>
@@ -3438,7 +3492,7 @@ export default function App() {
                             )}
                             <div className="truncate">
                               <div className="text-xs font-black truncate">{part.label}</div>
-                              <div className="text-[10px] font-bold text-slate-400">
+                              <div className="text-xs font-bold text-slate-400">
                                 Đề xuất: {part.suggestedMinutes} phút
                               </div>
                             </div>
@@ -3466,7 +3520,7 @@ export default function App() {
                         <div className="text-xs font-black text-[#3C3C3C] dark:text-white">
                           Hệ thống đề xuất ({suggestedPracticeMinutes} phút)
                         </div>
-                        <p className="text-[10px] font-bold text-slate-500 mt-0.5">
+                        <p className="text-xs font-bold text-slate-500 mt-0.5">
                           Tự động tính theo số Part đã chọn
                         </p>
                       </button>
@@ -3494,7 +3548,7 @@ export default function App() {
                             className="w-16 px-2 py-0.5 rounded-lg border-2 border-[#1CB0F6] bg-white dark:bg-slate-900 text-xs font-black text-center"
                           />
                         </div>
-                        <p className="text-[10px] font-bold text-slate-500 mt-0.5">
+                        <p className="text-xs font-bold text-slate-500 mt-0.5">
                           Đếm ngược theo ý thích của bạn
                         </p>
                       </button>
@@ -3511,7 +3565,7 @@ export default function App() {
                         <div className="text-xs font-black text-[#3C3C3C] dark:text-white">
                           Không giới hạn giờ
                         </div>
-                        <p className="text-[10px] font-bold text-slate-500 mt-0.5">
+                        <p className="text-xs font-bold text-slate-500 mt-0.5">
                           Đồng hồ đếm tiến để theo dõi thời gian học
                         </p>
                       </button>
@@ -3591,16 +3645,20 @@ export default function App() {
           }}
         />
 
-        {/* AI PDF Extraction Modal */}
-        <AiPdfUploadModal
-          isOpen={isAiPdfModalOpen}
-          onClose={() => setIsAiPdfModalOpen(false)}
-          onExamExtracted={(newTest, newQuestions) => {
-            setEditingTest(newTest);
-            setEditingQuestions(newQuestions);
-            setCurrentScreen('builder');
-          }}
-        />
+        {/* AI PDF Extraction Modal (Lazy Loaded) */}
+        {isAiPdfModalOpen && (
+          <React.Suspense fallback={<LazyModalSkeleton label="Đang mở công cụ nhập đề PDF AI..." />}>
+            <AiPdfUploadModal
+              isOpen={isAiPdfModalOpen}
+              onClose={() => setIsAiPdfModalOpen(false)}
+              onExamExtracted={(newTest, newQuestions) => {
+                setEditingTest(newTest);
+                setEditingQuestions(newQuestions);
+                setCurrentScreen('builder');
+              }}
+            />
+          </React.Suspense>
+        )}
 
         {/* Login Modal */}
         <LoginModal
@@ -3608,27 +3666,35 @@ export default function App() {
           onClose={() => setIsLoginModalOpen(false)}
         />
 
-        {/* User Exam History Modal */}
-        <ExamHistoryModal
-          isOpen={isHistoryModalOpen}
-          onClose={() => {
-            setIsHistoryModalOpen(false);
-            setHistoryFilterTestId(null);
-          }}
-          tests={visibleTests}
-          inProgressMap={inProgressMap}
-          onResumeTest={handleResumeInProgressTest}
-          onRestartTest={handleRestartTestFromScratch}
-          onRetakeTest={handleRequestStartTest}
-          onReviewAttempt={handleReviewHistoricalAttempt}
-          initialTestFilter={historyFilterTestId}
-        />
+        {/* User Exam History Modal (Lazy Loaded) */}
+        {isHistoryModalOpen && (
+          <React.Suspense fallback={<LazyModalSkeleton label="Đang tải lịch sử làm bài..." />}>
+            <ExamHistoryModal
+              isOpen={isHistoryModalOpen}
+              onClose={() => {
+                setIsHistoryModalOpen(false);
+                setHistoryFilterTestId(null);
+              }}
+              tests={visibleTests}
+              inProgressMap={inProgressMap}
+              onResumeTest={handleResumeInProgressTest}
+              onRestartTest={handleRestartTestFromScratch}
+              onRetakeTest={handleRequestStartTest}
+              onReviewAttempt={handleReviewHistoricalAttempt}
+              initialTestFilter={historyFilterTestId}
+            />
+          </React.Suspense>
+        )}
 
-        {/* Personal Profile Modal (Thông tin cá nhân) */}
-        <UserProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-        />
+        {/* Personal Profile Modal (Lazy Loaded) */}
+        {isProfileModalOpen && (
+          <React.Suspense fallback={<LazyModalSkeleton label="Đang mở hồ sơ cá nhân..." />}>
+            <UserProfileModal
+              isOpen={isProfileModalOpen}
+              onClose={() => setIsProfileModalOpen(false)}
+            />
+          </React.Suspense>
+        )}
 
         {/* Student Feedback & Bug Report Modal */}
         <FeedbackModal
@@ -3637,12 +3703,16 @@ export default function App() {
           contextData={feedbackContextData}
         />
 
-        {/* Admin Notification Center Modal */}
-        <AdminFeedbackModal
-          isOpen={isAdminFeedbackModalOpen}
-          onClose={() => setIsAdminFeedbackModalOpen(false)}
-          reports={feedbackReports}
-        />
+        {/* Admin Notification Center Modal (Lazy Loaded) */}
+        {isAdminFeedbackModalOpen && (
+          <React.Suspense fallback={<LazyModalSkeleton label="Đang tải trung tâm phản hồi..." />}>
+            <AdminFeedbackModal
+              isOpen={isAdminFeedbackModalOpen}
+              onClose={() => setIsAdminFeedbackModalOpen(false)}
+              reports={feedbackReports}
+            />
+          </React.Suspense>
+        )}
 
         {/* Floating Non-blocking Background Audio Cloud Sync Progress Bar */}
         <AudioCloudSyncBanner />
@@ -3660,94 +3730,96 @@ export default function App() {
       selectedPartsForSession.includes('S3');
     return (
       <>
-        <ResultsView
-          questions={sessionMcqQuestions}
-          answers={answers}
-          timeSpentSeconds={elapsedSeconds || Math.max(0, initialTimeSeconds - timeRemainingSeconds)}
-          testTitle={activeTestMetadata.title}
-          mode={examMode}
-          selectedParts={selectedPartsForSession}
-          saveStatus={submissionSaveStatus}
-          saveError={submissionSaveError}
-          onRetrySave={handleRetrySaveSubmission}
-          writingSubmission={hasWritingInSession ? writingSubmission : undefined}
-          writingTasks={activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS}
-          writingScores={writingScores}
-          initialWritingEvaluation={activeWritingAiEval}
-          onWritingGraded={(scores, fullEvaluation) => {
-            if (fullEvaluation) {
-              setActiveWritingAiEval(fullEvaluation);
+        <React.Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10"><LazySectionSkeleton label="Đang tải trang Kết quả & Phân tích điểm..." /></div>}>
+          <ResultsView
+            questions={sessionMcqQuestions}
+            answers={answers}
+            timeSpentSeconds={elapsedSeconds || Math.max(0, initialTimeSeconds - timeRemainingSeconds)}
+            testTitle={activeTestMetadata.title}
+            mode={examMode}
+            selectedParts={selectedPartsForSession}
+            saveStatus={submissionSaveStatus}
+            saveError={submissionSaveError}
+            onRetrySave={handleRetrySaveSubmission}
+            writingSubmission={hasWritingInSession ? writingSubmission : undefined}
+            writingTasks={activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS}
+            writingScores={writingScores}
+            initialWritingEvaluation={activeWritingAiEval}
+            onWritingGraded={(scores, fullEvaluation) => {
+              if (fullEvaluation) {
+                setActiveWritingAiEval(fullEvaluation);
+              }
+              if (activeAttemptId) {
+                const recalc = calculateExamResults(
+                  sessionMcqQuestions,
+                  answers,
+                  elapsedSeconds,
+                  scores,
+                  speakingScores
+                );
+                updateAttemptAiEvaluationInFirestore(
+                  currentUser?.uid || 'guest',
+                  activeAttemptId,
+                  {
+                    writingScore: scores.task1Score + scores.task2Score,
+                    vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
+                    aiWritingEvaluation: fullEvaluation,
+                  }
+                ).catch(() => {});
+              }
+            }}
+            speakingSubmission={hasSpeakingInSession ? speakingSubmission : undefined}
+            speakingTasks={activeTestMetadata.speakingTasks || SAMPLE_VSTEP_SPEAKING_TASKS}
+            speakingScores={speakingScores}
+            initialSpeakingEvaluation={activeSpeakingAiEval}
+            onSpeakingGraded={(scores, fullEvaluation) => {
+              if (fullEvaluation) {
+                setActiveSpeakingAiEval(fullEvaluation);
+              }
+              if (activeAttemptId) {
+                const recalc = calculateExamResults(
+                  sessionMcqQuestions,
+                  answers,
+                  elapsedSeconds,
+                  writingScores,
+                  scores
+                );
+                updateAttemptAiEvaluationInFirestore(
+                  currentUser?.uid || 'guest',
+                  activeAttemptId,
+                  {
+                    speakingScore: scores.overallBand10,
+                    vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
+                    aiSpeakingEvaluation: fullEvaluation,
+                  }
+                ).catch(() => {});
+              }
+            }}
+            initialAiDiagnostic={activeAiDiagnostic}
+            teacherFeedback={activeTeacherFeedback}
+            onAiDiagnosticGenerated={(report) => {
+              setActiveAiDiagnostic(report);
+              if (activeAttemptId) {
+                updateAttemptAiEvaluationInFirestore(
+                  currentUser?.uid || 'guest',
+                  activeAttemptId,
+                  {
+                    aiDiagnosticReport: report,
+                  }
+                ).catch(() => {});
+              }
+            }}
+            onRetake={handleRetakeTest}
+            onBackToTests={handleBackToTests}
+            onOpenFeedback={() =>
+              openFeedbackWithContext({
+                contextScreen: 'results',
+                testId: activeTestMetadata.id,
+                testTitle: activeTestMetadata.title,
+              })
             }
-            if (activeAttemptId) {
-              const recalc = calculateExamResults(
-                sessionMcqQuestions,
-                answers,
-                elapsedSeconds,
-                scores,
-                speakingScores
-              );
-              updateAttemptAiEvaluationInFirestore(
-                currentUser?.uid || 'guest',
-                activeAttemptId,
-                {
-                  writingScore: scores.task1Score + scores.task2Score,
-                  vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
-                  aiWritingEvaluation: fullEvaluation,
-                }
-              ).catch(() => {});
-            }
-          }}
-          speakingSubmission={hasSpeakingInSession ? speakingSubmission : undefined}
-          speakingTasks={activeTestMetadata.speakingTasks || SAMPLE_VSTEP_SPEAKING_TASKS}
-          speakingScores={speakingScores}
-          initialSpeakingEvaluation={activeSpeakingAiEval}
-          onSpeakingGraded={(scores, fullEvaluation) => {
-            if (fullEvaluation) {
-              setActiveSpeakingAiEval(fullEvaluation);
-            }
-            if (activeAttemptId) {
-              const recalc = calculateExamResults(
-                sessionMcqQuestions,
-                answers,
-                elapsedSeconds,
-                writingScores,
-                scores
-              );
-              updateAttemptAiEvaluationInFirestore(
-                currentUser?.uid || 'guest',
-                activeAttemptId,
-                {
-                  speakingScore: scores.overallBand10,
-                  vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
-                  aiSpeakingEvaluation: fullEvaluation,
-                }
-              ).catch(() => {});
-            }
-          }}
-          initialAiDiagnostic={activeAiDiagnostic}
-          teacherFeedback={activeTeacherFeedback}
-          onAiDiagnosticGenerated={(report) => {
-            setActiveAiDiagnostic(report);
-            if (activeAttemptId) {
-              updateAttemptAiEvaluationInFirestore(
-                currentUser?.uid || 'guest',
-                activeAttemptId,
-                {
-                  aiDiagnosticReport: report,
-                }
-              ).catch(() => {});
-            }
-          }}
-          onRetake={handleRetakeTest}
-          onBackToTests={handleBackToTests}
-          onOpenFeedback={() =>
-            openFeedbackWithContext({
-              contextScreen: 'results',
-              testId: activeTestMetadata.id,
-              testTitle: activeTestMetadata.title,
-            })
-          }
-        />
+          />
+        </React.Suspense>
         {renderFirestoreToast()}
         <FeedbackModal
           isOpen={isFeedbackModalOpen}
@@ -3838,56 +3910,64 @@ export default function App() {
               onProceed={handleNextGroup}
             />
           ) : currentGroup.type === 'writing' ? (
-            <WritingSectionStage
-              submission={writingSubmission}
-              onChange={handleWritingSubmissionChange}
-              mode={examMode}
-              onProceedToReview={() => {
-                const hasSpeakingNext = activeQuestionGroups.some((g) => g.type === 'speaking');
-                if (hasSpeakingNext && currentGroupIndex < activeQuestionGroups.length - 1) {
-                  handleNextGroup();
-                } else {
-                  setIsSubmitModalOpen(true);
-                }
-              }}
-              tasks={activeWritingTasks}
-              activeTaskIndex={activeWritingTaskIndex}
-              onTaskIndexChange={setActiveWritingTaskIndex}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang mở khu vực làm bài Writing..." />}>
+              <WritingSectionStage
+                submission={writingSubmission}
+                onChange={handleWritingSubmissionChange}
+                mode={examMode}
+                onProceedToReview={() => {
+                  const hasSpeakingNext = activeQuestionGroups.some((g) => g.type === 'speaking');
+                  if (hasSpeakingNext && currentGroupIndex < activeQuestionGroups.length - 1) {
+                    handleNextGroup();
+                  } else {
+                    setIsSubmitModalOpen(true);
+                  }
+                }}
+                tasks={activeWritingTasks}
+                activeTaskIndex={activeWritingTaskIndex}
+                onTaskIndexChange={setActiveWritingTaskIndex}
+              />
+            </React.Suspense>
           ) : currentGroup.type === 'speaking' ? (
-            <SpeakingSectionStage
-              submission={speakingSubmission}
-              onChange={handleSpeakingSubmissionChange}
-              onProceedToReview={handleOpenSubmitModal}
-              tasks={activeSpeakingTasks}
-              activePartIndex={activeSpeakingPartIndex}
-              onPartIndexChange={setActiveSpeakingPartIndex}
-              isPracticeMode={examMode === 'practice'}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang mở khu vực làm bài Speaking..." />}>
+              <SpeakingSectionStage
+                submission={speakingSubmission}
+                onChange={handleSpeakingSubmissionChange}
+                onProceedToReview={handleOpenSubmitModal}
+                tasks={activeSpeakingTasks}
+                activePartIndex={activeSpeakingPartIndex}
+                onPartIndexChange={setActiveSpeakingPartIndex}
+                isPracticeMode={examMode === 'practice'}
+              />
+            </React.Suspense>
+          ) : activeExamQuestions.length === 0 ? (
+            <LazySectionSkeleton label="Đang tải dữ liệu đề thi VSTEP..." />
           ) : (
-            <QuestionStage
-              questions={currentQuestions}
-              activeQuestionId={activeQuestionId}
-              answers={answers}
-              flagged={flagged}
-              mode={examMode}
-              externalScriptToggleCounter={scriptToggleCounter}
-              externalHighlightTriggerCounter={highlightTriggerCounter}
-              userHighlights={userHighlights}
-              onUserHighlightsChange={setUserHighlights}
-              eliminatedOptions={eliminatedOptions}
-              onEliminatedOptionsChange={setEliminatedOptions}
-              isScratchpadOpen={isScratchpadOpen}
-              onToggleScratchpad={handleToggleScratchpad}
-              onAppendToScratchpad={handleAppendToScratchpad}
-              onOpenShortcutsModal={handleOpenShortcutsModal}
-              keyboardShortcutsEnabled={keyboardShortcutsEnabled}
-              onToggleKeyboardShortcuts={handleToggleKeyboardShortcuts}
-              onAnswerChange={handleAnswerChange}
-              onToggleFlag={handleToggleFlag}
-              onSelectQuestion={setActiveQuestionId}
-              onOpenZoomModal={setZoomCard}
-            />
+            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải câu hỏi phòng thi..." />}>
+              <QuestionStage
+                questions={currentQuestions}
+                activeQuestionId={activeQuestionId}
+                answers={answers}
+                flagged={flagged}
+                mode={examMode}
+                externalScriptToggleCounter={scriptToggleCounter}
+                externalHighlightTriggerCounter={highlightTriggerCounter}
+                userHighlights={userHighlights}
+                onUserHighlightsChange={setUserHighlights}
+                eliminatedOptions={eliminatedOptions}
+                onEliminatedOptionsChange={setEliminatedOptions}
+                isScratchpadOpen={isScratchpadOpen}
+                onToggleScratchpad={handleToggleScratchpad}
+                onAppendToScratchpad={handleAppendToScratchpad}
+                onOpenShortcutsModal={handleOpenShortcutsModal}
+                keyboardShortcutsEnabled={keyboardShortcutsEnabled}
+                onToggleKeyboardShortcuts={handleToggleKeyboardShortcuts}
+                onAnswerChange={handleAnswerChange}
+                onToggleFlag={handleToggleFlag}
+                onSelectQuestion={setActiveQuestionId}
+                onOpenZoomModal={setZoomCard}
+              />
+            </React.Suspense>
           )}
         </main>
 
@@ -3985,7 +4065,7 @@ export default function App() {
                   <div className="mt-1.5 font-mono text-2xl font-black text-[#3C3C3C]">
                     {formatClock(timeRemainingSeconds)}
                   </div>
-                  <span className="mt-1 inline-block text-[10px] font-black text-[#1899D6] bg-white px-2.5 py-0.5 rounded-lg border border-[#1CB0F6]">
+                  <span className="mt-1 inline-block text-xs font-black text-[#1899D6] bg-white px-2.5 py-0.5 rounded-lg border border-[#1CB0F6]">
                     Đang đóng băng
                   </span>
                 </div>
@@ -3997,7 +4077,7 @@ export default function App() {
                   <div className="mt-1.5 font-mono text-2xl font-black text-[#FF9600]">
                     {formatClock(totalPausedSeconds)}
                   </div>
-                  <span className="mt-1 inline-block text-[10px] font-black text-[#E58700] bg-white px-2.5 py-0.5 rounded-lg border border-[#FF9600]">
+                  <span className="mt-1 inline-block text-xs font-black text-[#E58700] bg-white px-2.5 py-0.5 rounded-lg border border-[#FF9600]">
                     Đang đếm cộng dồn
                   </span>
                 </div>
@@ -4012,7 +4092,7 @@ export default function App() {
                   <div className="mt-1.5 font-mono text-2xl font-black text-[#2B6600]">
                     {formatClock(elapsedSeconds)}
                   </div>
-                  <span className="mt-1 inline-block text-[10px] font-black text-[#46A302]">
+                  <span className="mt-1 inline-block text-xs font-black text-[#46A302]">
                     Đã tạm dừng đếm giờ
                   </span>
                 </div>
@@ -4024,7 +4104,7 @@ export default function App() {
                   <div className="mt-1.5 font-mono text-2xl font-black text-[#FF9600]">
                     {formatClock(totalPausedSeconds)}
                   </div>
-                  <span className="mt-1 inline-block text-[10px] font-black text-[#E58700]">
+                  <span className="mt-1 inline-block text-xs font-black text-[#E58700]">
                     Đang cộng dồn
                   </span>
                 </div>

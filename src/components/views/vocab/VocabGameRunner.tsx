@@ -1548,7 +1548,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                     }
                     className="p-2 rounded-xl bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition"
                     title="Nghe phát âm"
-                  >
+                   aria-label="Nghe phát âm">
                     <Volume2 className="w-5 h-5" />
                   </button>
                 )}
@@ -1652,7 +1652,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                           ? 'bg-teal-600 text-white'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
-                    >
+                     aria-label="Chọn tốc độ phát âm thanh">
                       {spd}x
                     </button>
                   ))}
@@ -1900,7 +1900,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                 }
                 className="p-2.5 rounded-xl bg-white/80 hover:bg-white border border-slate-200 text-indigo-700"
                 title="Nghe phát âm"
-              >
+               aria-label="Nghe phát âm">
                 <Volume2 className="w-4 h-4" />
               </button>
               <button
@@ -2085,7 +2085,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                             }}
                             className="p-2.5 rounded-xl bg-violet-600 text-white hover:bg-violet-700 transition"
                             title="Nghe phát âm"
-                          >
+                           aria-label="Nghe phát âm">
                             <Volume2 className="w-5 h-5" />
                           </button>
                           <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
@@ -2119,7 +2119,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                             });
                           }}
                           className="p-2 rounded-xl bg-violet-600 text-white hover:bg-violet-700 transition"
-                        >
+                         aria-label="Nghe phát âm">
                           <Volume2 className="w-4 h-4" />
                         </button>
                         <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900">

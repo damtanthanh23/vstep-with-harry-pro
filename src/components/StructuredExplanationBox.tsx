@@ -117,7 +117,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
             <button
               type="button"
               onClick={handleOpenQuickSaveFromSelection}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#F3E5FF] dark:bg-purple-950/70 border border-[#CE82FF] px-2.5 py-1 text-[10px] font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#F3E5FF] dark:bg-purple-950/70 border border-[#CE82FF] px-2.5 py-1 text-xs font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
               title="Bôi đen từ mới hoặc bấm để lưu nhanh vào Kho Flashcard SRS"
             >
               <BookmarkPlus className="h-3 w-3" />
@@ -144,7 +144,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
                 Câu bằng chứng: <span className="font-semibold italic">"{evidenceQuote}"</span>
               </span>
             </div>
-            <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#FF9600] border border-[#E58700] border-b-2 border-b-[#B36B00] text-white px-2.5 py-1 text-[10px] font-black uppercase tracking-wider">
+            <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#FF9600] border border-[#E58700] border-b-2 border-b-[#B36B00] text-white px-2.5 py-1 text-xs font-black uppercase tracking-wider">
               <PanelLeftOpen className="h-3 w-3" />
               <span>Đối chiếu cột trái</span>
             </span>
@@ -163,7 +163,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
             <button
               type="button"
               onClick={handleOpenQuickSaveFromSelection}
-              className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-[#CE82FF] px-2.5 py-1 text-[10px] font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-50 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-[#CE82FF] px-2.5 py-1 text-xs font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-50 cursor-pointer"
             >
               <BookmarkPlus className="h-3 w-3" />
               <span>+ Lưu từ SRS</span>
@@ -262,7 +262,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
                         : 'bg-[#58CC02] border-[#46A302]'
                     }`}
                     title={`Nghe giọng đọc người nói ${turn.speaker}`}
-                  >
+                   aria-label={`Nghe giọng đọc người nói ${turn.speaker}`}>
                     {turn.speaker}
                   </button>
                   <div className="flex-1 min-w-0">

@@ -150,7 +150,7 @@ export const TopBarHeader: React.FC<TopBarHeaderProps> = ({
               />
               <span className="hidden xl:inline whitespace-nowrap">Thông báo</span>
               {unreadFeedbackCount > 0 && (
-                <span className="flex h-4 min-w-4 sm:h-5 sm:min-w-5 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-[10px] font-black text-white tabular-nums">
+                <span className="flex h-4 min-w-4 sm:h-5 sm:min-w-5 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-xs font-black text-white tabular-nums">
                   {unreadFeedbackCount}
                 </span>
               )}

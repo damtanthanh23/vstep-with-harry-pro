@@ -96,7 +96,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           }}
           disabled={isLoading}
           className="absolute top-5 right-5 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
-        >
+         aria-label="Đóng cửa sổ">
           <X className="h-5 w-5" />
         </button>
 
@@ -179,7 +179,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-slate-200" />
           </div>
-          <div className="relative flex justify-center text-[10px] font-black uppercase tracking-wider text-slate-400">
+          <div className="relative flex justify-center text-xs font-black uppercase tracking-wider text-slate-400">
             <span className="bg-white px-2">Hoặc dùng Email</span>
           </div>
         </div>

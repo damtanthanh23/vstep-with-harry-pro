@@ -580,7 +580,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
             type="button"
             onClick={onClose}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -745,7 +745,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
                     type="button"
                     onClick={handleCopyPrompt}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 text-xs font-black transition-all cursor-pointer"
-                  >
+                   aria-label="Sao chép nội dung">
                     {copied ? (
                       <>
                         <Check className="h-3.5 w-3.5" />

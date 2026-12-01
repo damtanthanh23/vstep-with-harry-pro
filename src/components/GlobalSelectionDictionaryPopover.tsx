@@ -220,7 +220,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                   </span>
                 )}
                 {dictResult?.partOfSpeech && (
-                  <span className="text-[10px] font-bold uppercase text-amber-300">
+                  <span className="text-xs font-bold uppercase text-amber-300">
                     ({dictResult.partOfSpeech})
                   </span>
                 )}
@@ -247,7 +247,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
               onClick={handleClose}
               className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               title="Đóng"
-            >
+             aria-label="Đóng">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

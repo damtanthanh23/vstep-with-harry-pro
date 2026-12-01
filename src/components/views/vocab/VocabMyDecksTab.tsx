@@ -248,7 +248,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                   }
                   className="px-1.5 py-1.5 opacity-75 hover:opacity-100 cursor-pointer"
                   title="Đổi tên thư mục"
-                >
+                 aria-label="Đổi tên thư mục">
                   <Edit3 className="w-3 h-3" />
                 </button>
                 <button
@@ -262,7 +262,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                   }
                   className="pr-2.5 pl-1 py-1.5 opacity-75 hover:opacity-100 cursor-pointer"
                   title="Xóa thư mục (Các bộ từ sẽ chuyển về Chưa phân loại)"
-                >
+                 aria-label="Xóa thư mục (Các bộ từ sẽ chuyển về Chưa phân loại)">
                   <Trash2 className="w-3 h-3" />
                 </button>
               </div>
@@ -339,7 +339,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                         {folderName || 'Chưa phân loại'}
                       </span>
                       {deck.visibility === 'public' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-[#D7FFB8] text-[#46A302] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-[10px] font-black">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-[#D7FFB8] text-[#46A302] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-xs font-black">
                           🌐 Cộng đồng
                         </span>
                       )}
@@ -360,7 +360,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                         }
                         className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                         title="Sửa tên / Chuyển thư mục / Chia sẻ Cộng đồng"
-                      >
+                       aria-label="Sửa tên / Chuyển thư mục / Chia sẻ Cộng đồng">
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
@@ -374,7 +374,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                         }
                         className="p-1.5 rounded-xl text-slate-400 hover:text-[#EA2B2B] hover:bg-rose-50 cursor-pointer"
                         title="Xóa bộ từ"
-                      >
+                       aria-label="Xóa bộ từ">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
@@ -416,7 +416,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                       onClick={() => onOpenAiModal(deck.id)}
                       className="btn-duo-purple p-2.5 rounded-2xl cursor-pointer"
                       title="Thêm từ bằng AI vào bộ này"
-                    >
+                     aria-label="Thêm từ bằng AI vào bộ này">
                       <Sparkles className="w-4 h-4" />
                     </button>
                   </div>
@@ -492,7 +492,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                 type="button"
                 onClick={() => setDeckModal(null)}
                 className="p-1 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -626,7 +626,7 @@ export const VocabMyDecksTab: React.FC<VocabMyDecksTabProps> = ({
                 type="button"
                 onClick={() => setFolderModal(null)}
                 className="p-1 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>

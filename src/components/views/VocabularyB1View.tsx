@@ -46,18 +46,37 @@ import {
 import { auth } from '../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useAuth } from '../../context/AuthContext';
-import { VocabRoadmapsTab } from './vocab/VocabRoadmapsTab';
-import { VocabMyDecksTab } from './vocab/VocabMyDecksTab';
-import { VocabStudyHubTab } from './vocab/VocabStudyHubTab';
-import { VocabCommunityTab } from './vocab/VocabCommunityTab';
-import { VocabDeckDetailView } from './vocab/VocabDeckDetailView';
-import { VocabGameRunner, RunnerMode } from './vocab/VocabGameRunner';
-import { VocabSrsModal } from './vocab/VocabSrsModal';
-import { VocabAiModal } from './vocab/VocabAiModal';
-import {
-  VocabQuickImportModal,
-  DuplicateResolutionStrategy,
-} from './vocab/VocabQuickImportModal';
+import type { RunnerMode } from './vocab/VocabGameRunner';
+import type { DuplicateResolutionStrategy } from './vocab/VocabQuickImportModal';
+import { LazySectionSkeleton, LazyModalSkeleton } from '../LazyLoadFallback';
+
+const VocabRoadmapsTab = React.lazy(() =>
+  import('./vocab/VocabRoadmapsTab').then((m) => ({ default: m.VocabRoadmapsTab }))
+);
+const VocabMyDecksTab = React.lazy(() =>
+  import('./vocab/VocabMyDecksTab').then((m) => ({ default: m.VocabMyDecksTab }))
+);
+const VocabStudyHubTab = React.lazy(() =>
+  import('./vocab/VocabStudyHubTab').then((m) => ({ default: m.VocabStudyHubTab }))
+);
+const VocabCommunityTab = React.lazy(() =>
+  import('./vocab/VocabCommunityTab').then((m) => ({ default: m.VocabCommunityTab }))
+);
+const VocabDeckDetailView = React.lazy(() =>
+  import('./vocab/VocabDeckDetailView').then((m) => ({ default: m.VocabDeckDetailView }))
+);
+const VocabGameRunner = React.lazy(() =>
+  import('./vocab/VocabGameRunner').then((m) => ({ default: m.VocabGameRunner }))
+);
+const VocabSrsModal = React.lazy(() =>
+  import('./vocab/VocabSrsModal').then((m) => ({ default: m.VocabSrsModal }))
+);
+const VocabAiModal = React.lazy(() =>
+  import('./vocab/VocabAiModal').then((m) => ({ default: m.VocabAiModal }))
+);
+const VocabQuickImportModal = React.lazy(() =>
+  import('./vocab/VocabQuickImportModal').then((m) => ({ default: m.VocabQuickImportModal }))
+);
 
 export interface VocabularyB1ViewProps {
   selectedTestFilterId?: string | null;
@@ -680,39 +699,41 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   // If Game Runner is active, render VocabGameRunner full-width
   if (activeGameConfig) {
     return (
-      <VocabGameRunner
-        key={activeGameConfig.sessionId}
-        sessionId={activeGameConfig.sessionId}
-        parentSessionId={activeGameConfig.parentSessionId}
-        sessionKind={activeGameConfig.sessionKind}
-        isEarlySrsPractice={activeGameConfig.isEarlySrsPractice}
-        scopeType={activeGameConfig.scopeType}
-        scopeId={activeGameConfig.scopeId}
-        scopeTitle={activeGameConfig.scopeTitle}
-        mode={activeGameConfig.mode}
-        subMode={activeGameConfig.subMode}
-        sessionItems={activeGameConfig.sessionItems}
-        distractorPool={activeGameConfig.distractorPool}
-        vocabState={vocabState}
-        onVocabStateChange={handleVocabStateChange}
-        onExitToDeck={() => setActiveGameSessionConfig(null)}
-        onSwitchModeRequest={() => {
-          const scopeDeckId =
-            activeGameConfig.scopeType === 'deck' ? activeGameConfig.scopeId : null;
-          setActiveGameSessionConfig(null);
-          if (scopeDeckId) setSelectedDeckId(scopeDeckId);
-        }}
-        onStartFollowUpSession={({ items, mode, subMode, parentSessionId }) => {
-          setActiveGameSessionConfig({
-            ...activeGameConfig,
-            sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            parentSessionId,
-            mode,
-            subMode,
-            sessionItems: items,
-          });
-        }}
-      />
+      <React.Suspense fallback={<LazySectionSkeleton label="Đang khởi động trò chơi luyện từ..." />}>
+        <VocabGameRunner
+          key={activeGameConfig.sessionId}
+          sessionId={activeGameConfig.sessionId}
+          parentSessionId={activeGameConfig.parentSessionId}
+          sessionKind={activeGameConfig.sessionKind}
+          isEarlySrsPractice={activeGameConfig.isEarlySrsPractice}
+          scopeType={activeGameConfig.scopeType}
+          scopeId={activeGameConfig.scopeId}
+          scopeTitle={activeGameConfig.scopeTitle}
+          mode={activeGameConfig.mode}
+          subMode={activeGameConfig.subMode}
+          sessionItems={activeGameConfig.sessionItems}
+          distractorPool={activeGameConfig.distractorPool}
+          vocabState={vocabState}
+          onVocabStateChange={handleVocabStateChange}
+          onExitToDeck={() => setActiveGameSessionConfig(null)}
+          onSwitchModeRequest={() => {
+            const scopeDeckId =
+              activeGameConfig.scopeType === 'deck' ? activeGameConfig.scopeId : null;
+            setActiveGameSessionConfig(null);
+            if (scopeDeckId) setSelectedDeckId(scopeDeckId);
+          }}
+          onStartFollowUpSession={({ items, mode, subMode, parentSessionId }) => {
+            setActiveGameSessionConfig({
+              ...activeGameConfig,
+              sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              parentSessionId,
+              mode,
+              subMode,
+              sessionItems: items,
+            });
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -873,321 +894,333 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
       </div>
 
       {/* Main Content Area: Either Active Deck Detail View OR Active Tab */}
-      {activeDeck ? (
-        <VocabDeckDetailView
-          deckId={activeDeck.id}
-          deckTitle={activeDeck.title || activeDeck.name || 'Bộ từ'}
-          deckSubtitle={activeDeck.description}
-          items={activeDeckItems}
-          vocabState={vocabState}
-          onVocabStateChange={handleVocabStateChange}
-          isPersonalDeck={isPersonalActiveDeck}
-          onBack={() => {
-            setSelectedDeckId(null);
-            if (onClearTestFilter) onClearTestFilter();
-          }}
-          onLaunchSession={({ mode, subMode, selectedItems, distractorPool }) => {
-            setActiveGameSessionConfig({
-              sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              sessionKind: 'regular',
-              scopeType: 'deck',
-              scopeId: activeDeck.id,
-              scopeTitle: activeDeck.title || activeDeck.name || 'Bộ từ',
-              mode,
-              subMode,
-              sessionItems: selectedItems,
-              distractorPool,
-            });
-          }}
-          onOpenSrsForDeck={() =>
-            setActiveSrsModal({
-              scopeType: 'deck',
-              scopeId: activeDeck.id,
-              scopeTitle: activeDeck.title || activeDeck.name || 'Bộ từ',
-              availableDecks: [
-                { id: activeDeck.id, title: activeDeck.title || activeDeck.name || 'Bộ từ' },
-              ],
-              scopeItems: activeDeckItems,
-            })
-          }
-          onOpenQuickImport={() => {
-            setImportTargetDeckId(activeDeck.id);
-            setIsQuickImportOpen(true);
-          }}
-          onOpenAiModal={() => {
-            setAiTargetDeckId(activeDeck.id);
-            setIsAiModalOpen(true);
-          }}
-          onAddManualWord={
-            isPersonalActiveDeck
-              ? (wordData) => handleAddManualWordToDeck(activeDeck.id, wordData)
-              : undefined
-          }
-          onUpdateManualWord={
-            isPersonalActiveDeck
-              ? (wordId, wordData) =>
-                  handleUpdateManualWordInDeck(activeDeck.id, wordId, wordData)
-              : undefined
-          }
-          onDeleteManualWord={
-            isPersonalActiveDeck
-              ? (wordId) => handleDeleteManualWordFromDeck(activeDeck.id, wordId)
-              : undefined
-          }
-        />
-      ) : currentWorkspace === 'roadmaps' ? (
-        <VocabRoadmapsTab
-          systemDecks={systemDecks}
-          normalizedByDeckId={normalizedByDeckId}
-          vocabState={vocabState}
-          onVocabStateChange={handleVocabStateChange}
-          onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
-          onOpenSrsForRoadmap={(rm) =>
-            setActiveSrsModal({
-              scopeType: 'roadmap',
-              scopeId: rm.id,
-              scopeTitle: rm.title,
-              availableDecks: rm.decks.map((d) => ({
-                id: d.id,
-                title: d.title || d.name || 'Bộ từ',
-              })),
-              scopeItems: rm.items,
-            })
-          }
-          currentUserDisplayName={currentUserDisplayName}
-          isUserAuthenticated={isUserAuthenticated}
-        />
-      ) : currentWorkspace === 'my_decks' ? (
-        <VocabMyDecksTab
-          personalDecks={personalDecks}
-          savedSystemDecks={systemDecks.filter((d) =>
-            vocabState.savedSystemDeckIds.includes(d.id)
-          )}
-          folders={folders}
-          normalizedByDeckId={normalizedByDeckId}
-          vocabState={vocabState}
-          onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
-          onCreateDeck={handleCreatePersonalDeck}
-          onUpdateDeckMeta={handleUpdatePersonalDeckMeta}
-          onDeleteDeck={handleDeletePersonalDeck}
-          onCreateFolder={handleCreateFolder}
-          onRenameFolder={handleRenameFolder}
-          onDeleteFolder={handleDeleteFolder}
-          onOpenAiModal={(deckId) => {
-            setAiTargetDeckId(deckId);
-            setIsAiModalOpen(true);
-          }}
-          onOpenQuickImport={(deckId) => {
-            setImportTargetDeckId(deckId);
-            setIsQuickImportOpen(true);
-          }}
-          onOpenSrsForPersonalDecks={() => {
-            const pItems: NormalizedVocabItem[] = [];
-            personalDecks.forEach((d) => {
-              pItems.push(...(normalizedByDeckId[d.id] || []));
-            });
-            setActiveSrsModal({
-              scopeType: 'personal-decks',
-              scopeId: 'my_personal_decks',
-              scopeTitle: 'Bộ từ cá nhân của tôi',
-              availableDecks: personalDecks.map((d) => ({
-                id: d.id,
-                title: d.title || d.name || 'Bộ từ',
-              })),
-              scopeItems: pItems,
-            });
-          }}
-        />
-      ) : currentWorkspace === 'community' ? (
-        <VocabCommunityTab
-          cloudCommunityDecks={cloudCommunityDecks}
-          clonedDeckIds={vocabState.clonedCommunityDeckIds || []}
-          onRefreshCloudDecks={() => {
-            fetchCommunityDecksFromCloud().then(setCloudCommunityDecks).catch(() => {});
-          }}
-          onCloneDeck={(commDeck) => {
-            const clonedId = `cloned_${commDeck.id}`;
-            if (!personalDecks.some((d) => d.id === clonedId || d.id === commDeck.id)) {
-              const clonedDeck: UserVocabDeck = {
-                ...commDeck,
-                id: clonedId,
-                name: commDeck.title || commDeck.name,
-                title: commDeck.title || commDeck.name,
-                isCustom: true,
-                visibility: 'private',
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-              };
-              savePersonalDecks([clonedDeck, ...personalDecks]);
-            }
-            const nextClonedIds = Array.from(
-              new Set([...(vocabState.clonedCommunityDeckIds || []), commDeck.id])
-            );
-            handleVocabStateChange({
-              ...vocabState,
-              clonedCommunityDeckIds: nextClonedIds,
-            });
-          }}
-          onStartStudyItems={(rawItems, title) => {
-            const tempDeckId = `comm_study_${Date.now()}`;
-            const normalized = rawItems.map((it, idx) => adaptVocabItem(it, tempDeckId, idx));
-            if (normalized.length === 0) return;
-            setActiveGameSessionConfig({
-              sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              sessionKind: 'regular',
-              scopeType: 'deck',
-              scopeId: tempDeckId,
-              scopeTitle: title,
-              mode: 'flashcard',
-              sessionItems: normalized,
-              distractorPool: allNormalizedItems,
-            });
-          }}
-        />
-      ) : (
-        <VocabStudyHubTab
-          allDecks={allDecks}
-          normalizedByDeckId={normalizedByDeckId}
-          vocabState={vocabState}
-          onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
-          onOpenGlobalSrsModal={() =>
-            setActiveSrsModal({
-              scopeType: 'personal-decks',
-              scopeId: 'all_vocab',
-              scopeTitle: 'Toàn bộ Kho Từ Vựng',
-              availableDecks: allDecks.map((d) => ({
-                id: d.id,
-                title: d.title || d.name || 'Bộ từ',
-              })),
-              scopeItems: allNormalizedItems,
-            })
-          }
-          onReplaySavedSessionSubset={({ session, subsetType }) => {
-            // Reconstruct NormalizedVocabItem list from saved session attempts
-            const itemByWordKey = new Map<string, NormalizedVocabItem>(
-              allNormalizedItems.map((it) => [it.wordKey, it])
-            );
-
-            const targetWordKeys =
-              subsetType === 'wrong'
-                ? session.attempts
-                    .filter(
-                      (a) =>
-                        a.outcome === 'incorrect' ||
-                        a.outcome === 'timeout' ||
-                        (a.outcome === 'self_rated' && a.selfRating === 'forgot')
-                    )
-                    .map((a) => a.wordKey)
-                : session.attempts
-                    .filter((a) => a.outcome === 'incomplete')
-                    .map((a) => a.wordKey);
-
-            const resolvedItems: NormalizedVocabItem[] = targetWordKeys
-              .map((wk) => {
-                const live = itemByWordKey.get(wk);
-                if (live) return live;
-                const snap = session.attempts.find((a) => a.wordKey === wk);
-                if (!snap) return null;
-                return adaptVocabItem(
-                  {
-                    id: snap.wordId,
-                    word: snap.wordSnapshot,
-                    meaningVi: snap.meaningSnapshot,
-                    phonetic: snap.phoneticSnapshot || '',
-                    partOfSpeech: snap.posSnapshot || 'n',
-                  },
-                  snap.deckId
-                );
+      <React.Suspense fallback={<LazySectionSkeleton label="Đang tải danh sách từ vựng..." />}>
+        {activeDeck ? (
+          <VocabDeckDetailView
+            deckId={activeDeck.id}
+            deckTitle={activeDeck.title || activeDeck.name || 'Bộ từ'}
+            deckSubtitle={activeDeck.description}
+            items={activeDeckItems}
+            vocabState={vocabState}
+            onVocabStateChange={handleVocabStateChange}
+            isPersonalDeck={isPersonalActiveDeck}
+            onBack={() => {
+              setSelectedDeckId(null);
+              if (onClearTestFilter) onClearTestFilter();
+            }}
+            onLaunchSession={({ mode, subMode, selectedItems, distractorPool }) => {
+              setActiveGameSessionConfig({
+                sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                sessionKind: 'regular',
+                scopeType: 'deck',
+                scopeId: activeDeck.id,
+                scopeTitle: activeDeck.title || activeDeck.name || 'Bộ từ',
+                mode,
+                subMode,
+                sessionItems: selectedItems,
+                distractorPool,
+              });
+            }}
+            onOpenSrsForDeck={() =>
+              setActiveSrsModal({
+                scopeType: 'deck',
+                scopeId: activeDeck.id,
+                scopeTitle: activeDeck.title || activeDeck.name || 'Bộ từ',
+                availableDecks: [
+                  { id: activeDeck.id, title: activeDeck.title || activeDeck.name || 'Bộ từ' },
+                ],
+                scopeItems: activeDeckItems,
               })
-              .filter((x): x is NormalizedVocabItem => Boolean(x));
+            }
+            onOpenQuickImport={() => {
+              setImportTargetDeckId(activeDeck.id);
+              setIsQuickImportOpen(true);
+            }}
+            onOpenAiModal={() => {
+              setAiTargetDeckId(activeDeck.id);
+              setIsAiModalOpen(true);
+            }}
+            onAddManualWord={
+              isPersonalActiveDeck
+                ? (wordData) => handleAddManualWordToDeck(activeDeck.id, wordData)
+                : undefined
+            }
+            onUpdateManualWord={
+              isPersonalActiveDeck
+                ? (wordId, wordData) =>
+                    handleUpdateManualWordInDeck(activeDeck.id, wordId, wordData)
+                : undefined
+            }
+            onDeleteManualWord={
+              isPersonalActiveDeck
+                ? (wordId) => handleDeleteManualWordFromDeck(activeDeck.id, wordId)
+                : undefined
+            }
+          />
+        ) : currentWorkspace === 'roadmaps' ? (
+          <VocabRoadmapsTab
+            systemDecks={systemDecks}
+            normalizedByDeckId={normalizedByDeckId}
+            vocabState={vocabState}
+            onVocabStateChange={handleVocabStateChange}
+            onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
+            onOpenSrsForRoadmap={(rm) =>
+              setActiveSrsModal({
+                scopeType: 'roadmap',
+                scopeId: rm.id,
+                scopeTitle: rm.title,
+                availableDecks: rm.decks.map((d) => ({
+                  id: d.id,
+                  title: d.title || d.name || 'Bộ từ',
+                })),
+                scopeItems: rm.items,
+              })
+            }
+            currentUserDisplayName={currentUserDisplayName}
+            isUserAuthenticated={isUserAuthenticated}
+          />
+        ) : currentWorkspace === 'my_decks' ? (
+          <VocabMyDecksTab
+            personalDecks={personalDecks}
+            savedSystemDecks={systemDecks.filter((d) =>
+              vocabState.savedSystemDeckIds.includes(d.id)
+            )}
+            folders={folders}
+            normalizedByDeckId={normalizedByDeckId}
+            vocabState={vocabState}
+            onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
+            onCreateDeck={handleCreatePersonalDeck}
+            onUpdateDeckMeta={handleUpdatePersonalDeckMeta}
+            onDeleteDeck={handleDeletePersonalDeck}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onOpenAiModal={(deckId) => {
+              setAiTargetDeckId(deckId);
+              setIsAiModalOpen(true);
+            }}
+            onOpenQuickImport={(deckId) => {
+              setImportTargetDeckId(deckId);
+              setIsQuickImportOpen(true);
+            }}
+            onOpenSrsForPersonalDecks={() => {
+              const pItems: NormalizedVocabItem[] = [];
+              personalDecks.forEach((d) => {
+                pItems.push(...(normalizedByDeckId[d.id] || []));
+              });
+              setActiveSrsModal({
+                scopeType: 'personal-decks',
+                scopeId: 'my_personal_decks',
+                scopeTitle: 'Bộ từ cá nhân của tôi',
+                availableDecks: personalDecks.map((d) => ({
+                  id: d.id,
+                  title: d.title || d.name || 'Bộ từ',
+                })),
+                scopeItems: pItems,
+              });
+            }}
+          />
+        ) : currentWorkspace === 'community' ? (
+          <VocabCommunityTab
+            cloudCommunityDecks={cloudCommunityDecks}
+            clonedDeckIds={vocabState.clonedCommunityDeckIds || []}
+            onRefreshCloudDecks={() => {
+              fetchCommunityDecksFromCloud().then(setCloudCommunityDecks).catch(() => {});
+            }}
+            onCloneDeck={(commDeck) => {
+              const clonedId = `cloned_${commDeck.id}`;
+              if (!personalDecks.some((d) => d.id === clonedId || d.id === commDeck.id)) {
+                const clonedDeck: UserVocabDeck = {
+                  ...commDeck,
+                  id: clonedId,
+                  name: commDeck.title || commDeck.name,
+                  title: commDeck.title || commDeck.name,
+                  isCustom: true,
+                  visibility: 'private',
+                  createdAt: Date.now(),
+                  updatedAt: Date.now(),
+                };
+                savePersonalDecks([clonedDeck, ...personalDecks]);
+              }
+              const nextClonedIds = Array.from(
+                new Set([...(vocabState.clonedCommunityDeckIds || []), commDeck.id])
+              );
+              handleVocabStateChange({
+                ...vocabState,
+                clonedCommunityDeckIds: nextClonedIds,
+              });
+            }}
+            onStartStudyItems={(rawItems, title) => {
+              const tempDeckId = `comm_study_${Date.now()}`;
+              const normalized = rawItems.map((it, idx) => adaptVocabItem(it, tempDeckId, idx));
+              if (normalized.length === 0) return;
+              setActiveGameSessionConfig({
+                sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                sessionKind: 'regular',
+                scopeType: 'deck',
+                scopeId: tempDeckId,
+                scopeTitle: title,
+                mode: 'flashcard',
+                sessionItems: normalized,
+                distractorPool: allNormalizedItems,
+              });
+            }}
+          />
+        ) : (
+          <VocabStudyHubTab
+            allDecks={allDecks}
+            normalizedByDeckId={normalizedByDeckId}
+            vocabState={vocabState}
+            onSelectDeck={(deckId) => setSelectedDeckId(deckId)}
+            onOpenGlobalSrsModal={() =>
+              setActiveSrsModal({
+                scopeType: 'personal-decks',
+                scopeId: 'all_vocab',
+                scopeTitle: 'Toàn bộ Kho Từ Vựng',
+                availableDecks: allDecks.map((d) => ({
+                  id: d.id,
+                  title: d.title || d.name || 'Bộ từ',
+                })),
+                scopeItems: allNormalizedItems,
+              })
+            }
+            onReplaySavedSessionSubset={({ session, subsetType }) => {
+              // Reconstruct NormalizedVocabItem list from saved session attempts
+              const itemByWordKey = new Map<string, NormalizedVocabItem>(
+                allNormalizedItems.map((it) => [it.wordKey, it])
+              );
 
-            if (resolvedItems.length === 0) return;
+              const targetWordKeys =
+                subsetType === 'wrong'
+                  ? session.attempts
+                      .filter(
+                        (a) =>
+                          a.outcome === 'incorrect' ||
+                          a.outcome === 'timeout' ||
+                          (a.outcome === 'self_rated' && a.selfRating === 'forgot')
+                      )
+                      .map((a) => a.wordKey)
+                  : session.attempts
+                      .filter((a) => a.outcome === 'incomplete')
+                      .map((a) => a.wordKey);
 
-            setActiveGameSessionConfig({
-              sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              parentSessionId: session.sessionId,
-              sessionKind: session.sessionKind,
-              scopeType: session.scopeType,
-              scopeId: session.scopeId,
-              scopeTitle: `${session.scopeTitle} (${
-                subsetType === 'wrong' ? 'Làm lại câu sai' : 'Chơi tiếp'
-              })`,
-              mode: (session.mode as RunnerMode) || 'quiz',
-              subMode: session.subMode,
-              sessionItems: resolvedItems,
-              distractorPool: allNormalizedItems,
-            });
-          }}
-        />
-      )}
+              const resolvedItems: NormalizedVocabItem[] = targetWordKeys
+                .map((wk) => {
+                  const live = itemByWordKey.get(wk);
+                  if (live) return live;
+                  const snap = session.attempts.find((a) => a.wordKey === wk);
+                  if (!snap) return null;
+                  return adaptVocabItem(
+                    {
+                      id: snap.wordId,
+                      word: snap.wordSnapshot,
+                      meaningVi: snap.meaningSnapshot,
+                      phonetic: snap.phoneticSnapshot || '',
+                      partOfSpeech: snap.posSnapshot || 'n',
+                    },
+                    snap.deckId
+                  );
+                })
+                .filter((x): x is NormalizedVocabItem => Boolean(x));
+
+              if (resolvedItems.length === 0) return;
+
+              setActiveGameSessionConfig({
+                sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                parentSessionId: session.sessionId,
+                sessionKind: session.sessionKind,
+                scopeType: session.scopeType,
+                scopeId: session.scopeId,
+                scopeTitle: `${session.scopeTitle} (${
+                  subsetType === 'wrong' ? 'Làm lại câu sai' : 'Chơi tiếp'
+                })`,
+                mode: (session.mode as RunnerMode) || 'quiz',
+                subMode: session.subMode,
+                sessionItems: resolvedItems,
+                distractorPool: allNormalizedItems,
+              });
+            }}
+          />
+        )}
+      </React.Suspense>
 
       {/* SRS Modal (Sections 14, 15, 16) */}
       {activeSrsModal && (
-        <VocabSrsModal
-          isOpen={true}
-          onClose={() => setActiveSrsModal(null)}
-          scopeType={activeSrsModal.scopeType}
-          scopeId={activeSrsModal.scopeId}
-          scopeTitle={activeSrsModal.scopeTitle}
-          availableDecks={activeSrsModal.availableDecks}
-          scopeItems={activeSrsModal.scopeItems}
-          vocabState={vocabState}
-          onVocabStateChange={handleVocabStateChange}
-          onStartSrsSession={({ items, isEarlyPractice, scopeTitle }) => {
-            const scopeInfo = activeSrsModal;
-            setActiveSrsModal(null);
-            setActiveGameSessionConfig({
-              sessionId: `srs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              sessionKind: 'srs',
-              isEarlySrsPractice: isEarlyPractice,
-              scopeType: scopeInfo.scopeType,
-              scopeId: scopeInfo.scopeId,
-              scopeTitle,
-              mode: 'mixed',
-              sessionItems: items,
-              distractorPool:
-                scopeInfo.scopeItems.length >= 4 ? scopeInfo.scopeItems : allNormalizedItems,
-            });
-          }}
-        />
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở ôn tập SRS..." />}>
+          <VocabSrsModal
+            isOpen={true}
+            onClose={() => setActiveSrsModal(null)}
+            scopeType={activeSrsModal.scopeType}
+            scopeId={activeSrsModal.scopeId}
+            scopeTitle={activeSrsModal.scopeTitle}
+            availableDecks={activeSrsModal.availableDecks}
+            scopeItems={activeSrsModal.scopeItems}
+            vocabState={vocabState}
+            onVocabStateChange={handleVocabStateChange}
+            onStartSrsSession={({ items, isEarlyPractice, scopeTitle }) => {
+              const scopeInfo = activeSrsModal;
+              setActiveSrsModal(null);
+              setActiveGameSessionConfig({
+                sessionId: `srs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                sessionKind: 'srs',
+                isEarlySrsPractice: isEarlyPractice,
+                scopeType: scopeInfo.scopeType,
+                scopeId: scopeInfo.scopeId,
+                scopeTitle,
+                mode: 'mixed',
+                sessionItems: items,
+                distractorPool:
+                  scopeInfo.scopeItems.length >= 4 ? scopeInfo.scopeItems : allNormalizedItems,
+              });
+            }}
+          />
+        </React.Suspense>
       )}
 
       {/* AI Vocabulary Generation Modal (Section 13) */}
-      <VocabAiModal
-        isOpen={isAiModalOpen}
-        onClose={() => setIsAiModalOpen(false)}
-        decks={personalDecks}
-        activeDeckId={aiTargetDeckId}
-        userId={currentUserId}
-        onAddWordsToDeck={(deckId, words) =>
-          handleAddWordsToPersonalDeck(deckId, words, 'keep_both')
-        }
-        onRequestCreateDeck={() => {
-          const newId = handleCreatePersonalDeck({
-            title: `Bộ từ AI (${new Date().toLocaleDateString('vi-VN')})`,
-            description: 'Tạo tự động từ cửa sổ AI',
-          });
-          setAiTargetDeckId(newId);
-        }}
-      />
+      {isAiModalOpen && (
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở công cụ tạo từ AI..." />}>
+          <VocabAiModal
+            isOpen={isAiModalOpen}
+            onClose={() => setIsAiModalOpen(false)}
+            decks={personalDecks}
+            activeDeckId={aiTargetDeckId}
+            userId={currentUserId}
+            onAddWordsToDeck={(deckId, words) =>
+              handleAddWordsToPersonalDeck(deckId, words, 'keep_both')
+            }
+            onRequestCreateDeck={() => {
+              const newId = handleCreatePersonalDeck({
+                title: `Bộ từ AI (${new Date().toLocaleDateString('vi-VN')})`,
+                description: 'Tạo tự động từ cửa sổ AI',
+              });
+              setAiTargetDeckId(newId);
+            }}
+          />
+        </React.Suspense>
+      )}
 
       {/* Quick Import/Export CSV, TSV, JSON Modal (Section 12) */}
-      <VocabQuickImportModal
-        isOpen={isQuickImportOpen}
-        onClose={() => setIsQuickImportOpen(false)}
-        decks={personalDecks}
-        activeDeckId={importTargetDeckId}
-        onAddWordsToDeck={(deckId, words, strategy) =>
-          handleAddWordsToPersonalDeck(deckId, words, strategy || 'skip')
-        }
-        onRequestCreateDeck={() => {
-          const newId = handleCreatePersonalDeck({
-            title: `Bộ từ Nhập File (${new Date().toLocaleDateString('vi-VN')})`,
-            description: 'Tạo từ cửa sổ Nhập CSV/JSON',
-          });
-          setImportTargetDeckId(newId);
-        }}
-      />
+      {isQuickImportOpen && (
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở hộp thoại nhập từ..." />}>
+          <VocabQuickImportModal
+            isOpen={isQuickImportOpen}
+            onClose={() => setIsQuickImportOpen(false)}
+            decks={personalDecks}
+            activeDeckId={importTargetDeckId}
+            onAddWordsToDeck={(deckId, words, strategy) =>
+              handleAddWordsToPersonalDeck(deckId, words, strategy || 'skip')
+            }
+            onRequestCreateDeck={() => {
+              const newId = handleCreatePersonalDeck({
+                title: `Bộ từ Nhập File (${new Date().toLocaleDateString('vi-VN')})`,
+                description: 'Tạo từ cửa sổ Nhập CSV/JSON',
+              });
+              setImportTargetDeckId(newId);
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

@@ -116,7 +116,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ isCollapsed 
             isCollapsed ? 'justify-center px-2' : ''
           }`}
           title="Cài đặt ứng dụng VSTEP Tutor về máy (Hỗ trợ Offline)"
-        >
+         aria-label="Cài đặt ứng dụng VSTEP Tutor về máy (Hỗ trợ Offline)">
           <Download className="h-4 w-4 shrink-0 text-[#1CB0F6] group-hover:scale-110 transition-transform" />
           {!isCollapsed && (
             <span className="truncate flex-1 text-left">Cài App VSTEP về máy</span>
@@ -131,7 +131,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ isCollapsed 
               type="button"
               onClick={() => setShowModal(false)}
               className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
+             aria-label="Đóng cửa sổ">
               <X className="h-5 w-5" />
             </button>
 

@@ -981,7 +981,7 @@ export const LeaderboardView: React.FC = () => {
               type="button"
               onClick={() => setSearchQuery('')}
               className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
+             aria-label="Xóa từ khóa tìm kiếm">
               <X className="h-4 w-4" />
             </button>
           )}
@@ -1017,6 +1017,10 @@ export const LeaderboardView: React.FC = () => {
                       <img
                         src={top2.avatarUrl}
                         alt={top2.name}
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -1038,7 +1042,7 @@ export const LeaderboardView: React.FC = () => {
                     <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
                   )}
                 </div>
-                <div className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
                   {activeCategory === 'exam_score' ? top2.levelLabel : top2.badge || 'Bứt Phá'}
                 </div>
               </div>
@@ -1050,14 +1054,14 @@ export const LeaderboardView: React.FC = () => {
                     <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
                       {top2.vstepBandScore.toFixed(1)} / 10.0
                     </div>
-                    <div className="text-[10px] text-slate-400 font-bold">
+                    <div className="text-xs text-slate-400 font-bold">
                       ({top2.bestRawScore}/{top2.totalQuestions} câu · {top2.attemptsCount} lượt)
                     </div>
                   </div>
                 ) : (
                   <div>
                     <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
-                      {top2.knownCount} <span className="text-[10px] text-slate-400">/{top2.totalTarget} từ</span>
+                      {top2.knownCount} <span className="text-xs text-slate-400">/{top2.totalTarget} từ</span>
                     </div>
                     <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
                       <div
@@ -1065,7 +1069,7 @@ export const LeaderboardView: React.FC = () => {
                         style={{ width: `${top2.percentage}%` }}
                       />
                     </div>
-                    <div className="text-[10px] text-slate-500 font-black mt-0.5">
+                    <div className="text-xs text-slate-500 font-black mt-0.5">
                       {top2.percentage}% thuộc
                     </div>
                   </div>
@@ -1081,7 +1085,7 @@ export const LeaderboardView: React.FC = () => {
                   Hạng Nhì
                 </span>
                 {top2.streakDays && (
-                  <span className="text-[10px] text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
+                  <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
                     <Flame className="h-3 w-3 fill-[#FF9600]" />
                     {top2.streakDays}d
                   </span>
@@ -1100,6 +1104,10 @@ export const LeaderboardView: React.FC = () => {
                       <img
                         src={top1.avatarUrl}
                         alt={top1.name}
+                        width={80}
+                        height={80}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -1121,7 +1129,7 @@ export const LeaderboardView: React.FC = () => {
                     <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
                   )}
                 </div>
-                <div className="text-[10px] sm:text-xs text-[#FF9600] dark:text-amber-400 font-black truncate mt-0.5">
+                <div className="text-xs sm:text-xs text-[#FF9600] dark:text-amber-400 font-black truncate mt-0.5">
                   {activeCategory === 'exam_score' ? top1.levelLabel : top1.badge || 'Quán Quân'}
                 </div>
               </div>
@@ -1133,14 +1141,14 @@ export const LeaderboardView: React.FC = () => {
                     <div className="text-sm sm:text-base font-black text-[#FF9600] dark:text-amber-400 tabular-nums">
                       {top1.vstepBandScore.toFixed(1)} / 10.0
                     </div>
-                    <div className="text-[10px] text-amber-700 dark:text-amber-300 font-bold">
+                    <div className="text-xs text-amber-700 dark:text-amber-300 font-bold">
                       ({top1.bestRawScore}/{top1.totalQuestions} câu · {top1.attemptsCount} lượt)
                     </div>
                   </div>
                 ) : (
                   <div>
                     <div className="text-xs sm:text-sm font-black text-[#FF9600] dark:text-amber-400 tabular-nums">
-                      {top1.knownCount} <span className="text-[10px] text-slate-400">/{top1.totalTarget} từ</span>
+                      {top1.knownCount} <span className="text-xs text-slate-400">/{top1.totalTarget} từ</span>
                     </div>
                     <div className="w-full h-2.5 bg-amber-100 dark:bg-amber-950/60 rounded-full overflow-hidden mt-1 border border-[#FFC800]">
                       <div
@@ -1148,7 +1156,7 @@ export const LeaderboardView: React.FC = () => {
                         style={{ width: `${top1.percentage}%` }}
                       />
                     </div>
-                    <div className="text-[10px] text-[#FF9600] dark:text-amber-300 font-black mt-0.5">
+                    <div className="text-xs text-[#FF9600] dark:text-amber-300 font-black mt-0.5">
                       {top1.percentage}% hoàn thành
                     </div>
                   </div>
@@ -1181,6 +1189,10 @@ export const LeaderboardView: React.FC = () => {
                       <img
                         src={top3.avatarUrl}
                         alt={top3.name}
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -1202,7 +1214,7 @@ export const LeaderboardView: React.FC = () => {
                     <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
                   )}
                 </div>
-                <div className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
                   {activeCategory === 'exam_score' ? top3.levelLabel : top3.badge || 'Xuất Sắc'}
                 </div>
               </div>
@@ -1214,14 +1226,14 @@ export const LeaderboardView: React.FC = () => {
                     <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
                       {top3.vstepBandScore.toFixed(1)} / 10.0
                     </div>
-                    <div className="text-[10px] text-slate-400 font-bold">
+                    <div className="text-xs text-slate-400 font-bold">
                       ({top3.bestRawScore}/{top3.totalQuestions} câu · {top3.attemptsCount} lượt)
                     </div>
                   </div>
                 ) : (
                   <div>
                     <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
-                      {top3.knownCount} <span className="text-[10px] text-slate-400">/{top3.totalTarget} từ</span>
+                      {top3.knownCount} <span className="text-xs text-slate-400">/{top3.totalTarget} từ</span>
                     </div>
                     <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
                       <div
@@ -1229,7 +1241,7 @@ export const LeaderboardView: React.FC = () => {
                         style={{ width: `${top3.percentage}%` }}
                       />
                     </div>
-                    <div className="text-[10px] text-slate-500 font-black mt-0.5">
+                    <div className="text-xs text-slate-500 font-black mt-0.5">
                       {top3.percentage}% thuộc
                     </div>
                   </div>
@@ -1245,7 +1257,7 @@ export const LeaderboardView: React.FC = () => {
                   Hạng Ba
                 </span>
                 {top3.streakDays && (
-                  <span className="text-[10px] text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
+                  <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
                     <Flame className="h-3 w-3 fill-[#FF9600]" />
                     {top3.streakDays}d
                   </span>
@@ -1269,6 +1281,10 @@ export const LeaderboardView: React.FC = () => {
                 <img
                   src={currentUserEntry.avatarUrl}
                   alt={currentUserEntry.name}
+                  width={48}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -1283,10 +1299,10 @@ export const LeaderboardView: React.FC = () => {
                 <span className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
                   {currentUserEntry.name}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-xl bg-[#58CC02] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-white text-[10px] font-black uppercase tracking-wider">
+                <span className="px-2.5 py-0.5 rounded-xl bg-[#58CC02] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-white text-xs font-black uppercase tracking-wider">
                   (Bạn)
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#46A302] dark:text-emerald-300 bg-white dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-xl border-2 border-[#58CC02] border-b-3 border-b-[#46A302]">
+                <span className="inline-flex items-center gap-1 text-xs font-black text-[#46A302] dark:text-emerald-300 bg-white dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-xl border-2 border-[#58CC02] border-b-3 border-b-[#46A302]">
                   <CloudCheck className="h-3 w-3 text-[#58CC02]" />
                   <span>Cloud Firestore</span>
                 </span>
@@ -1494,6 +1510,10 @@ export const LeaderboardView: React.FC = () => {
                         <img
                           src={learner.avatarUrl}
                           alt={learner.name}
+                          width={44}
+                          height={44}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1509,18 +1529,18 @@ export const LeaderboardView: React.FC = () => {
                           {learner.name}
                         </span>
                         {learner.isCurrentUser && (
-                          <span className="text-[10px] bg-[#58CC02] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-white font-black px-2 py-0.5 rounded-lg">
+                          <span className="text-xs bg-[#58CC02] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-white font-black px-2 py-0.5 rounded-lg">
                             Bạn
                           </span>
                         )}
                         {learner.isRealFirestoreUser && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-[#46A302] dark:text-emerald-300 bg-[#D7FFB8]/60 dark:bg-emerald-950/50 px-2 py-0.5 rounded-lg border-2 border-[#58CC02] border-b-3 border-b-[#46A302]">
+                          <span className="inline-flex items-center gap-0.5 text-xs font-black text-[#46A302] dark:text-emerald-300 bg-[#D7FFB8]/60 dark:bg-emerald-950/50 px-2 py-0.5 rounded-lg border-2 border-[#58CC02] border-b-3 border-b-[#46A302]">
                             <CloudCheck className="h-2.5 w-2.5 text-[#46A302]" />
                             <span>Cloud</span>
                           </span>
                         )}
                         <span
-                          className={`text-[10px] font-black px-2.5 py-0.5 rounded-xl border-2 border-b-3 ${
+                          className={`text-xs font-black px-2.5 py-0.5 rounded-xl border-2 border-b-3 ${
                             learner.vstepBandScore >= 8.5
                               ? 'bg-[#FFF5D6] text-[#FF9600] border-[#FFC800] border-b-[#E5B400]'
                               : learner.vstepBandScore >= 6.0
@@ -1560,14 +1580,14 @@ export const LeaderboardView: React.FC = () => {
                             ? `${learner.vstepBandScore.toFixed(1)} / 10.0`
                             : 'Chưa có điểm'}
                         </div>
-                        <div className="flex items-center justify-end gap-1.5 text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                        <div className="flex items-center justify-end gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">
                           {learner.bestRawScore > 0 && (
                             <span className="font-mono">
                               ({learner.bestRawScore}/{learner.totalQuestions} câu đúng)
                             </span>
                           )}
                           <span
-                            className={`font-black uppercase px-2 py-0.5 rounded-lg text-[9px] border-2 border-b-3 ${
+                            className={`font-black uppercase px-2 py-0.5 rounded-lg text-xs border-2 border-b-3 ${
                               learner.vstepBandScore >= 8.5
                                 ? 'bg-[#FFF5D6] text-[#FF9600] border-[#FFC800] border-b-[#E5B400] dark:bg-amber-950/80 dark:text-amber-300'
                                 : learner.vstepBandScore >= 6.0

@@ -142,7 +142,19 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
             ? 'Tạm dừng audio'
             : 'Phát audio'
         }
-      >
+       aria-label={
+          isLoadingAudio
+            ? 'Đang tải file MP3 từ Cloud...'
+            : hasMissingAudioError
+            ? 'Chưa tải được file MP3 (Bấm để thử tải lại từ Cloud)'
+            : isSpeechFallback
+            ? isPlaying
+              ? 'Tạm dừng giọng đọc máy (en-US)'
+              : 'Phát giọng đọc máy từ transcript (en-US)'
+            : isPlaying
+            ? 'Tạm dừng audio'
+            : 'Phát audio'
+        }>
         {isLoadingAudio ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : isPlaying ? (
@@ -155,7 +167,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
       {/* Audio Track Mode Badge (only on 2xl when real MP3 is loaded) */}
       {!isSpeechFallback && !hasMissingAudioError && (audioBadgeLabel || customAudioName) && (
         <span
-          className="hidden 2xl:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8]/60 border border-[#58CC02] px-2 py-0.5 text-[10px] font-black text-[#2B6600] max-w-[110px] truncate shrink-0"
+          className="hidden 2xl:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8]/60 border border-[#58CC02] px-2 py-0.5 text-xs font-black text-[#2B6600] max-w-[110px] truncate shrink-0"
           title={customAudioName || audioBadgeLabel}
         >
           <Headphones className="h-3 w-3 shrink-0 text-[#58CC02]" />
@@ -181,7 +193,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
           <button
             type="button"
             onClick={() => examAudioManager.retryLoadAudio(true)}
-            className="btn-duo-orange inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black cursor-pointer shrink-0"
+            className="btn-duo-orange inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-black cursor-pointer shrink-0"
             title="Thử dò tìm và tải lại file MP3 từ Cloud/Server"
           >
             <RefreshCw className="h-2.5 w-2.5" />
@@ -192,7 +204,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
         <>
           {isSpeechFallback && (
             <div
-              className="flex items-center gap-1 rounded-lg bg-[#DDF4FF] border border-[#1CB0F6] px-2 py-0.5 text-[10px] font-black text-[#0E74A5] min-w-0 shrink"
+              className="flex items-center gap-1 rounded-lg bg-[#DDF4FF] border border-[#1CB0F6] px-2 py-0.5 text-xs font-black text-[#0E74A5] min-w-0 shrink"
               title="Đề thi mẫu chưa có file MP3 nên hệ thống tự động đọc script bằng giọng máy tiếng Anh (en-US)."
             >
               <Volume2 className="h-3 w-3 shrink-0 text-[#1CB0F6]" />
@@ -208,7 +220,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
             onClick={() => examAudioManager.seekRelative(-5)}
             className="hidden sm:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
             title={isSpeechFallback ? 'Lùi 1 câu thoại' : 'Lùi 5 giây'}
-          >
+           aria-label={isSpeechFallback ? 'Lùi 1 câu thoại' : 'Lùi 5 giây'}>
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
 
@@ -218,14 +230,14 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
             onClick={() => examAudioManager.seekRelative(5)}
             className="hidden sm:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-lime-50 hover:text-[#46A302] transition-colors cursor-pointer"
             title={isSpeechFallback ? 'Tiến 1 câu thoại' : 'Tiến 5 giây'}
-          >
+           aria-label={isSpeechFallback ? 'Tiến 1 câu thoại' : 'Tiến 5 giây'}>
             <RotateCw className="h-3.5 w-3.5" />
           </button>
 
           {/* Progress Bar & Time */}
           {!isSpeechFallback && (
             <div className="flex flex-1 items-center gap-1.5 min-w-[85px] max-w-[180px]">
-              <span className="font-mono text-[10px] sm:text-[11px] font-black text-slate-600 shrink-0">
+              <span className="font-mono text-xs sm:text-[11px] font-black text-slate-600 shrink-0">
                 {formatTime(currentTime)}
               </span>
               <input
@@ -238,7 +250,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
                 className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-[#58CC02] disabled:opacity-50"
                 title="Tua thanh tiến trình"
               />
-              <span className="font-mono text-[10px] sm:text-[11px] font-bold text-slate-400 shrink-0">
+              <span className="font-mono text-xs sm:text-[11px] font-bold text-slate-400 shrink-0">
                 {formatTime(duration)}
               </span>
             </div>
@@ -253,14 +265,14 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
           onClick={() => setIsSpeedMenuOpen((prev) => !prev)}
           className="flex items-center gap-1 rounded-xl bg-[#D7FFB8]/60 hover:bg-[#D7FFB8] px-2 py-1 text-[11px] font-black text-[#2B6600] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer"
           title="Tốc độ phát (bước nhảy 0.1x)"
-        >
+         aria-label="Tốc độ phát (bước nhảy 0.1x)">
           <Gauge className="h-3 w-3" />
           <span>{playbackRate.toFixed(1)}x</span>
         </button>
 
         {isSpeedMenuOpen && (
           <div className="absolute right-0 top-full mt-2 z-[80] w-32 rounded-2xl bg-white p-1.5 shadow-2xl border-2 border-[#58CC02] border-b-4 border-b-[#46A302] flex flex-col gap-0.5 max-h-72 overflow-y-auto">
-            <div className="px-2 py-1 text-[10px] font-black uppercase text-slate-400 border-b border-slate-100 mb-1">
+            <div className="px-2 py-1 text-xs font-black uppercase text-slate-400 border-b border-slate-100 mb-1">
               Tốc độ nghe (±0.1)
             </div>
             {SPEED_OPTIONS.map((rate) => (
@@ -275,7 +287,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
                 }`}
               >
                 <span>{rate.toFixed(1)}x</span>
-                {rate === 1.0 && <span className="text-[10px] opacity-85">Chuẩn</span>}
+                {rate === 1.0 && <span className="text-xs opacity-85">Chuẩn</span>}
               </button>
             ))}
           </div>
@@ -288,7 +300,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
         onClick={() => examAudioManager.setVolume(volume > 0 ? 0 : 0.8)}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 transition-colors hidden sm:flex cursor-pointer"
         title="Bật / Tắt âm thanh"
-      >
+       aria-label="Bật / Tắt âm thanh">
         {volume === 0 ? (
           <VolumeX className="h-4 w-4 text-[#FF4B4B]" />
         ) : (
@@ -311,7 +323,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
             onClick={() => uploadInputRef.current?.click()}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#DDF4FF] hover:bg-sky-100 text-[#1899D6] border border-[#1CB0F6] transition-colors cursor-pointer"
             title="Mạng yếu / lỗi kết nối? Chọn file MP3 có sẵn trên máy tính để nghe tạm thời ở mục này (không thay đổi bộ audio gốc của đề)"
-          >
+           aria-label="Mạng yếu / lỗi kết nối? Chọn file MP3 có sẵn trên máy tính để nghe tạm thời ở mục này (không thay đổi bộ audio gốc của đề)">
             <Upload className="h-3.5 w-3.5" />
           </button>
         </>

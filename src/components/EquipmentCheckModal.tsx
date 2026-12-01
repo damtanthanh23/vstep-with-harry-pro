@@ -319,7 +319,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
             }}
             className="btn-duo-white p-2 rounded-xl text-slate-500 hover:text-slate-800 cursor-pointer"
             title="Đóng"
-          >
+           aria-label="Đóng">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -350,7 +350,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
                   </div>
                 </div>
                 {speakerVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#58CC02] px-2 py-0.5 text-[10px] font-black text-white">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white">
                     <CheckCircle2 className="h-3 w-3" /> Đã nghe rõ
                   </span>
                 )}
@@ -390,7 +390,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
                     ? 'bg-amber-500 border-amber-600 text-white'
                     : 'bg-[#1CB0F6] hover:bg-[#1899D6] border-[#1899D6] text-white'
                 }`}
-              >
+               aria-label="Phát hoặc dừng âm thanh">
                 {speakerPlaying ? (
                   <>
                     <Square className="h-3.5 w-3.5 fill-white" />
@@ -430,7 +430,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
                   </div>
                 </div>
                 {micVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#58CC02] px-2 py-0.5 text-[10px] font-black text-white">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white">
                     <CheckCircle2 className="h-3 w-3" /> Mic hoạt động tốt
                   </span>
                 )}
@@ -498,7 +498,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
                   type="button"
                   onClick={handleReplayRecordedMic}
                   className="py-2.5 px-3 rounded-xl text-xs font-black bg-[#58CC02] hover:bg-[#46A302] text-white border-2 border-[#46A302] border-b-4 active:border-b-2 active:translate-y-0.5 flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
+                 aria-label="Phát lại hoặc đặt lại">
                   {isReplayingMic ? (
                     <>
                       <RotateCcw className="h-3.5 w-3.5 animate-spin" />

@@ -622,9 +622,8 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
               {student.photoURL ? (
                 <img
                   src={student.photoURL}
-                  alt={student.displayName || 'Avatar'}
-                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover shadow-sm border-2 border-white dark:border-slate-700"
-                />
+                  alt={student.displayName || 'Ảnh đại diện học viên'}
+                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover shadow-sm border-2 border-white dark:border-slate-700" loading="lazy" decoding="async" width={64} height={64} />
               ) : (
                 <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-gradient-to-tr from-[#58CC02] to-emerald-400 text-white font-black text-2xl flex items-center justify-center shadow-sm">
                   {(student.displayName || student.email || 'H').charAt(0).toUpperCase()}
@@ -657,22 +656,22 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                   </span>
                 )}
                 {isSuperAdminEmail ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs md:text-[10px] font-black uppercase bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
                     <ShieldCheck className="h-3 w-3" />
                     <span>Super Admin</span>
                   </span>
                 ) : student.role === 'admin' ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border border-purple-300 dark:border-purple-800">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs md:text-[10px] font-black uppercase bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border border-purple-300 dark:border-purple-800">
                     <GraduationCap className="h-3 w-3" />
                     <span>Giáo viên</span>
                   </span>
                 ) : student.role === 'co_teacher' ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs md:text-[10px] font-black uppercase bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                     <Award className="h-3 w-3" />
                     <span>Trợ giảng</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs md:text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                     <UserCheck className="h-3 w-3" />
                     <span>Học viên</span>
                   </span>
@@ -720,7 +719,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-2 rounded-2xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
+             aria-label="Đóng cửa sổ">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -887,19 +886,19 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                         {/* Threshold Lines */}
                         {/* 100% Top Line */}
                         <line x1="0" y1="15" x2="500" y2="15" stroke="currentColor" strokeDasharray="2,3" className="text-slate-200 dark:text-slate-700" strokeWidth="1" />
-                        <text x="4" y="12" className="text-[9px] fill-slate-400 font-bold">100%</text>
+                        <text x="4" y="12" className="text-xs fill-slate-400 font-bold">100%</text>
 
                         {/* 75% High Pass Line */}
                         <line x1="0" y1="52" x2="500" y2="52" stroke="#10b981" strokeDasharray="4,3" strokeWidth="1.5" opacity="0.6" />
-                        <text x="4" y="49" fill="#10b981" className="text-[9px] font-black">75% High Pass</text>
+                        <text x="4" y="49" fill="#10b981" className="text-xs font-black">75% High Pass</text>
 
                         {/* 50% Pass Line */}
                         <line x1="0" y1="92" x2="500" y2="92" stroke="#f59e0b" strokeDasharray="4,3" strokeWidth="1.5" opacity="0.6" />
-                        <text x="4" y="89" fill="#f59e0b" className="text-[9px] font-black">50% Pass</text>
+                        <text x="4" y="89" fill="#f59e0b" className="text-xs font-black">50% Pass</text>
 
                         {/* 0% Bottom Line */}
                         <line x1="0" y1="165" x2="500" y2="165" stroke="currentColor" className="text-slate-300 dark:text-slate-700" strokeWidth="1" />
-                        <text x="4" y="162" className="text-[9px] fill-slate-400 font-bold">0%</text>
+                        <text x="4" y="162" className="text-xs fill-slate-400 font-bold">0%</text>
 
                         {/* Area Polygon and Polyline */}
                         {(() => {
@@ -921,7 +920,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                               {points.map((p, i) => (
                                 <g key={i}>
                                   <circle cx={p.x} cy={p.y} r="5" fill="#58CC02" stroke="#ffffff" strokeWidth="2" className="hover:scale-125 transition-transform" />
-                                  <text x={p.x} y={p.y - 9} textAnchor="middle" className="text-[10px] font-black fill-slate-900 dark:fill-white tabular-nums">
+                                  <text x={p.x} y={p.y - 9} textAnchor="middle" className="text-xs font-black fill-slate-900 dark:fill-white tabular-nums">
                                     {Math.round(p.att.percentage)}%
                                   </text>
                                 </g>
@@ -1352,26 +1351,26 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
                     <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-                      <span className="text-[10px] font-bold text-slate-400 block">Số điện thoại</span>
+                      <span className="text-xs font-bold text-slate-400 block">Số điện thoại</span>
                       <span className="font-black text-slate-800 dark:text-slate-200">
                         {student.phone || 'Chưa cập nhật'}
                       </span>
                     </div>
                     <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-                      <span className="text-[10px] font-bold text-slate-400 block">Ngày sinh &amp; Cung</span>
+                      <span className="text-xs font-bold text-slate-400 block">Ngày sinh &amp; Cung</span>
                       <span className="font-black text-slate-800 dark:text-slate-200">
                         {student.birthDate || 'Chưa cập nhật'}{' '}
                         {zodiac ? `(${zodiac.branchName})` : ''}
                       </span>
                     </div>
                     <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-                      <span className="text-[10px] font-bold text-slate-400 block">Địa chỉ</span>
+                      <span className="text-xs font-bold text-slate-400 block">Địa chỉ</span>
                       <span className="font-black text-slate-800 dark:text-slate-200 truncate block">
                         {student.address || 'Chưa cập nhật'}
                       </span>
                     </div>
                     <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-                      <span className="text-[10px] font-bold text-slate-400 block">XP &amp; Chuỗi ngày học</span>
+                      <span className="text-xs font-bold text-slate-400 block">XP &amp; Chuỗi ngày học</span>
                       <span className="font-black text-amber-600 dark:text-amber-400 tabular-nums">
                         {student.leaderboardStats?.xp || student.vocabStats?.totalCoins || 0} XP ·{' '}
                         {student.leaderboardStats?.streakDays || student.currentStreak || 0} ngày
@@ -1488,7 +1487,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 {title}
                               </h4>
                               <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                className={`px-2 py-0.5 rounded-md text-xs font-black uppercase ${
                                   !isPractice
                                     ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                                     : 'bg-lime-100 text-[#2B6601] dark:bg-emerald-950/70 dark:text-lime-300'
@@ -1497,13 +1496,13 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 {isPractice ? 'LUYỆN TẬP' : 'Thi thử'}
                               </span>
                               {isPractice && practicePartsLabel && (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">
+                                <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">
                                   {practicePartsLabel}
                                 </span>
                               )}
                               {!isPractice && (
                                 <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                  className={`px-2 py-0.5 rounded-md text-xs font-black ${
                                     att.grade === 'High Pass'
                                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                                       : att.grade === 'Pass'
@@ -1515,17 +1514,17 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 </span>
                               )}
                               {att.aiWritingEvaluation && (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300">
+                                <span className="px-2 py-0.5 rounded-md text-xs font-black bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300">
                                   AI Writing
                                 </span>
                               )}
                               {att.aiSpeakingEvaluation && (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                <span className="px-2 py-0.5 rounded-md text-xs font-black bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                                   AI Speaking
                                 </span>
                               )}
                               {typeof att.tabSwitchCount === 'number' && att.tabSwitchCount > 0 && (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                                <span className="px-2 py-0.5 rounded-md text-xs font-black bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
                                   Rời tab: {att.tabSwitchCount} lần
                                 </span>
                               )}
@@ -1578,7 +1577,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 onClick={() => onOpenTest(att.testId)}
                                 className="p-2 rounded-xl text-slate-400 hover:text-[#58CC02] hover:bg-lime-50 dark:hover:bg-slate-800 transition-colors"
                                 title="Mở đề thi này"
-                              >
+                               aria-label="Mở đề thi này">
                                 <ExternalLink className="h-4 w-4" />
                               </button>
                             )}
@@ -1643,7 +1642,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                               [{m.section === 'LISTENING' ? 'Nghe' : 'Đọc'} · Part {m.partNumber}] {m.testTitle}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                              className={`px-2 py-0.5 rounded text-xs font-black shrink-0 ${
                                 m.mastered
                                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                   : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
@@ -1808,7 +1807,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                               key={b.lv}
                               className={`p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800 ${b.color}`}
                             >
-                              <span className="block text-[10px] font-bold opacity-80">{b.label}</span>
+                              <span className="block text-xs font-bold opacity-80">{b.label}</span>
                               <strong className="text-base font-black block mt-0.5">{b.val}</strong>
                             </div>
                           ))}
@@ -1876,7 +1875,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                     <h5 className="text-xs font-black text-slate-900 dark:text-white truncate">
                                       {deck.name}
                                     </h5>
-                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                    <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                       {deck.categoryLabel}
                                     </span>
                                   </div>
@@ -1953,7 +1952,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 <span className="font-black text-amber-900 dark:text-amber-200">
                                   {folder.name}
                                 </span>
-                                <span className="px-1.5 py-0.5 rounded-md bg-amber-200/70 dark:bg-amber-900 text-amber-900 dark:text-amber-200 text-[10px] font-black">
+                                <span className="px-1.5 py-0.5 rounded-md bg-amber-200/70 dark:bg-amber-900 text-amber-900 dark:text-amber-200 text-xs font-black">
                                   {countInFolder} bộ
                                 </span>
                               </div>
@@ -1994,13 +1993,13 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                         {pDeck.name}
                                       </h5>
                                       {folderObj && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
                                           <Folder className="h-2.5 w-2.5" />
                                           <span>{folderObj.name}</span>
                                         </span>
                                       )}
                                       {pDeck.categoryTag && (
-                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                                        <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
                                           {pDeck.categoryTag}
                                         </span>
                                       )}
@@ -2020,7 +2019,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                       type="button"
                                       className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white"
                                       title="Xem danh sách từ trong bộ này"
-                                    >
+                                     aria-label="Xem danh sách từ trong bộ này">
                                       {isExpanded ? (
                                         <ChevronUp className="h-4 w-4" />
                                       ) : (
@@ -2047,7 +2046,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                               <span className="font-black text-slate-900 dark:text-white">
                                                 {w.word}
                                                 {w.pos ? (
-                                                  <span className="ml-1.5 text-[10px] font-bold text-slate-400">
+                                                  <span className="ml-1.5 text-xs font-bold text-slate-400">
                                                     ({w.pos})
                                                   </span>
                                                 ) : null}
@@ -2124,7 +2123,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                 type="button"
                 onClick={() => setSelectedAttemptDetail(null)}
                 className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -2296,7 +2295,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                             }`}
                             title="Bấm để xem câu hỏi, đáp án chuẩn và giải thích chi tiết"
                           >
-                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                            <div className="flex items-center justify-between text-xs font-bold text-slate-400">
                               <span>Câu {qNum}</span>
                               <span>{qObj?.section === 'LISTENING' ? 'Nghe' : qObj?.section === 'READING' ? 'Đọc' : ''}</span>
                             </div>
@@ -2456,7 +2455,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Part 1: Social Interaction
                         </span>
                         {selectedAttemptDetail.speakingSubmission.part1DurationSec ? (
-                          <span className="text-[10px] font-bold text-slate-500">
+                          <span className="text-xs font-bold text-slate-500">
                             Thời lượng: {selectedAttemptDetail.speakingSubmission.part1DurationSec}s
                           </span>
                         ) : null}
@@ -2494,7 +2493,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Part 2: Solution Discussion
                         </span>
                         {selectedAttemptDetail.speakingSubmission.part2DurationSec ? (
-                          <span className="text-[10px] font-bold text-slate-500">
+                          <span className="text-xs font-bold text-slate-500">
                             Thời lượng: {selectedAttemptDetail.speakingSubmission.part2DurationSec}s
                           </span>
                         ) : null}
@@ -2532,7 +2531,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Part 3: Topic Development (Mind-map)
                         </span>
                         {selectedAttemptDetail.speakingSubmission.part3DurationSec ? (
-                          <span className="text-[10px] font-bold text-slate-500">
+                          <span className="text-xs font-bold text-slate-500">
                             Thời lượng: {selectedAttemptDetail.speakingSubmission.part3DurationSec}s
                           </span>
                         ) : null}
@@ -2645,7 +2644,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                       <span>Giáo Viên Chấm Điểm &amp; Ghi Lời Phê Trực Tiếp (Đồng bộ sang Học viên)</span>
                     </h4>
                     {selectedAttemptDetail.teacherFeedback?.updatedAt && (
-                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         Cập nhật: {new Date(selectedAttemptDetail.teacherFeedback.updatedAt).toLocaleString('vi-VN')}
                       </span>
                     )}

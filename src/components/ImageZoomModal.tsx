@@ -29,7 +29,7 @@ export const ImageZoomModal: React.FC<ImageZoomModalProps> = ({ card, onClose })
           <button
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -40,8 +40,7 @@ export const ImageZoomModal: React.FC<ImageZoomModalProps> = ({ card, onClose })
               <img
                 src={card.imageUrl}
                 alt={card.imageCaption || card.title || 'Exam visual'}
-                className="mx-auto max-h-[60vh] w-auto rounded-xl border border-slate-200 bg-white object-contain shadow-sm"
-              />
+                className="mx-auto max-h-[60vh] w-auto rounded-xl border border-slate-200 bg-white object-contain shadow-sm" loading="lazy" decoding="async" />
               {card.imageCaption && (
                 <p className="mt-2 text-xs font-semibold text-slate-500 italic">
                   {card.imageCaption}

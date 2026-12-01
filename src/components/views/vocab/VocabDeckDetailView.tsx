@@ -688,7 +688,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                                 : 'bg-[#DDF4FF]/70 text-[#1899D6] border-[#1CB0F6] border-b-[#1899D6] hover:bg-[#DDF4FF]'
                             }`}
                             title={playingWordId === item.id ? 'Đang phát âm...' : 'Bấm để nghe phát âm tiếng Anh chuẩn'}
-                          >
+                           aria-label={playingWordId === item.id ? 'Đang phát âm...' : 'Bấm để nghe phát âm tiếng Anh chuẩn'}>
                             <Volume2
                               className={`w-4 h-4 ${
                                 playingWordId === item.id ? 'animate-bounce text-[#FF9600]' : ''
@@ -704,7 +704,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                                 {item.phonetic}
                               </span>
                             )}
-                            <span className="px-2 py-0.5 rounded-lg bg-white border-2 border-[#E5E5E5] border-b-3 border-b-[#CECECE] text-[10px] font-black uppercase text-slate-600">
+                            <span className="px-2 py-0.5 rounded-lg bg-white border-2 border-[#E5E5E5] border-b-3 border-b-[#CECECE] text-xs md:text-[10px] font-black uppercase text-slate-600">
                               {item.partOfSpeech}
                             </span>
                           </div>
@@ -734,7 +734,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                               isKnown ? 'bg-[#58CC02]' : 'bg-slate-300'
                             }`}
                             title={isKnown ? 'Đã thuộc (Bấm để bỏ đánh dấu)' : 'Đánh dấu Đã thuộc'}
-                          >
+                           aria-label={isKnown ? 'Đã thuộc (Bấm để bỏ đánh dấu)' : 'Đánh dấu Đã thuộc'}>
                             <span
                               className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
                                 isKnown ? 'translate-x-5' : 'translate-x-0'
@@ -762,7 +762,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                                   }
                                   className="btn-duo-white p-1.5 rounded-xl text-slate-600 hover:text-[#1899D6] cursor-pointer"
                                   title="Sửa từ này"
-                                >
+                                 aria-label="Sửa từ này">
                                   <Edit3 className="w-4 h-4" />
                                 </button>
                               )}
@@ -772,7 +772,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                                   onClick={() => onDeleteManualWord(item.id)}
                                   className="btn-duo-white p-1.5 rounded-xl text-[#EA2B2B] hover:bg-rose-50 cursor-pointer"
                                   title="Xóa từ này"
-                                >
+                                 aria-label="Xóa từ này">
                                   <Trash2 className="w-4 h-4" />
                                 </button>
                               )}
@@ -801,7 +801,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                 type="button"
                 onClick={() => setActiveSubModeModal(null)}
                 className="btn-duo-white p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -850,7 +850,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                 type="button"
                 onClick={() => setActiveSubModeModal(null)}
                 className="btn-duo-white p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -907,7 +907,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                 type="button"
                 onClick={() => setActiveSubModeModal(null)}
                 className="btn-duo-white p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -998,7 +998,7 @@ export const VocabDeckDetailView: React.FC<VocabDeckDetailViewProps> = ({
                 type="button"
                 onClick={() => setEditingWordModal(null)}
                 className="btn-duo-white p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>

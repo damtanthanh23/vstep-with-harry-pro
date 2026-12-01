@@ -257,7 +257,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
               <BookmarkPlus className="h-5 w-5" />
             </div>
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#A560E8] dark:text-purple-300 block">
+              <span className="text-xs font-black uppercase tracking-wider text-[#A560E8] dark:text-purple-300 block">
                 Cầu nối Phòng thi → Kho Từ Vựng SRS
               </span>
               <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
@@ -269,7 +269,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
             type="button"
             onClick={onClose}
             className="btn-duo-white p-1.5 rounded-xl text-slate-500 hover:text-slate-800 cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -308,7 +308,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
                       onClick={() => examAudioManager.speakText(word.trim())}
                       className="btn-duo-white p-2 rounded-xl text-[#1CB0F6] shrink-0"
                       title="Nghe phát âm"
-                    >
+                     aria-label="Nghe phát âm">
                       <Volume2 className="h-4 w-4" />
                     </button>
                   )}
@@ -353,7 +353,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
                 disabled={isLookingUp || !word.trim()}
                 onClick={() => lookupWithAi(word, exampleEn || payload.contextSentence)}
                 className="btn-duo-purple inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black disabled:opacity-50"
-              >
+               aria-label="Thực hiện bằng AI">
                 {isLookingUp ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

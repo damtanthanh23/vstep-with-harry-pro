@@ -170,7 +170,7 @@ export const SectionTransitionView: React.FC<SectionTransitionViewProps> = ({
           type="button"
           onClick={onProceed}
           className={`${btnClass} inline-flex items-center gap-2.5 rounded-2xl px-8 py-4 text-sm sm:text-base font-black cursor-pointer`}
-        >
+         aria-label="Tiếp tục">
           <span>{getButtonText()}</span>
           <ArrowRight className="h-5 w-5" />
         </button>

@@ -141,7 +141,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                       <div className="text-xs font-black text-slate-900 dark:text-white truncate">
                         {item.label}
                       </div>
-                      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
                         {item.desc}
                       </div>
                     </div>
@@ -185,7 +185,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 >
                   <Icon className={`h-5 w-5 ${isActive ? 'text-[#58CC02]' : item.color}`} />
                 </div>
-                <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-full">
+                <span className="text-xs mt-0.5 tracking-tight truncate max-w-full">
                   {item.label}
                 </span>
               </button>
@@ -215,7 +215,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 }`}
               />
             </div>
-            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-full">
+            <span className="text-xs mt-0.5 tracking-tight truncate max-w-full">
               Thêm
             </span>
           </button>

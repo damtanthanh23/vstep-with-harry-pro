@@ -32,6 +32,28 @@
       border-color 150ms ease,
       box-shadow 150ms ease;
   }
+
+  /* Accessible keyboard focus-visible ring for buttons, links, inputs, and exam answers */
+  button:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [role="radio"]:focus-visible,
+  [role="tab"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #1cb0f6;
+    outline-offset: 2px;
+  }
+
+  /* Guarantee >= 40px touch targets on mobile screens for buttons and exam answer choices */
+  @media (max-width: 767px) {
+    button:not([data-inline-trigger]),
+    [role="radio"],
+    [role="option"] {
+      min-height: 40px;
+    }
+  }
 }
 
 /* ============================================================================

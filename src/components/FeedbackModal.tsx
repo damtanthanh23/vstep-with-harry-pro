@@ -122,7 +122,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             type="button"
             onClick={onClose}
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-5 w-5" />
           </button>
         </div>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileText,
   Play,
@@ -10,7 +10,7 @@ import {
   BookmarkPlus,
 } from 'lucide-react';
 import { TestMetadata, ExamSection, Question } from '../../types/exam';
-import { TEST_1_QUESTIONS } from '../../data/test1Data';
+import { loadTest1Questions, getCachedTest1Questions } from '../../data/test1Loader';
 import { GlobalSelectionDictionaryPopover } from '../GlobalSelectionDictionaryPopover';
 
 interface ReadingPracticeViewProps {
@@ -80,13 +80,30 @@ export const ReadingPracticeView: React.FC<ReadingPracticeViewProps> = ({
   };
 
   const activeTestObj = tests.find((t) => t.id === selectedTestId) || tests[0];
+  const [fallbackTest1Questions, setFallbackTest1Questions] = useState<Question[]>(
+    () => getCachedTest1Questions() || []
+  );
+
+  useEffect(() => {
+    const needsFallback = !activeTestObj?.questions || activeTestObj.questions.length === 0;
+    if (!needsFallback || fallbackTest1Questions.length > 0) return;
+    let cancelled = false;
+    loadTest1Questions()
+      .then((qs) => {
+        if (!cancelled) setFallbackTest1Questions(qs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTestObj, fallbackTest1Questions.length]);
 
   const testQuestions: Question[] = useMemo(() => {
     if (activeTestObj?.questions && activeTestObj.questions.length > 0) {
       return activeTestObj.questions;
     }
-    return TEST_1_QUESTIONS;
-  }, [activeTestObj]);
+    return fallbackTest1Questions;
+  }, [activeTestObj, fallbackTest1Questions]);
 
   const activePassageSource = useMemo(() => {
     return testQuestions.find(

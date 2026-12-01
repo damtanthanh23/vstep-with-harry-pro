@@ -187,11 +187,11 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
               <h4 className="text-xs sm:text-sm font-black tracking-tight truncate">
                 Sổ Ghi Chú Nháp Phòng Thi
               </h4>
-              <kbd className="rounded bg-amber-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black">
+              <kbd className="rounded bg-amber-950/15 px-1.5 py-0.5 font-mono text-xs font-black">
                 Phím N
               </kbd>
             </div>
-            <p className="text-[10px] font-bold text-amber-900/80 truncate">
+            <p className="text-xs font-bold text-amber-900/80 truncate">
               {testTitle} · Tự động lưu vào bài làm dở
             </p>
           </div>
@@ -202,7 +202,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
           onClick={onClose}
           className="rounded-xl bg-amber-950/10 hover:bg-amber-950/20 p-1.5 text-amber-950 transition-colors cursor-pointer shrink-0"
           title="Đóng sổ nháp (Phím tắt: N)"
-        >
+         aria-label="Đóng sổ nháp (Phím tắt: N)">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -233,7 +233,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
         >
           <Highlighter className="h-3.5 w-3.5 text-[#58CC02]" />
           <span>Vết tô sáng</span>
-          <span className="rounded-md bg-lime-100 dark:bg-lime-950 px-1.5 py-0.2 text-[10px] font-mono font-black text-[#2B6600] dark:text-lime-300 tabular-nums">
+          <span className="rounded-md bg-lime-100 dark:bg-lime-950 px-1.5 py-0.2 text-xs font-mono font-black text-[#2B6600] dark:text-lime-300 tabular-nums">
             {userHighlights.length}
           </span>
         </button>
@@ -274,7 +274,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
 
           {/* Quick Insert Structure Chips */}
           <div className="space-y-1">
-            <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <span className="block text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Chèn nhanh khung dàn ý ({currentTabConfig.label}):
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -285,8 +285,8 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
                     key={idx}
                     type="button"
                     onClick={() => handleInsertTemplate(tpl)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-                  >
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                   aria-label="Thêm mới">
                     <Plus className="h-2.5 w-2.5 text-[#D97706]" />
                     <span className="truncate max-w-[165px]">{chipLabel}</span>
                   </button>
@@ -318,7 +318,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
                 onClick={handleCopyNote}
                 disabled={!currentNoteText.trim()}
                 className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 px-2.5 py-1.5 font-black text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-              >
+               aria-label="Sao chép nội dung">
                 {copied ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-[#58CC02]" />
@@ -363,7 +363,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => setColorFilter(f.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black border transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-black border transition-all cursor-pointer ${
                     colorFilter === f.id
                       ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -379,7 +379,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
               <button
                 type="button"
                 onClick={onClearAllHighlights}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>Xóa hết</span>
@@ -416,7 +416,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
                     key={hl.id}
                     className={`rounded-2xl border p-3 text-xs space-y-2 ${badgeStyle}`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold opacity-80">
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold opacity-80">
                       <span>
                         {formatPartLabel(hl.partKey)}
                         {hl.targetType === 'question' ? ' · Câu hỏi' : ' · Bài đọc'}
@@ -453,7 +453,7 @@ export const ExamScratchpadDrawer: React.FC<ExamScratchpadDrawerProps> = ({
                           onClick={() => onRemoveHighlight(hl.id)}
                           className="rounded-md bg-white/80 dark:bg-slate-900/80 p-1 text-rose-600 hover:bg-rose-100 cursor-pointer"
                           title="Xóa vết tô sáng này"
-                        >
+                         aria-label="Xóa vết tô sáng này">
                           <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
@@ -554,7 +554,7 @@ export const ExamShortcutsGuideModal: React.FC<ExamShortcutsGuideModalProps> = (
             type="button"
             onClick={onClose}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-5 w-5" />
           </button>
         </div>

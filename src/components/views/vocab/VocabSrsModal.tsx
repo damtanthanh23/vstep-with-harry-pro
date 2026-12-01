@@ -500,7 +500,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                       />
                     </div>
                     <span className="mt-2 text-xs font-bold text-slate-800">Lv{lv}</span>
-                    <span className="text-[10px] text-slate-500 hidden sm:inline text-center line-clamp-1">
+                    <span className="text-xs text-slate-500 hidden sm:inline text-center line-clamp-1">
                       {lv === 0
                         ? 'Mới/Học lại'
                         : lv === 1
@@ -648,7 +648,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                               }
                               className="p-2 rounded-lg text-indigo-600 hover:bg-indigo-50 transition"
                               title="Nghe phát âm"
-                            >
+                             aria-label="Nghe phát âm">
                               <Volume2 className="w-4 h-4" />
                             </button>
                           </td>
@@ -660,7 +660,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                                   {item.phonetic}
                                 </span>
                               )}
-                              <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded-md bg-slate-100 text-slate-600">
+                              <span className="px-1.5 py-0.5 text-xs md:text-[10px] font-bold uppercase rounded-md bg-slate-100 text-slate-600">
                                 {item.partOfSpeech}
                               </span>
                             </div>
@@ -752,7 +752,9 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                                     title={
                                       isSuspended ? 'Tiếp tục theo dõi SRS' : 'Tạm dừng ôn từ này'
                                     }
-                                  >
+                                   aria-label={
+                                      isSuspended ? 'Tiếp tục theo dõi SRS' : 'Tạm dừng ôn từ này'
+                                    }>
                                     {isSuspended ? (
                                       <PlayCircle className="w-4 h-4" />
                                     ) : (
@@ -793,7 +795,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                     disabled={safePage <= 1}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     className="p-1.5 rounded-lg border border-slate-300 bg-white disabled:opacity-40"
-                  >
+                   aria-label="Trang trước">
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <span className="font-bold px-2">
@@ -804,7 +806,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                     disabled={safePage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     className="p-1.5 rounded-lg border border-slate-300 bg-white disabled:opacity-40"
-                  >
+                   aria-label="Trang tiếp theo">
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -995,7 +997,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                 type="button"
                 onClick={() => setIsSettingsOpen(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1027,7 +1029,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                     ? 'bg-indigo-600'
                     : 'bg-slate-300'
                 }`}
-              >
+               aria-label="Chuyển chế độ hiển thị thẻ ôn tập SRS">
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
                     draftSettings.reviewPresentation === 'all-flashcards'
@@ -1069,7 +1071,7 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                         </span>
                         {row.isHighLevel && (
                           <span
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/80 text-slate-700"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-xs font-semibold bg-slate-200/80 text-slate-700"
                             title="Khóa gợi ý chữ cái, dịch nghĩa và âm thanh đáp án trước khi chấm"
                           >
                             <Lock className="w-2.5 h-2.5" />

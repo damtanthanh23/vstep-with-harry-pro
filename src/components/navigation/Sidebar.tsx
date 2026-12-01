@@ -145,7 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
                 VSTEP <span className="text-[#58CC02]">Tutor</span>
               </span>
-              <span className="text-[10px] font-extrabold text-[#3C8C02] dark:text-[#58CC02] truncate">
+              <span className="text-xs font-extrabold text-[#3C8C02] dark:text-[#58CC02] truncate">
                 by Mr.Harry (Lecturer)
               </span>
             </div>
@@ -193,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isCollapsed ? 'justify-center px-2' : ''
               }`}
               title="Xem Trang giới thiệu (Landing Page)"
-            >
+             aria-label="Xem Trang giới thiệu (Landing Page)">
               <Globe className="h-5 w-5 shrink-0 text-slate-500 group-hover:text-[#58CC02] group-hover:scale-110 transition-transform" />
               {!isCollapsed && (
                 <span className="truncate flex-1 text-left">Trang giới thiệu</span>
@@ -209,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isCollapsed ? 'justify-center px-2' : ''
               }`}
               title="Báo lỗi câu hỏi hoặc góp ý hệ thống"
-            >
+             aria-label="Báo lỗi câu hỏi hoặc góp ý hệ thống">
               <MessageSquareWarning className="h-5 w-5 shrink-0 text-[#FF9600] group-hover:scale-110 transition-transform" />
               {!isCollapsed && (
                 <span className="truncate flex-1 text-left whitespace-nowrap">Báo lỗi / Góp ý</span>
@@ -233,13 +233,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   : 'text-slate-600 dark:text-slate-400 border-2 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:border-slate-200 dark:hover:border-slate-700 hover:border-b-4 hover:border-b-slate-300 dark:hover:border-b-slate-950 active:translate-y-0.5'
               } ${isCollapsed ? 'justify-center px-2' : ''}`}
               title="Quản lý học viên & Tiến trình VSTEP"
-            >
+             aria-label="Quản lý học viên & Tiến trình VSTEP">
               <Users className="h-5 w-5 shrink-0 text-[#1CB0F6] group-hover:scale-110 transition-transform" />
               {!isCollapsed && (
                 <span className="truncate flex-1 text-left">Quản lý học viên</span>
               )}
               {!isCollapsed && (
-                <span className="text-[9px] font-black uppercase tracking-wider bg-[#DDF4FF] text-[#1899D6] dark:bg-sky-900/60 dark:text-sky-300 px-1.5 py-0.5 rounded-lg border border-[#1CB0F6]/40">
+                <span className="text-xs font-black uppercase tracking-wider bg-[#DDF4FF] text-[#1899D6] dark:bg-sky-900/60 dark:text-sky-300 px-1.5 py-0.5 rounded-lg border border-[#1CB0F6]/40">
                   Học viên
                 </span>
               )}
@@ -273,7 +273,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
                 {!isCollapsed && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-black tabular-nums ${
                       unreadFeedbackCount > 0
                         ? 'bg-[#FF4B4B] text-white'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -300,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate flex-1 text-left">Quản lý đề thi</span>
               )}
               {!isCollapsed && (
-                <span className="text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 px-1.5 py-0.5 rounded-lg border border-amber-300">
+                <span className="text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 px-1.5 py-0.5 rounded-lg border border-amber-300">
                   {isSuperAdmin ? 'Super Admin' : isCoTeacher ? 'Trợ giảng' : 'Admin'}
                 </span>
               )}
@@ -317,7 +317,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 Mr.Harry
               </span>
             </div>
-            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
               English Lecturer and Instructor
             </p>
           </div>
@@ -332,7 +332,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={onToggleCollapse}
           className="w-full flex items-center justify-center py-2 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-2xl transition-all border-2 border-transparent cursor-pointer"
           title={isCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-        >
+         aria-label={isCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}>
           {isCollapsed ? (
             <ChevronRight className="h-4 w-4" />
           ) : (
@@ -372,9 +372,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {currentUser?.photoURL ? (
                   <img
                     src={currentUser.photoURL}
-                    alt="Avatar"
-                    className="h-9 w-9 rounded-full object-cover ring-2 ring-[#58CC02]"
-                  />
+                    alt="Ảnh đại diện học viên"
+                    className="h-9 w-9 rounded-full object-cover ring-2 ring-[#58CC02]" loading="lazy" decoding="async" width={36} height={36} />
                 ) : (
                   <div className="h-9 w-9 rounded-full bg-[#58CC02] flex items-center justify-center text-white font-black">
                     <User className="h-4 w-4" />
@@ -388,7 +387,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="text-xs font-black text-slate-800 dark:text-slate-200 truncate">
                     {userProfile?.nickname || currentUser.displayName || 'Học viên VSTEP'}
                   </div>
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400 truncate">
                     {currentUser.email || 'Xem hồ sơ'}
                   </div>
                 </div>
@@ -403,7 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isCollapsed ? 'px-1.5' : ''
               }`}
               title="Đăng xuất khỏi tài khoản"
-            >
+             aria-label="Đăng xuất khỏi tài khoản">
               <LogOut className="h-3.5 w-3.5 shrink-0" />
               {!isCollapsed && <span>Đăng xuất</span>}
             </button>
@@ -417,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isCollapsed ? 'p-2' : ''
               }`}
               title="Đăng nhập tài khoản"
-            >
+             aria-label="Đăng nhập tài khoản">
               <User className="h-4 w-4 shrink-0" />
               {!isCollapsed && (
                 <span className="text-xs font-black truncate">Đăng nhập tài khoản</span>

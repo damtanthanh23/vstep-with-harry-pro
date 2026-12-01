@@ -50,8 +50,8 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleDownloadTemplate = () => {
-    const templateStr = getSampleTestJsonTemplate();
+  const handleDownloadTemplate = async () => {
+    const templateStr = await getSampleTestJsonTemplate();
     const blob = new Blob([templateStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -175,7 +175,7 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
             type="button"
             onClick={onClose}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-colors cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -231,7 +231,7 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
                 type="button"
                 onClick={handleCopyAiPrompt}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-black text-white hover:bg-indigo-700 active:scale-95 transition-all shadow-xs cursor-pointer"
-              >
+               aria-label="Sao chép nội dung">
                 {copiedPrompt ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-lime-300" />

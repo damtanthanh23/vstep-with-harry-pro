@@ -116,7 +116,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
           )}
           <span className="whitespace-nowrap">{sectionLabel}</span>
           {totalInCurrentPart > 0 && (
-            <span className="ml-0.5 rounded-md bg-black/25 px-1.5 py-0.5 font-mono text-[10px] text-white">
+            <span className="ml-0.5 rounded-md bg-black/25 px-1.5 py-0.5 font-mono text-xs text-white">
               {answeredInCurrentPart}/{totalInCurrentPart}
             </span>
           )}
@@ -148,7 +148,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
                       : ''
                   }`}
                   title={`Writing Task ${relNum} (${done ? 'Đã viết' : 'Chưa viết'})`}
-                >
+                 aria-label={`Writing Task ${relNum} (${done ? 'Đã viết' : 'Chưa viết'})`}>
                   <span>{relNum}</span>
                 </button>
               );
@@ -179,7 +179,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
                       : ''
                   }`}
                   title={`Speaking Part ${relNum} (${done ? 'Đã trả lời / ghi âm' : 'Chưa làm'})`}
-                >
+                 aria-label={`Speaking Part ${relNum} (${done ? 'Đã trả lời / ghi âm' : 'Chưa làm'})`}>
                   <span>{relNum}</span>
                 </button>
               );
@@ -231,11 +231,11 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
                   onClick={() => onSelectQuestion && onSelectQuestion(q.id)}
                   className={`relative shrink-0 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-xs transition-all cursor-pointer ${boxStyle} ${activeHighlight}`}
                   title={`Câu ${relNum} (${statusText})${isFlagged ? ' - Đã gắn cờ (Phím F)' : ''}`}
-                >
+                 aria-label={`Câu ${relNum} (${statusText})${isFlagged ? ' - Đã gắn cờ (Phím F)' : ''}`}>
                   <span className="flex items-center justify-center gap-0.5">
                     <span>{relNum}</span>
                     {isPracticeMode && answered && (
-                      <span className="text-[10px] leading-none opacity-90 font-mono">
+                      <span className="text-xs leading-none opacity-90 font-mono">
                         {isCorrect ? '✓' : '✗'}
                       </span>
                     )}
@@ -270,7 +270,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
 
         {section !== 'WRITING' && section !== 'SPEAKING' && (
           <div
-            className="hidden xl:flex items-center gap-1.5 bg-black/15 px-2.5 py-1 rounded-xl border border-white/15 text-[10px] font-extrabold text-lime-50"
+            className="hidden xl:flex items-center gap-1.5 bg-black/15 px-2.5 py-1 rounded-xl border border-white/15 text-xs font-extrabold text-lime-50"
             title="Phím tắt bàn phím trong phòng thi: Phím 1–4 hoặc A–D để chọn đáp án, Phím F để gắn cờ câu hỏi, Mũi tên ←/→ để chuyển câu, Phím Space để Phát/Dừng Audio"
           >
             <Keyboard className="h-3.5 w-3.5 text-[#FFC800] shrink-0" />
@@ -299,7 +299,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
               : 'opacity-40 cursor-not-allowed'
           }`}
           title="Phần trước"
-        >
+         aria-label="Phần trước">
           <ChevronLeft className="h-5 w-5 stroke-[2.5]" />
         </button>
 
@@ -314,7 +314,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
               : 'opacity-40 cursor-not-allowed'
           }`}
           title="Phần tiếp theo"
-        >
+         aria-label="Phần tiếp theo">
           <ChevronRight className="h-5 w-5 stroke-[2.5]" />
         </button>
       </div>

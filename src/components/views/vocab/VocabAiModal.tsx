@@ -366,7 +366,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white transition"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -605,7 +605,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                               setSelectedPhrases((prev) => prev.filter((p) => p !== phr))
                             }
                             className="text-slate-400 hover:text-rose-600"
-                          >
+                           aria-label="Xóa mục này">
                             <X className="w-3 h-3" />
                           </button>
                         </span>
@@ -648,9 +648,8 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                     <div className="text-xs font-bold text-slate-600">Ảnh đã tải lên:</div>
                     <img
                       src={imagePreview}
-                      alt="OCR Preview"
-                      className="max-h-52 w-full object-contain rounded-xl border border-slate-200 bg-slate-50"
-                    />
+                      alt="Xem trước ảnh trích xuất từ vựng"
+                      className="max-h-52 w-full object-contain rounded-xl border border-slate-200 bg-slate-50" loading="lazy" decoding="async" />
                     <button
                       type="button"
                       disabled={ocrLoading}
@@ -706,7 +705,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
               disabled={loading || quotaRemaining <= 0}
               onClick={handleGenerate}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm shadow-sm transition"
-            >
+             aria-label="Thực hiện bằng AI">
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -805,7 +804,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                                     {item.phonetic}
                                   </span>
                                 )}
-                                <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold uppercase text-slate-600">
+                                <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs md:text-[10px] font-bold uppercase text-slate-600">
                                   {item.partOfSpeech}
                                 </span>
                                 <span className="text-xs font-bold text-indigo-700">
@@ -827,7 +826,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                               onClick={() => playDictionaryAudio(item.word)}
                               className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100"
                               title="Nghe phát âm"
-                            >
+                             aria-label="Nghe phát âm">
                               <Volume2 className="w-4 h-4" />
                             </button>
                             <button
@@ -835,7 +834,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                               onClick={() => setEditingWordId(item.id)}
                               className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200"
                               title="Chỉnh sửa từ này"
-                            >
+                             aria-label="Chỉnh sửa từ này">
                               <Edit3 className="w-4 h-4" />
                             </button>
                             <button
@@ -850,7 +849,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
                               }}
                               className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
                               title="Xóa dòng này"
-                            >
+                             aria-label="Xóa dòng này">
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>

@@ -353,7 +353,7 @@ export const VocabQuickImportModal: React.FC<VocabQuickImportModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-            >
+             aria-label="Đóng cửa sổ">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -533,7 +533,7 @@ export const VocabQuickImportModal: React.FC<VocabQuickImportModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                   {columnMapping.map((role, idx) => (
                     <div key={idx}>
-                      <span className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">
+                      <span className="block text-xs font-bold uppercase text-slate-400 mb-0.5">
                         Cột {idx + 1}
                       </span>
                       <select
@@ -672,7 +672,7 @@ export const VocabQuickImportModal: React.FC<VocabQuickImportModalProps> = ({
                               className="w-full px-2 py-1.5 rounded-lg border border-slate-200 font-bold text-slate-900"
                             />
                             {isDup && (
-                              <span className="text-[10px] text-amber-700 font-semibold block mt-0.5">
+                              <span className="text-xs text-amber-700 font-semibold block mt-0.5">
                                 Đã có trong bộ từ
                               </span>
                             )}
@@ -746,7 +746,7 @@ export const VocabQuickImportModal: React.FC<VocabQuickImportModalProps> = ({
                                 setPreviewRows((prev) => prev.filter((_, i) => i !== idx))
                               }
                               className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                            >
+                             aria-label="Xóa mục này">
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </td>

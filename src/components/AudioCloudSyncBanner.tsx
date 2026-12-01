@@ -79,7 +79,7 @@ export const AudioCloudSyncBanner: React.FC = () => {
             onClick={dismissAudioCloudSyncBanner}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
             title="Ẩn thông báo"
-          >
+           aria-label="Ẩn thông báo">
             <X className="h-4 w-4" />
           </button>
         </div>

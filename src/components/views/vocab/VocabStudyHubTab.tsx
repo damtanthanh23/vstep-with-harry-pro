@@ -319,7 +319,7 @@ export const VocabStudyHubTab: React.FC<VocabStudyHubTabProps> = ({
                 type="button"
                 onClick={() => setInspectingSession(null)}
                 className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -339,7 +339,7 @@ export const VocabStudyHubTab: React.FC<VocabStudyHubTabProps> = ({
                         })
                       }
                       className="p-2 rounded-xl bg-[#DDF4FF] border-2 border-[#1CB0F6] border-b-3 border-b-[#1899D6] text-[#1899D6] hover:bg-sky-100 cursor-pointer active:border-b-0 active:translate-y-0.5"
-                    >
+                     aria-label="Nghe phát âm">
                       <Volume2 className="w-4 h-4" />
                     </button>
                     <div>

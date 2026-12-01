@@ -201,11 +201,11 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
         }}
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl text-xs transition-all cursor-pointer ${colorClasses} ${activeGlowClasses}`}
         title={`Câu ${relativeNum} (${statusText})${isFlagged ? ' - Đã đánh dấu' : ''}`}
-      >
+       aria-label={`Câu ${relativeNum} (${statusText})${isFlagged ? ' - Đã đánh dấu' : ''}`}>
         <span className="flex items-center justify-center gap-0.5">
           <span>{relativeNum}</span>
           {isPracticeMode && answered && targetQ && (
-            <span className="text-[10px] leading-none opacity-90 font-mono">
+            <span className="text-xs leading-none opacity-90 font-mono">
               {isCorrect ? '✓' : '✗'}
             </span>
           )}
@@ -326,7 +326,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
         <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b-2 border-[#E5E5E5] dark:border-slate-800 px-5 py-3.5 shrink-0 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <span className="block text-[10px] font-black uppercase tracking-widest text-[#58CC02]">
+              <span className="block text-xs font-black uppercase tracking-widest text-[#58CC02]">
                 VSTEP B1-B2-C1 Exam Navigator
               </span>
               <h3 className="text-base font-black text-[#3C3C3C] dark:text-white leading-tight mt-0.5">
@@ -341,7 +341,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
               onClick={onToggle}
               className="btn-duo-white rounded-xl p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
               title="Thu gọn bảng tổng quan"
-            >
+             aria-label="Thu gọn bảng tổng quan">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -656,7 +656,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
 
           {/* Legend */}
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-3.5 border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-2">
-            <div className="font-black text-[#3C3C3C] dark:text-slate-100 uppercase text-[10px] tracking-wider mb-1">
+            <div className="font-black text-[#3C3C3C] dark:text-slate-100 uppercase text-xs tracking-wider mb-1">
               Chú giải màu sắc theo 4 kỹ năng VSTEP
             </div>
             <div className="flex items-center justify-between">

@@ -651,7 +651,7 @@ const RoadmapLeaderboardModal: React.FC<RoadmapLeaderboardModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
-          >
+           aria-label="Đóng cửa sổ">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -691,7 +691,7 @@ const RoadmapLeaderboardModal: React.FC<RoadmapLeaderboardModalProps> = ({
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
                   vocabState.leaderboardOptIn ? 'bg-[#58CC02]' : 'bg-slate-300'
                 }`}
-              >
+               aria-label="Bật hoặc tắt hiển thị trên Bảng xếp hạng">
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
                     vocabState.leaderboardOptIn ? 'translate-x-5' : 'translate-x-0'
@@ -719,7 +719,7 @@ const RoadmapLeaderboardModal: React.FC<RoadmapLeaderboardModalProps> = ({
                 <div className="text-sm font-black text-[#46A302]">
                   {vocabState.pointsBalance} điểm
                 </div>
-                <div className="text-[10px] font-bold text-slate-500">Dữ liệu xác thực</div>
+                <div className="text-xs font-bold text-slate-500">Dữ liệu xác thực</div>
               </div>
             </div>
           </div>

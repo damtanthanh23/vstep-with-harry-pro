@@ -163,7 +163,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
             <div className="relative flex py-1 items-center">
               <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
-              <span className="flex-shrink mx-2 text-[10px] font-black text-slate-400 uppercase">Hoặc nhập tên</span>
+              <span className="flex-shrink mx-2 text-xs font-black text-slate-400 uppercase">Hoặc nhập tên</span>
               <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
             </div>
 

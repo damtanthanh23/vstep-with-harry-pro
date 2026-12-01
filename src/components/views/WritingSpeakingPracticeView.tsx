@@ -596,7 +596,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                                     testTitle: activeTestObj?.title,
                                   });
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border border-[#CE82FF] px-2 py-0.5 text-[10px] font-black text-[#8B3FD9] dark:text-purple-300 cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#8B3FD9] dark:text-purple-300 cursor-pointer"
                               >
                                 <BookmarkPlus className="h-3 w-3" />
                                 <span>+ Lưu cụm từ vào SRS</span>
@@ -676,7 +676,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           <div className="pt-3 border-t border-purple-200 dark:border-slate-700 space-y-3 text-xs">
                             <div className="flex items-center justify-between gap-2 flex-wrap bg-white dark:bg-slate-900 p-3 rounded-xl border border-purple-200 dark:border-slate-700">
                               <div>
-                                <span className="text-[10px] font-black uppercase text-slate-400 block">
+                                <span className="text-xs font-black uppercase text-slate-400 block">
                                   Điểm VSTEP Writing AI Chấm
                                 </span>
                                 <span className="text-xl font-black text-[#8B3FD9] dark:text-purple-300 tabular-nums">
@@ -838,7 +838,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#8B3FD9] dark:text-purple-300">
+                      <span className="text-xs font-black uppercase tracking-wider text-[#8B3FD9] dark:text-purple-300">
                         {item.tag}
                       </span>
                       <div className="flex items-center gap-1">
@@ -847,7 +847,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           onClick={() => examAudioManager.speakText(item.phrase)}
                           className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
                           title="Nghe phát âm mẫu câu"
-                        >
+                         aria-label="Nghe phát âm mẫu câu">
                           <Volume2 className="h-3.5 w-3.5" />
                         </button>
                         <button
@@ -861,7 +861,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                               testTitle: activeTestObj?.title,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-[10px] font-black text-[#8B3FD9] dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#8B3FD9] dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
                         >
                           <BookmarkPlus className="h-3 w-3" />
                           <span>+ Lưu SRS</span>
@@ -983,7 +983,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                     {task.partNumber === 3 && (
                       <div className="space-y-2.5">
                         <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 p-3.5 border-2 border-[#FFC800] text-center">
-                          <span className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-300 block">
+                          <span className="text-xs font-black uppercase text-amber-700 dark:text-amber-300 block">
                             Chủ đề trung tâm (Mind-map)
                           </span>
                           <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white mt-0.5">
@@ -1035,7 +1035,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                               <button
                                 type="button"
                                 onClick={() => examAudioManager.speakText(task.sampleAnswer || '')}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#FF4B4B] text-white px-2.5 py-1 text-[10px] font-black cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#FF4B4B] text-white px-2.5 py-1 text-xs font-black cursor-pointer"
                               >
                                 <Volume2 className="h-3 w-3" />
                                 <span>Nghe mẫu AI</span>
@@ -1052,7 +1052,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                                     testTitle: activeTestObj?.title,
                                   });
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border border-[#CE82FF] px-2 py-0.5 text-[10px] font-black text-[#8B3FD9] dark:text-purple-300 cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#8B3FD9] dark:text-purple-300 cursor-pointer"
                               >
                                 <BookmarkPlus className="h-3 w-3" />
                                 <span>+ Lưu SRS</span>
@@ -1088,7 +1088,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                                 ? 'bg-rose-600 text-white border-rose-800 animate-pulse'
                                 : 'bg-white dark:bg-slate-800 text-[#EA2B2B] dark:text-rose-400 border-rose-300 dark:border-rose-800 hover:bg-rose-50'
                             }`}
-                          >
+                           aria-label="Phát hoặc dừng âm thanh">
                             {isRecordingThis ? (
                               <>
                                 <Square className="h-3.5 w-3.5 fill-current" />
@@ -1133,7 +1133,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                             onClick={() => handleRunSpeakingAiSandbox(task, sandboxKey)}
                             disabled={isLoadingAi}
                             className="btn-duo-red px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                          >
+                           aria-label="Thực hiện bằng AI">
                             {isLoadingAi ? (
                               <>
                                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1190,7 +1190,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                             {(aiRes.sampleB1 || aiRes.sampleB2 || aiRes.sampleC1) && (
                               <div className="space-y-1.5">
                                 <div className="flex items-center justify-between">
-                                  <span className="font-black text-[10px] uppercase text-slate-500">
+                                  <span className="font-black text-xs uppercase text-slate-500">
                                     Bài nói mẫu theo Band:
                                   </span>
                                   <div className="flex items-center gap-1">
@@ -1204,12 +1204,12 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                                             [sandboxKey]: b,
                                           }))
                                         }
-                                        className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${
+                                        className={`px-2 py-0.5 rounded text-xs font-black cursor-pointer ${
                                           activeBandTab === b
                                             ? 'bg-[#EA2B2B] text-white'
                                             : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                                         }`}
-                                      >
+                                       aria-label="Xem bài mẫu theo bậc VSTEP">
                                         {b}
                                       </button>
                                     ))}
@@ -1290,7 +1290,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#EA2B2B] dark:text-rose-400">
+                      <span className="text-xs font-black uppercase tracking-wider text-[#EA2B2B] dark:text-rose-400">
                         {item.tag}
                       </span>
                       <div className="flex items-center gap-1">
@@ -1299,7 +1299,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           onClick={() => examAudioManager.speakText(item.phrase)}
                           className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
                           title="Nghe phát âm mẫu câu"
-                        >
+                         aria-label="Nghe phát âm mẫu câu">
                           <Volume2 className="h-3.5 w-3.5" />
                         </button>
                         <button
@@ -1313,7 +1313,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                               testTitle: activeTestObj?.title,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-[10px] font-black text-[#8B3FD9] dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#8B3FD9] dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
                         >
                           <BookmarkPlus className="h-3 w-3" />
                           <span>+ Lưu SRS</span>

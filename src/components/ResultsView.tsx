@@ -1042,7 +1042,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       ? 'Bài làm đang được lưu tạm trên máy (chờ đồng bộ)'
                       : 'Bài làm ở Chế độ Khách'}
                   </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 uppercase font-black tracking-wider">
+                  <span className="text-xs md:text-[10px] px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 uppercase font-black tracking-wider">
                     Chế độ Khách
                   </span>
                 </h4>
@@ -1126,7 +1126,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
                       Flashcard Từ Vựng Cốt Lõi &amp; Từ Vựng Câu Sai Trong Đề Thi
                     </h3>
-                    <span className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                    <span className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300 tabular-nums">
                       Thẻ {activeFlashcardIdx + 1}/{examFlashcards.length}
                     </span>
                   </div>
@@ -1183,7 +1183,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900 px-2.5 py-0.5 text-[10px] font-black text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900 px-2.5 py-0.5 text-xs font-black text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                       <span>{currentFlashcard.sourceLabel}</span>
                       {currentFlashcard.isFromWrongAnswer && (
                         <span className="text-rose-600 dark:text-rose-400 font-black">• Từ câu làm sai</span>
@@ -1540,25 +1540,25 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto text-left">
                       <div className="rounded-2xl bg-[#DDF4FF]/60 dark:bg-slate-800/60 border-2 border-[#1CB0F6] border-b-4 border-b-[#1899D6] p-3.5">
-                        <span className="text-[10px] font-black uppercase text-[#1899D6] block">Listening (Nghe)</span>
+                        <span className="text-xs font-black uppercase text-[#1899D6] block">Listening (Nghe)</span>
                         <span className="font-mono text-base font-black text-[#1899D6] dark:text-sky-400">
                           {results.listeningScore10.toFixed(2)} / 10 ({results.listening.rawScore}/35)
                         </span>
                       </div>
                       <div className="rounded-2xl bg-[#D7FFB8]/60 dark:bg-slate-800/60 border-2 border-[#58CC02] border-b-4 border-b-[#46A302] p-3.5">
-                        <span className="text-[10px] font-black uppercase text-[#46A302] block">Reading (Đọc)</span>
+                        <span className="text-xs font-black uppercase text-[#46A302] block">Reading (Đọc)</span>
                         <span className="font-mono text-base font-black text-[#46A302] dark:text-emerald-400">
                           {results.readingScore10.toFixed(2)} / 10 ({results.reading.rawScore}/40)
                         </span>
                       </div>
                       <div className="rounded-2xl bg-[#F3E5FF]/60 dark:bg-slate-800/60 border-2 border-[#CE82FF] border-b-4 border-b-[#A560E8] p-3.5">
-                        <span className="text-[10px] font-black uppercase text-[#A560E8] block">Writing (Viết)</span>
+                        <span className="text-xs font-black uppercase text-[#A560E8] block">Writing (Viết)</span>
                         <span className="font-mono text-base font-black text-[#A560E8] dark:text-purple-400">
                           {results.writing ? `${(results.writingScore10 ?? 0).toFixed(2)} / 10` : 'Chưa nộp'}
                         </span>
                       </div>
                       <div className="rounded-2xl bg-[#FFDADC]/60 dark:bg-slate-800/60 border-2 border-[#FF4B4B] border-b-4 border-b-[#EA2B2B] p-3.5">
-                        <span className="text-[10px] font-black uppercase text-[#EA2B2B] block">Speaking (Nói)</span>
+                        <span className="text-xs font-black uppercase text-[#EA2B2B] block">Speaking (Nói)</span>
                         <span className="font-mono text-base font-black text-[#EA2B2B] dark:text-rose-400">
                           {results.speaking ? `${(results.speakingScore10 ?? 0).toFixed(2)} / 10` : 'Chưa nộp'}
                         </span>
@@ -1764,14 +1764,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           CHỦ TỊCH HỘI ĐỒNG KHẢO THÍ
                         </p>
                         <div className="inline-flex items-center gap-2 pt-2">
-                          <div className="h-12 w-12 rounded-full border-2 border-red-600 text-red-600 flex items-center justify-center font-black text-[9px] uppercase tracking-tighter rotate-[-12deg]">
+                          <div className="h-12 w-12 rounded-full border-2 border-red-600 text-red-600 flex items-center justify-center font-black text-xs uppercase tracking-tighter rotate-[-12deg]">
                             ĐÃ ĐỐI CHIẾU
                           </div>
                           <div className="text-left">
                             <p className="font-serif italic text-base font-bold text-slate-800">
                               Mr. Harry
                             </p>
-                            <p className="text-[10px] font-bold text-slate-600">
+                            <p className="text-xs font-bold text-slate-600">
                               VSTEP Tutor Academic Director
                             </p>
                           </div>
@@ -1836,19 +1836,18 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           {currentUser?.photoURL ? (
                             <img
                               src={currentUser.photoURL}
-                              alt="Candidate"
-                              className="h-full w-full object-cover"
-                            />
+                              alt="Ảnh đại diện thí sinh"
+                              className="h-full w-full object-cover" loading="lazy" decoding="async" width={64} height={64} />
                           ) : (
                             <div className="text-center p-1">
                               <GraduationCap className="h-8 w-8 text-slate-400 mx-auto mb-1" />
-                              <span className="text-[9px] font-bold text-slate-400 block uppercase leading-tight">
+                              <span className="text-xs font-bold text-slate-400 block uppercase leading-tight">
                                 VSTEP Verified
                               </span>
                             </div>
                           )}
                         </div>
-                        <span className="text-[10px] text-slate-500 font-bold mt-2">
+                        <span className="text-xs text-slate-500 font-bold mt-2">
                           KHUNG 6 BẬC VIỆT NAM
                         </span>
                       </div>
@@ -2009,7 +2008,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <div className="mx-auto max-w-4xl mt-6 rounded-3xl bg-white text-slate-900 shadow-xl border-2 border-slate-300 p-6 sm:p-8 space-y-6 print-page-break">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-lime-100 text-lime-800 text-[10px] font-black uppercase tracking-wider">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-lime-100 text-lime-800 text-xs md:text-[10px] font-black uppercase tracking-wider">
                         Phụ lục học thuật đính kèm khi In / Xuất PDF
                       </span>
                       <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1">
@@ -2071,7 +2070,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                               {taskBlock.text && taskBlock.text.trim().length > 0 && (
                                 <div className="rounded-xl bg-white p-2.5 border border-slate-200 space-y-1">
-                                  <strong className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                                  <strong className="text-xs uppercase tracking-wider text-slate-500 block">
                                     Bài làm của học viên:
                                   </strong>
                                   <p className="text-slate-800 whitespace-pre-wrap leading-relaxed font-medium">
@@ -2110,7 +2109,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                               {taskBlock.criteria.correctedSample && (
                                 <div className="rounded-xl bg-purple-50/70 p-2.5 border border-purple-200 space-y-1">
-                                  <strong className="text-[10px] uppercase tracking-wider text-purple-800 block">
+                                  <strong className="text-xs uppercase tracking-wider text-purple-800 block">
                                     Bài mẫu nâng band B2–C1 tham khảo:
                                   </strong>
                                   <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
@@ -2170,7 +2169,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               </div>
                               {spBlock.text && spBlock.text.trim().length > 0 && (
                                 <div className="rounded-lg bg-white p-2 border border-slate-200">
-                                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                                  <span className="text-xs font-bold uppercase text-slate-400 block">
                                     Transcript bài nói:
                                   </span>
                                   <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
@@ -2376,15 +2375,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                 <div className="border-t-2 border-[#E5E5E5] dark:border-slate-800 pt-3 grid grid-cols-3 gap-2 text-center text-xs">
                   <div className="rounded-xl bg-[#DDF4FF]/60 dark:bg-slate-800/50 border-2 border-[#1CB0F6] border-b-3 border-b-[#1899D6] p-2">
-                    <span className="text-[10px] text-[#1899D6] block font-black">Bậc 3 (B1):</span>
+                    <span className="text-xs text-[#1899D6] block font-black">Bậc 3 (B1):</span>
                     <span className="font-mono font-black text-[#1899D6]">4.0 – 5.5</span>
                   </div>
                   <div className="rounded-xl bg-[#D7FFB8]/60 dark:bg-lime-950/30 border-2 border-[#58CC02] border-b-3 border-b-[#46A302] p-2">
-                    <span className="text-[10px] text-[#46A302] dark:text-lime-400 block font-black">Bậc 4 (B2):</span>
+                    <span className="text-xs text-[#46A302] dark:text-lime-400 block font-black">Bậc 4 (B2):</span>
                     <span className="font-mono font-black text-[#46A302]">6.0 – 8.0</span>
                   </div>
                   <div className="rounded-xl bg-[#FFF5D6] dark:bg-amber-950/30 border-2 border-[#FFC800] border-b-3 border-b-[#E5B400] p-2">
-                    <span className="text-[10px] text-[#FF9600] dark:text-amber-400 block font-black">Bậc 5 (C1):</span>
+                    <span className="text-xs text-[#FF9600] dark:text-amber-400 block font-black">Bậc 5 (C1):</span>
                     <span className="font-mono font-black text-[#FF9600]">8.5 – 10</span>
                   </div>
                 </div>
@@ -2498,7 +2497,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           Hội Đồng Chấm Writing Theo Rubrics VSTEP Bộ GD&ĐT (4 Tiêu Chí · Thang 10)
                         </h3>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-black uppercase tracking-wider ${
                             writingEvaluation.isAiGraded
                               ? 'bg-[#D7FFB8] dark:bg-emerald-950 text-[#46A302] dark:text-emerald-300 border-2 border-[#58CC02] border-b-3 border-b-[#46A302]'
                               : 'bg-[#FFF5D6] dark:bg-amber-950 text-[#FF9600] dark:text-amber-300 border-2 border-[#FFC800] border-b-3 border-b-[#E5B400]'
@@ -2520,7 +2519,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="rounded-2xl bg-white dark:bg-slate-800 border-2 border-[#CE82FF] dark:border-purple-700 border-b-4 border-b-[#A560E8] px-4 py-2 text-right">
-                      <span className="block text-[10px] font-black uppercase text-slate-400">Điểm Writing VSTEP</span>
+                      <span className="block text-xs font-black uppercase text-slate-400">Điểm Writing VSTEP</span>
                       <span className="font-mono text-sm font-black text-[#A560E8] dark:text-purple-300">
                         {(results.writingScore10 ?? 0).toFixed(1)} / 10 ({writingEvaluation.task1Score + writingEvaluation.task2Score}/24 raw)
                       </span>
@@ -2626,7 +2625,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                           {/* Candidate Submitted Essay Preview */}
                           <div className="rounded-2xl bg-white dark:bg-slate-900 p-3.5 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-3 border-b-[#CECECE] dark:border-b-slate-800 text-xs">
-                            <span className="block text-[10px] font-black uppercase text-slate-400 mb-1">
+                            <span className="block text-xs font-black uppercase text-slate-400 mb-1">
                               Bài làm đã ghi nhận của học sinh:
                             </span>
                             {item.text && item.text.trim().length > 0 ? (
@@ -2738,7 +2737,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           Hội Đồng Chấm Speaking Theo Rubrics VSTEP Bộ GD&ĐT (5 Tiêu Chí · Thang 10)
                         </h3>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-black uppercase tracking-wider ${
                             (speakingEvaluation as any).isAiGraded
                               ? 'bg-[#D7FFB8] dark:bg-emerald-950 text-[#46A302] dark:text-emerald-300 border-2 border-[#58CC02] border-b-3 border-b-[#46A302]'
                               : 'bg-[#FFDADC] dark:bg-rose-950 text-[#EA2B2B] dark:text-rose-300 border-2 border-[#FF4B4B] border-b-3 border-b-[#EA2B2B]'
@@ -2760,7 +2759,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="rounded-2xl bg-white dark:bg-slate-800 border-2 border-[#FF4B4B] dark:border-rose-700 border-b-4 border-b-[#EA2B2B] px-4 py-2 text-right">
-                      <span className="block text-[10px] font-black uppercase text-slate-400">Điểm Speaking VSTEP</span>
+                      <span className="block text-xs font-black uppercase text-slate-400">Điểm Speaking VSTEP</span>
                       <span className="font-mono text-sm font-black text-[#EA2B2B] dark:text-rose-300">
                         {(results.speakingScore10 ?? speakingEvaluation.overallBand10).toFixed(1)} / 10.0
                       </span>
@@ -2881,7 +2880,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           {/* Audio playback if recorded */}
                           {item.audioUrl && (
                             <div className="rounded-2xl bg-[#FFDADC]/50 dark:bg-rose-950/30 p-3 border-2 border-[#FF4B4B] dark:border-rose-800 border-b-3 border-b-[#EA2B2B]">
-                              <span className="block text-[10px] font-black uppercase text-[#EA2B2B] dark:text-rose-300 mb-1.5">
+                              <span className="block text-xs font-black uppercase text-[#EA2B2B] dark:text-rose-300 mb-1.5">
                                 🎙️ Bản thu âm của thí sinh:
                               </span>
                               <audio src={item.audioUrl} controls className="h-8 w-full" />
@@ -2890,7 +2889,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
                           {/* Candidate Submitted Transcript */}
                           <div className="rounded-2xl bg-white dark:bg-slate-900 p-3 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-3 border-b-[#CECECE] dark:border-b-slate-800 text-xs">
-                            <span className="block text-[10px] font-black uppercase text-slate-400 mb-1">
+                            <span className="block text-xs font-black uppercase text-slate-400 mb-1">
                               Nội dung bài nói (Transcript):
                             </span>
                             {item.text && item.text.trim().length > 0 ? (
@@ -2960,7 +2959,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                       onClick={() =>
                                         setSpeakingSampleTier((prev) => ({ ...prev, [idx]: tier }))
                                       }
-                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
+                                      className={`px-2 py-0.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                                         activeTier === tier
                                           ? 'bg-[#FF9600] text-white'
                                           : 'text-slate-600 dark:text-slate-300 hover:bg-amber-50'
@@ -3034,7 +3033,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           </td>
                           <td className="p-3.5">
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-xl text-[10px] font-black uppercase tracking-wider border-2 border-b-3 ${skillBadgeStyle}`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-xl text-xs font-black uppercase tracking-wider border-2 border-b-3 ${skillBadgeStyle}`}
                             >
                               {row.section}
                             </span>
@@ -3080,7 +3079,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           </td>
                           <td className="p-3.5 text-right">
                             <span
-                              className={`inline-block px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border-2 border-b-3 ${
+                              className={`inline-block px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider border-2 border-b-3 ${
                                 row.percentage >= 75
                                   ? 'bg-[#D7FFB8] text-[#46A302] border-[#58CC02] border-b-[#46A302] dark:bg-emerald-950/60 dark:text-emerald-300'
                                   : row.percentage >= 50

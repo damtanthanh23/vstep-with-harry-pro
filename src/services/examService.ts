@@ -29,7 +29,7 @@ import {
 } from '../types/exam';
 import { WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import { SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
-import { TEST_1_QUESTIONS } from '../data/test1Data';
+import { loadTest1Questions } from '../data/test1Loader';
 
 export interface CustomTestPayload {
   id: string;
@@ -1775,14 +1775,50 @@ export function createBlankQuestionsTemplate(): Question[] {
     4: { title: '', paragraphs: [''] },
   };
 
-  return TEST_1_QUESTIONS.map((q) => {
-    return {
-      id: q.id,
-      partNumber: q.partNumber,
-      section: q.section,
+  const blankQuestions: Question[] = [];
+  for (let id = 1; id <= 75; id++) {
+    const isListening = id <= 35;
+    const section: 'LISTENING' | 'READING' = isListening ? 'LISTENING' : 'READING';
+    let partNumber: 1 | 2 | 3 | 4 = 1;
+    let instruction = '';
+    let subInstruction = '';
+    if (isListening) {
+      if (id <= 8) {
+        partNumber = 1;
+        instruction = 'Part 1: Questions 1-8. You will hear eight short announcements or instructions.';
+        subInstruction = 'Choose the best answer A, B, C or D.';
+      } else if (id <= 20) {
+        partNumber = 2;
+        instruction = 'Part 2: Questions 9-20. You will hear three conversations.';
+        subInstruction = 'Choose the best answer A, B, C or D.';
+      } else {
+        partNumber = 3;
+        instruction = 'Part 3: Questions 21-35. You will hear three talks or lectures.';
+        subInstruction = 'Choose the best answer A, B, C or D.';
+      }
+    } else {
+      if (id <= 45) {
+        partNumber = 1;
+        instruction = 'PASSAGE 1 - Questions 1-10';
+      } else if (id <= 55) {
+        partNumber = 2;
+        instruction = 'PASSAGE 2 - Questions 11-20';
+      } else if (id <= 65) {
+        partNumber = 3;
+        instruction = 'PASSAGE 3 - Questions 21-30';
+      } else {
+        partNumber = 4;
+        instruction = 'PASSAGE 4 - Questions 31-40';
+      }
+      subInstruction = 'Read the passage and choose the best answer A, B, C or D.';
+    }
+    blankQuestions.push({
+      id,
+      partNumber,
+      section,
       type: 'mcq',
-      instruction: q.instruction,
-      subInstruction: q.subInstruction,
+      instruction,
+      subInstruction,
       prompt: '',
       options: [
         { id: 'A', text: '' },
@@ -1798,14 +1834,15 @@ export function createBlankQuestionsTemplate(): Question[] {
       audioScriptTranslation: '',
       imageUrl: '',
       imageCaption: '',
-      ...(q.section === 'READING'
+      ...(section === 'READING'
         ? {
-            readingArticle: JSON.parse(JSON.stringify(blankPassageMap[q.partNumber])),
-            readingArticleTranslation: JSON.parse(JSON.stringify(blankTranslationMap[q.partNumber])),
+            readingArticle: JSON.parse(JSON.stringify(blankPassageMap[partNumber])),
+            readingArticleTranslation: JSON.parse(JSON.stringify(blankTranslationMap[partNumber])),
           }
         : {}),
-    };
-  });
+    });
+  }
+  return blankQuestions;
 }
 
 /**
@@ -2285,7 +2322,8 @@ Hãy đọc kỹ mục "_AI_MASTER_EXTRACTION_PROMPT_AND_RULES" trong file JSON 
 /**
  * Generates the comprehensive VSTEP B1-B2-C1 AI Master Instruction + 4-Skill (75 Qs + 2 Writing + 3 Speaking) JSON Template.
  */
-export function getSampleTestJsonTemplate(): string {
+export async function getSampleTestJsonTemplate(): Promise<string> {
+  const sampleQuestions = await loadTest1Questions();
   const masterGuideAndTemplate = {
     _AI_MASTER_EXTRACTION_PROMPT_AND_RULES: {
       DIRECTIVE_FOR_ANY_AI_MODEL:
@@ -2319,7 +2357,7 @@ export function getSampleTestJsonTemplate(): string {
     audioFileName: 'vstep_full_listening_audio.mp3',
     writingTasks: SAMPLE_B1_WRITING_TASKS,
     speakingTasks: SAMPLE_VSTEP_SPEAKING_TASKS,
-    questions: compactQuestionsForStorage(TEST_1_QUESTIONS),
+    questions: compactQuestionsForStorage(sampleQuestions),
   };
 
   return JSON.stringify(masterGuideAndTemplate, null, 2);

@@ -20,7 +20,7 @@ import {
   GuestSubmission,
 } from '../types/studentManagement';
 import { TESTS_LIST } from '../data/testsList';
-import { TEST_1_QUESTIONS } from '../data/test1Data';
+import { loadTest1Questions } from '../data/test1Loader';
 import { Question, getExpectedMcqCountForParts } from '../types/exam';
 import { hydrateQuestionsFromStorage } from './examService';
 import { computeVocabStatsFromPartition } from './vocabCloudService';
@@ -915,7 +915,7 @@ export async function fetchTestQuestionsMapForReview(
     return testQuestionsCache.get(key)!;
   }
 
-  let questionsList: Question[] = TEST_1_QUESTIONS;
+  let questionsList: Question[] | null = null;
 
   if (key && key !== 'vstep_test_1' && key !== 'test-1') {
     try {
@@ -927,8 +927,12 @@ export async function fetchTestQuestionsMapForReview(
         }
       }
     } catch {
-      // Fallback to TEST_1_QUESTIONS
+      // Fallback to test-1 questions below
     }
+  }
+
+  if (!questionsList) {
+    questionsList = await loadTest1Questions();
   }
 
   const map: Record<number, Question> = {};

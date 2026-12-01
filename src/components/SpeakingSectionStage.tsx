@@ -741,7 +741,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                           key={idx}
                           className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/30 p-3 text-center"
                         >
-                          <span className="block text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-400">
+                          <span className="block text-xs font-black uppercase text-emerald-700 dark:text-emerald-400">
                             Option {idx + 1}
                           </span>
                           <span className="mt-0.5 block text-xs font-black text-slate-900 dark:text-white">
@@ -867,7 +867,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                       <Sparkles className="h-4 w-4 text-[#FF4B4B]" />
                       Bài nói mẫu gợi ý chuẩn VSTEP Part {task.partNumber}
                     </span>
-                    <span className="rounded-md bg-[#FF4B4B]/20 px-2 py-0.5 text-[10px] font-mono text-[#EA2B2B]">
+                    <span className="rounded-md bg-[#FF4B4B]/20 px-2 py-0.5 text-xs font-mono text-[#EA2B2B]">
                       B2 – C1 Band
                     </span>
                   </div>
@@ -975,7 +975,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                         onClick={() => setTimerPhase('idle')}
                         className="btn-duo-white rounded-xl p-1.5 text-[11px] font-black cursor-pointer"
                         title="Đặt lại đồng hồ"
-                      >
+                       aria-label="Đặt lại đồng hồ">
                         <RotateCcw className="h-3.5 w-3.5" />
                       </button>
                     )}
@@ -1052,7 +1052,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                     {currentDurationSec ? `(${currentDurationSec}s)` : ''}
                   </span>
                   {currentAudioDataUrl && (
-                    <span className="rounded-md bg-[#58CC02] px-2 py-0.5 text-[10px] font-black text-white">
+                    <span className="rounded-md bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white">
                       Đã đồng bộ Cloud
                     </span>
                   )}
@@ -1075,7 +1075,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                       }
                       className="btn-duo-white rounded-xl p-2 text-[#FF4B4B] hover:bg-rose-50 cursor-pointer"
                       title="Xóa bản thu âm này"
-                    >
+                     aria-label="Xóa bản thu âm này">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   )}
@@ -1172,7 +1172,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                     disabled={isCoaching}
                     className="btn-duo-red inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer disabled:opacity-60"
                     title="Chấm thử bài nói theo 4 tiêu chí VSTEP kèm sửa lỗi từng câu & bài nói mẫu nâng band"
-                  >
+                   aria-label="Chấm thử bài nói theo 4 tiêu chí VSTEP kèm sửa lỗi từng câu & bài nói mẫu nâng band">
                     {isCoaching ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1215,7 +1215,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 <div className="mt-3 rounded-3xl border-2 border-[#FF4B4B] border-b-4 border-b-[#EA2B2B] bg-rose-50/50 dark:bg-rose-950/30 p-4 sm:p-5 space-y-4 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-200/80 dark:border-rose-800/80 pb-3">
                     <div>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#EA2B2B] dark:text-rose-300 flex items-center gap-1.5">
+                      <span className="text-xs font-black uppercase tracking-wider text-[#EA2B2B] dark:text-rose-300 flex items-center gap-1.5">
                         <Sparkles className="h-3.5 w-3.5 text-[#FF4B4B]" />
                         KẾT QUẢ CHẤM THỬ AI — SPEAKING PART {task.partNumber}
                       </span>
@@ -1225,7 +1225,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="rounded-2xl bg-white dark:bg-slate-900 border-2 border-[#FF4B4B] px-3.5 py-2 text-center">
-                        <span className="block text-[10px] font-black uppercase text-slate-400">
+                        <span className="block text-xs font-black uppercase text-slate-400">
                           Điểm dự kiến
                         </span>
                         <span className="font-mono text-lg font-black text-[#EA2B2B] dark:text-rose-300 tabular-nums">
@@ -1233,7 +1233,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                         </span>
                       </div>
                       <div className="rounded-2xl bg-[#EA2B2B] text-white px-3.5 py-2 text-center">
-                        <span className="block text-[10px] font-black uppercase opacity-80">
+                        <span className="block text-xs font-black uppercase opacity-80">
                           Trình độ
                         </span>
                         <span className="font-mono text-lg font-black tabular-nums">
@@ -1283,7 +1283,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                             style={{ width: `${Math.min(100, Math.round((c.val / 3) * 100))}%` }}
                           />
                         </div>
-                        <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
                           {c.vi}
                         </span>
                       </div>
@@ -1400,7 +1400,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                               setTimeout(() => setCopiedUpgradedSample(false), 2000);
                             }}
                             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
-                          >
+                           aria-label="Sao chép nội dung">
                             {copiedUpgradedSample ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-emerald-600" />

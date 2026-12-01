@@ -55,7 +55,11 @@ import {
   DEMO_STUDENTS,
   SUPER_ADMIN_EMAILS,
 } from '../../../services/studentManagementService';
-import { StudentDetail360Modal } from './StudentDetail360Modal';
+import { LazyModalSkeleton } from '../../LazyLoadFallback';
+
+const StudentDetail360Modal = React.lazy(() =>
+  import('./StudentDetail360Modal').then((m) => ({ default: m.StudentDetail360Modal }))
+);
 import { getZodiacFromBirthDate } from '../ZodiacPixelMascot';
 import firebaseConfig from '../../../../firebase-applet-config.json';
 import {
@@ -838,7 +842,7 @@ try {
                     <div className="text-xs font-black text-slate-900 dark:text-white truncate mt-1">
                       {item.shortTitle}
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] font-bold tabular-nums flex-wrap">
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-xs font-bold tabular-nums flex-wrap">
                       <span className="text-[#FF4B4B]">
                         {item.wrongCount > 0 ? `Sai: ${item.wrongCount} lượt` : `${item.totalAnswered} lượt làm`}
                       </span>
@@ -883,7 +887,7 @@ try {
           <FileText className="h-4 w-4" />
           <span>2. Bài nộp tự do &amp; Khách ({guestSubmissions.length})</span>
           {guestSubmissions.length > 0 && (
-            <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-black bg-[#FF4B4B] text-white">
+            <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-xs font-black bg-[#FF4B4B] text-white">
               {guestSubmissions.length}
             </span>
           )}
@@ -908,7 +912,7 @@ try {
                 type="button"
                 onClick={() => setSearchTerm('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
-              >
+               aria-label="Xóa từ khóa tìm kiếm">
                 ✕
               </button>
             )}
@@ -1144,7 +1148,7 @@ try {
                           </div>
                         </div>
 
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#FFF5D6] text-[#B36B00] dark:bg-amber-950/80 dark:text-amber-300 border border-[#FFC800] shrink-0">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs md:text-[10px] font-black uppercase tracking-wider bg-[#FFF5D6] text-[#B36B00] dark:bg-amber-950/80 dark:text-amber-300 border border-[#FFC800] shrink-0">
                           BÀI NỘP KHÁCH
                         </span>
                       </div>
@@ -1188,25 +1192,25 @@ try {
 
                           <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
                             <div className="p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700">
-                              <span className="text-[10px] text-slate-400 block font-semibold">Nghe</span>
+                              <span className="text-xs text-slate-400 block font-semibold">Nghe</span>
                               <span className="font-black text-[#1899D6]">
                                 {listeningScore !== undefined ? `${listeningScore}/35` : '--'}
                               </span>
                             </div>
                             <div className="p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700">
-                              <span className="text-[10px] text-slate-400 block font-semibold">Đọc</span>
+                              <span className="text-xs text-slate-400 block font-semibold">Đọc</span>
                               <span className="font-black text-[#46A302]">
                                 {readingScore !== undefined ? `${readingScore}/40` : '--'}
                               </span>
                             </div>
                             <div className="p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700">
-                              <span className="text-[10px] text-slate-400 block font-semibold">Viết</span>
+                              <span className="text-xs text-slate-400 block font-semibold">Viết</span>
                               <span className="font-black text-[#A560E8]">
                                 {hasWriting ? `${writingWords} từ` : '--'}
                               </span>
                             </div>
                             <div className="p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700">
-                              <span className="text-[10px] text-slate-400 block font-semibold">Nói</span>
+                              <span className="text-xs text-slate-400 block font-semibold">Nói</span>
                               <span className="font-black text-[#EA2B2B]">{hasSpeaking ? 'Đã thu' : '--'}</span>
                             </div>
                           </div>
@@ -1314,9 +1318,8 @@ try {
                         {st.photoURL ? (
                           <img
                             src={st.photoURL}
-                            alt={st.displayName || 'Avatar'}
-                            className="h-13 w-13 rounded-2xl object-cover shadow-xs border-2 border-slate-200 dark:border-slate-700"
-                          />
+                            alt={st.displayName || 'Ảnh đại diện học viên'}
+                            className="h-13 w-13 rounded-2xl object-cover shadow-xs border-2 border-slate-200 dark:border-slate-700" loading="lazy" decoding="async" width={52} height={52} />
                         ) : (
                           <div className="h-13 w-13 rounded-2xl bg-[#1CB0F6] border-2 border-[#1899D6] text-white font-black text-xl flex items-center justify-center shadow-xs">
                             {(st.displayName || st.email || 'H').charAt(0).toUpperCase()}
@@ -1346,12 +1349,12 @@ try {
                             {st.displayName || 'Học viên VSTEP'}
                           </h3>
                           {isMe && (
-                            <span className="text-[10px] font-black text-[#1899D6] dark:text-sky-400">
+                            <span className="text-xs font-black text-[#1899D6] dark:text-sky-400">
                               (Bạn)
                             </span>
                           )}
                           {isDemo && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                            <span className="px-1.5 py-0.5 rounded text-xs font-black uppercase bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                               Demo
                             </span>
                           )}
@@ -1489,25 +1492,25 @@ try {
 
                     <div className="grid grid-cols-4 gap-2 text-center tabular-nums">
                       <div className="rounded-xl bg-white dark:bg-slate-900 p-2 border border-slate-200/70 dark:border-slate-800">
-                        <span className="block text-[10px] font-bold text-slate-400 mb-0.5">Nghe</span>
+                        <span className="block text-xs font-bold text-slate-400 mb-0.5">Nghe</span>
                         <span className="font-black text-xs text-[#1899D6] dark:text-sky-400">
                           {hasGoals && goals ? goals.listening.toFixed(1) : '--'}
                         </span>
                       </div>
                       <div className="rounded-xl bg-white dark:bg-slate-900 p-2 border border-slate-200/70 dark:border-slate-800">
-                        <span className="block text-[10px] font-bold text-slate-400 mb-0.5">Đọc</span>
+                        <span className="block text-xs font-bold text-slate-400 mb-0.5">Đọc</span>
                         <span className="font-black text-xs text-[#46A302] dark:text-[#58CC02]">
                           {hasGoals && goals ? goals.reading.toFixed(1) : '--'}
                         </span>
                       </div>
                       <div className="rounded-xl bg-white dark:bg-slate-900 p-2 border border-slate-200/70 dark:border-slate-800">
-                        <span className="block text-[10px] font-bold text-slate-400 mb-0.5">Viết</span>
+                        <span className="block text-xs font-bold text-slate-400 mb-0.5">Viết</span>
                         <span className="font-black text-xs text-[#A560E8] dark:text-purple-400">
                           {hasGoals && goals ? goals.writing.toFixed(1) : '--'}
                         </span>
                       </div>
                       <div className="rounded-xl bg-white dark:bg-slate-900 p-2 border border-slate-200/70 dark:border-slate-800">
-                        <span className="block text-[10px] font-bold text-slate-400 mb-0.5">Nói</span>
+                        <span className="block text-xs font-bold text-slate-400 mb-0.5">Nói</span>
                         <span className="font-black text-xs text-[#EA2B2B] dark:text-rose-400">
                           {hasGoals && goals ? (goals.speaking ?? 6.5).toFixed(1) : '--'}
                         </span>
@@ -1561,23 +1564,25 @@ try {
       )
     )}
 
-      {/* STUDENT 360° DETAIL MODAL */}
+      {/* STUDENT 360° DETAIL MODAL (Lazy Loaded) */}
       {selectedStudent && (
-        <StudentDetail360Modal
-          student={allStudents.find((s) => s.uid === selectedStudent.uid) || selectedStudent}
-          isOpen={Boolean(selectedStudent)}
-          onClose={() => setSelectedStudent(null)}
-          onOpenTest={onOpenTest}
-          isCurrentAdmin={isAdmin}
-          isSuperAdmin={isSuperAdmin}
-          onRoleChange={handleRoleChange}
-          onStudentUpdated={(updated) => {
-            setRealStudents((prev) =>
-              prev.map((s) => (s.uid === updated.uid ? { ...s, ...updated } : s))
-            );
-            setSelectedStudent(updated);
-          }}
-        />
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang tải hồ sơ học viên 360°..." />}>
+          <StudentDetail360Modal
+            student={allStudents.find((s) => s.uid === selectedStudent.uid) || selectedStudent}
+            isOpen={Boolean(selectedStudent)}
+            onClose={() => setSelectedStudent(null)}
+            onOpenTest={onOpenTest}
+            isCurrentAdmin={isAdmin}
+            isSuperAdmin={isSuperAdmin}
+            onRoleChange={handleRoleChange}
+            onStudentUpdated={(updated) => {
+              setRealStudents((prev) =>
+                prev.map((s) => (s.uid === updated.uid ? { ...s, ...updated } : s))
+              );
+              setSelectedStudent(updated);
+            }}
+          />
+        </React.Suspense>
       )}
 
       {/* Export Prompt & Real Config Modal for AI */}
@@ -1608,7 +1613,7 @@ try {
                 type="button"
                 onClick={() => setShowExportPromptModal(false)}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -1622,7 +1627,7 @@ try {
                   type="button"
                   onClick={handleCopyExportPrompt}
                   className="btn-duo-green inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-black cursor-pointer shrink-0"
-                >
+                 aria-label="Sao chép nội dung">
                   {copiedPrompt ? (
                     <>
                       <Check className="h-4 w-4" />
@@ -1680,7 +1685,7 @@ try {
                 type="button"
                 onClick={() => setShowDiagnosticModal(false)}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
+               aria-label="Đóng cửa sổ">
                 <X className="h-5 w-5" />
               </button>
             </div>

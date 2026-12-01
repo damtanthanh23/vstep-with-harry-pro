@@ -304,7 +304,7 @@ export const ZodiacPixelMascot: React.FC<ZodiacPixelMascotProps> = ({
       >
         {/* Floating Particle Effects */}
         {mood === 'sleep' && (
-          <span className="absolute top-1 right-1.5 text-[10px] font-black text-sky-200 animate-bounce">
+          <span className="absolute top-1 right-1.5 text-xs font-black text-sky-200 animate-bounce">
             Zzz
           </span>
         )}
@@ -533,7 +533,7 @@ export const ZodiacPixelMascot: React.FC<ZodiacPixelMascotProps> = ({
         </div>
 
         {/* Zodiac Label Pill */}
-        <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/35 px-2 py-0.5 text-[10px] font-extrabold text-lime-100">
+        <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/35 px-2 py-0.5 text-xs font-extrabold text-lime-100">
           <span>{zodiac.branchName}</span>
         </span>
       </button>
@@ -542,7 +542,7 @@ export const ZodiacPixelMascot: React.FC<ZodiacPixelMascotProps> = ({
         <button
           type="button"
           onClick={onOpenProfile}
-          className="mt-1 text-[10px] font-bold text-lime-100/90 hover:text-white underline underline-offset-2 cursor-pointer"
+          className="mt-1 text-xs font-bold text-lime-100/90 hover:text-white underline underline-offset-2 cursor-pointer"
         >
           Nhập ngày sinh để đổi 12 con giáp
         </button>

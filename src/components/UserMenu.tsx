@@ -106,13 +106,12 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenHistory, onOpenAdmin, 
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 border-b-4 border-b-slate-300 dark:border-b-slate-950 bg-white dark:bg-slate-800 p-1.5 pr-3 hover:border-[#58CC02] hover:border-b-[#46A302] active:border-b-0 active:translate-y-1 transition-all cursor-pointer"
-      >
+       aria-label="Mở tùy chọn">
         {photoURL ? (
           <img
             src={photoURL}
             alt={displayName}
-            className="h-7 w-7 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
-          />
+            className="h-7 w-7 rounded-xl object-cover border border-slate-200 dark:border-slate-700" loading="lazy" decoding="async" width={28} height={28} />
         ) : (
           <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#58CC02] text-xs font-black text-white">
             {displayName.charAt(0).toUpperCase()}
@@ -124,15 +123,15 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenHistory, onOpenAdmin, 
               {fullName}
             </span>
             {isSuperAdmin ? (
-              <span className="rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
+              <span className="rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
                 Super Admin
               </span>
             ) : isCoTeacher ? (
-              <span className="rounded-md bg-purple-100 dark:bg-purple-950 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+              <span className="rounded-md bg-purple-100 dark:bg-purple-950 px-1.5 py-0.5 text-xs font-bold text-purple-700 dark:text-purple-300">
                 Trợ giảng
               </span>
             ) : isAdmin ? (
-              <span className="rounded-md bg-sky-100 dark:bg-sky-950 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+              <span className="rounded-md bg-sky-100 dark:bg-sky-950 px-1.5 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300">
                 Admin
               </span>
             ) : null}
@@ -153,7 +152,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenHistory, onOpenAdmin, 
             )}
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{currentUser.email}</p>
             {isSuperAdmin && (
-              <p className="mt-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+              <p className="mt-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                 Tài khoản Quản trị Tối cao (Super Admin)
               </p>
             )}

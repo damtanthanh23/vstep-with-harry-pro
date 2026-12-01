@@ -1,5 +1,5 @@
 import { Question, UserExamAttempt, TestMetadata } from '../types/exam';
-import { TEST_1_QUESTIONS } from '../data/test1Data';
+import { loadTest1Questions } from '../data/test1Loader';
 import { db, auth } from '../firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
@@ -126,10 +126,19 @@ export async function syncMistakesWithCloud(params: {
 
     localRecords.forEach((r) => byKey.set(r.key, r));
 
+    const needsTest1Fallback = cloudList.some(
+      (cloudRec) =>
+        cloudRec &&
+        cloudRec.key &&
+        !cloudRec.questionSnapshot &&
+        !customQuestionsMap[cloudRec.testId]
+    );
+    const fallbackTest1Questions = needsTest1Fallback ? await loadTest1Questions() : [];
+
     let localChanged = false;
     cloudList.forEach((cloudRec) => {
       if (!cloudRec || !cloudRec.key) return;
-      const questionsForTest = customQuestionsMap[cloudRec.testId] || TEST_1_QUESTIONS;
+      const questionsForTest = customQuestionsMap[cloudRec.testId] || fallbackTest1Questions;
       const foundQ = questionsForTest.find((q) => q.id === cloudRec.questionId);
       const hydratedSnapshot =
         cloudRec.questionSnapshot ||
@@ -345,12 +354,12 @@ export function recordMistakesFromAttempt(params: {
   return addedOrUpdated;
 }
 
-export function syncMistakesFromHistoricalAttempts(params: {
+export async function syncMistakesFromHistoricalAttempts(params: {
   uid?: string | null;
   attempts: UserExamAttempt[];
   tests: TestMetadata[];
   customQuestionsMap?: Record<string, Question[]>;
-}): MistakeRecord[] {
+}): Promise<MistakeRecord[]> {
   const { uid, attempts, tests, customQuestionsMap = {} } = params;
   const existing = getMistakeRecords(uid);
   const byKey = new Map<string, MistakeRecord>(existing.map((r) => [r.key, r]));
@@ -359,9 +368,14 @@ export function syncMistakesFromHistoricalAttempts(params: {
   // Sort attempts oldest to newest so latest state wins
   const sortedAttempts = [...attempts].sort((a, b) => a.completedAt - b.completedAt);
 
+  const needsTest1Fallback = sortedAttempts.some(
+    (attempt) => attempt.answers && !customQuestionsMap[attempt.testId]
+  );
+  const fallbackTest1Questions = needsTest1Fallback ? await loadTest1Questions() : [];
+
   sortedAttempts.forEach((attempt) => {
     if (!attempt.answers) return;
-    const questions = customQuestionsMap[attempt.testId] || TEST_1_QUESTIONS;
+    const questions = customQuestionsMap[attempt.testId] || fallbackTest1Questions;
     const testMeta = tests.find((t) => t.id === attempt.testId);
     const testTitle = attempt.testTitle || testMeta?.title || `Đề ${attempt.testId}`;
 

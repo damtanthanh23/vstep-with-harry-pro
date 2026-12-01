@@ -203,7 +203,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
       return (
         <span
           className={`inline-flex items-center gap-1 rounded-xl font-extrabold shrink-0 whitespace-nowrap bg-[#E5F9D6] dark:bg-emerald-950/60 border border-[#58CC02]/60 text-[#2B6601] dark:text-emerald-300 ${
-            compact ? 'px-2.5 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+            compact ? 'px-2.5 py-0.5 text-xs' : 'px-2.5 py-1 text-[11px]'
           }`}
           title="Đề thi đã được gắn đầy đủ file Audio MP3 chuẩn cho phần thi Listening"
         >
@@ -222,7 +222,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
             onEditTest(test.id);
           }}
           className={`inline-flex items-center gap-1 rounded-xl font-extrabold shrink-0 whitespace-nowrap bg-[#FFF4E5] dark:bg-amber-950/70 border border-[#FF9600] text-[#D97706] dark:text-amber-300 hover:bg-amber-100 transition-colors cursor-pointer ${
-            compact ? 'px-2.5 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+            compact ? 'px-2.5 py-0.5 text-xs' : 'px-2.5 py-1 text-[11px]'
           }`}
           title="Bấm để mở trình quản lý đề và gắn thêm file Audio MP3 cho đề thi này"
         >
@@ -235,7 +235,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-xl font-extrabold shrink-0 whitespace-nowrap bg-[#FFF4E5] dark:bg-amber-950/60 border border-[#FF9600]/60 text-[#D97706] dark:text-amber-300 ${
-          compact ? 'px-2.5 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+          compact ? 'px-2.5 py-0.5 text-xs' : 'px-2.5 py-1 text-[11px]'
         }`}
         title="Đề thi này đang chờ Giáo viên cập nhật đủ file Audio MP3"
       >
@@ -286,14 +286,14 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
             )}
 
             {isPinned && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFF3D6] dark:bg-amber-950/80 border border-[#FFC800] text-[#B8860B] dark:text-amber-300 text-[10px] font-black shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFF3D6] dark:bg-amber-950/80 border border-[#FFC800] text-[#B8860B] dark:text-amber-300 text-xs font-black shrink-0 whitespace-nowrap">
                 <Pin className="h-2.5 w-2.5 fill-[#FFC800] text-[#E5B400]" />
                 <span>Ghim</span>
               </span>
             )}
 
             <span
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold border shrink-0 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-extrabold border shrink-0 whitespace-nowrap ${
                 isDraft
                   ? 'bg-amber-100/90 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
                   : 'bg-[#E5F9D6] dark:bg-emerald-950/50 border-[#58CC02]/50 dark:border-emerald-800 text-[#2B6601] dark:text-emerald-300'
@@ -308,7 +308,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
               <button
                 type="button"
                 onClick={() => onPublishDraftTest(test.id)}
-                className="btn-duo-green inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-black text-white shrink-0 whitespace-nowrap"
+                className="btn-duo-green inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-black text-white shrink-0 whitespace-nowrap"
               >
                 <CheckCircle2 className="h-2.5 w-2.5" />
                 <span>Xuất bản</span>
@@ -439,7 +439,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
               onClick={() => onOpenVocabForTest(test.id)}
               className="h-9 w-9 rounded-2xl border-2 border-[#CE82FF] border-b-4 border-b-[#A560E8] bg-[#F3E5FF]/60 dark:bg-purple-950/40 text-[#A560E8] dark:text-purple-300 hover:bg-[#F3E5FF] active:border-b-0 active:translate-y-1 flex items-center justify-center transition-all cursor-pointer"
               title="Từ vựng của đề này"
-            >
+             aria-label="Từ vựng của đề này">
               <Layers className="h-4 w-4" />
             </button>
 
@@ -456,7 +456,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                         : 'border-slate-200 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-amber-600'
                     }`}
                     title={isPinned ? 'Bỏ ghim đề này' : 'Ghim đề này lên đầu'}
-                  >
+                   aria-label={isPinned ? 'Bỏ ghim đề này' : 'Ghim đề này lên đầu'}>
                     <Pin className="h-3.5 w-3.5" />
                   </button>
                 )}
@@ -466,7 +466,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                   onClick={onMovePrev}
                   className="h-9 w-9 rounded-2xl border-2 border-slate-200 border-b-4 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#58CC02] hover:text-[#3C8C02] active:border-b-0 active:translate-y-1 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-all cursor-pointer"
                   title="Đưa đề lên trên"
-                >
+                 aria-label="Đưa đề lên trên">
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>
                 <button
@@ -475,7 +475,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                   onClick={onMoveNext}
                   className="h-9 w-9 rounded-2xl border-2 border-slate-200 border-b-4 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#58CC02] hover:text-[#3C8C02] active:border-b-0 active:translate-y-1 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-all cursor-pointer"
                   title="Đưa đề xuống dưới"
-                >
+                 aria-label="Đưa đề xuống dưới">
                   <ArrowDown className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -487,7 +487,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onEditTest(test.id)}
                 className="h-9 w-9 rounded-2xl border-2 border-slate-200 border-b-4 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-[#1CB0F6] hover:border-[#1CB0F6] hover:border-b-[#1899D6] active:border-b-0 active:translate-y-1 flex items-center justify-center transition-all cursor-pointer"
                 title="Chỉnh sửa bộ đề"
-              >
+               aria-label="Chỉnh sửa bộ đề">
                 <Edit3 className="h-3.5 w-3.5" />
               </button>
             )}
@@ -497,7 +497,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onRequestDeleteTest(test.id, test.title)}
                 className="h-9 w-9 rounded-2xl border-2 border-slate-200 border-b-4 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-[#FF4B4B] hover:border-[#FF4B4B] hover:border-b-[#EA2B2B] active:border-b-0 active:translate-y-1 flex items-center justify-center transition-all cursor-pointer"
                 title="Xóa bộ đề (Đếm ngược 3s)"
-              >
+               aria-label="Xóa bộ đề (Đếm ngược 3s)">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             )}
@@ -507,7 +507,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onOpenHistory(test.id)}
                 className="h-9 w-9 rounded-2xl border-2 border-slate-200 border-b-4 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-[#58CC02] hover:border-[#58CC02] hover:border-b-[#46A302] active:border-b-0 active:translate-y-1 flex items-center justify-center transition-all cursor-pointer"
                 title="Xem lịch sử làm bài của đề này"
-              >
+               aria-label="Xem lịch sử làm bài của đề này">
                 <Clock className="h-3.5 w-3.5" />
               </button>
             )}
@@ -547,7 +547,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
               <button
                 type="button"
                 onClick={() => onPublishDraftTest(test.id)}
-                className="btn-duo-green inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-black text-white shrink-0"
+                className="btn-duo-green inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-black text-white shrink-0"
               >
                 <CheckCircle2 className="h-3 w-3" />
                 <span>Xuất bản</span>
@@ -606,7 +606,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                         : 'border-slate-200 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-amber-600'
                     }`}
                     title={isPinned ? 'Bỏ ghim đề này' : 'Ghim đề này lên đầu danh sách'}
-                  >
+                   aria-label={isPinned ? 'Bỏ ghim đề này' : 'Ghim đề này lên đầu danh sách'}>
                     <Pin className="h-3.5 w-3.5" />
                   </button>
                 )}
@@ -616,7 +616,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                   onClick={onMovePrev}
                   className="h-8 w-8 rounded-xl border-2 border-slate-200 border-b-3 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#58CC02] hover:text-[#3C8C02] active:border-b-0 active:translate-y-0.5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-all cursor-pointer"
                   title="Di chuyển đề lên trước"
-                >
+                 aria-label="Di chuyển đề lên trước">
                   <ArrowLeft className="h-3.5 w-3.5" />
                 </button>
                 <button
@@ -625,7 +625,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                   onClick={onMoveNext}
                   className="h-8 w-8 rounded-xl border-2 border-slate-200 border-b-3 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#58CC02] hover:text-[#3C8C02] active:border-b-0 active:translate-y-0.5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-all cursor-pointer"
                   title="Di chuyển đề ra sau"
-                >
+                 aria-label="Di chuyển đề ra sau">
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </>
@@ -637,7 +637,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onEditTest(test.id)}
                 className="h-8 w-8 rounded-xl border-2 border-slate-200 border-b-3 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-[#1CB0F6] hover:border-[#1CB0F6] hover:border-b-[#1899D6] active:border-b-0 active:translate-y-0.5 flex items-center justify-center transition-all cursor-pointer"
                 title="Chỉnh sửa bộ đề"
-              >
+               aria-label="Chỉnh sửa bộ đề">
                 <Edit3 className="h-3.5 w-3.5" />
               </button>
             )}
@@ -647,7 +647,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onRequestDeleteTest(test.id, test.title)}
                 className="h-8 w-8 rounded-xl border-2 border-slate-200 border-b-3 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-[#FF4B4B] hover:border-[#FF4B4B] hover:border-b-[#EA2B2B] active:border-b-0 active:translate-y-0.5 flex items-center justify-center transition-all cursor-pointer"
                 title="Xóa bộ đề (Đếm ngược 3s)"
-              >
+               aria-label="Xóa bộ đề (Đếm ngược 3s)">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             )}
@@ -657,7 +657,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 onClick={() => onOpenHistory(test.id)}
                 className="h-8 w-8 rounded-xl border-2 border-slate-200 border-b-3 border-b-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-[#58CC02] hover:border-[#58CC02] hover:border-b-[#46A302] active:border-b-0 active:translate-y-0.5 flex items-center justify-center transition-all cursor-pointer"
                 title="Xem lịch sử làm bài của đề này"
-              >
+               aria-label="Xem lịch sử làm bài của đề này">
                 <Clock className="h-3.5 w-3.5" />
               </button>
             )}

@@ -350,8 +350,7 @@ export const ImageUploaderCard: React.FC<ImageUploaderCardProps> = ({
                 alt="Hình minh họa đề thi LanguageCert"
                 onError={() => setImgLoadError(true)}
                 onClick={() => setIsZoomOpen(true)}
-                className="mx-auto max-h-56 w-auto rounded-xl object-contain shadow-xs cursor-zoom-in transition-transform duration-200 group-hover:scale-[1.01]"
-              />
+                className="mx-auto max-h-56 w-auto rounded-xl object-contain shadow-xs cursor-zoom-in transition-transform duration-200 group-hover:scale-[1.01]" loading="lazy" decoding="async" />
             ) : (
               <div className="py-6 px-4 text-center space-y-2">
                 <AlertCircle className="h-7 w-7 text-rose-500 mx-auto" />
@@ -579,14 +578,13 @@ export const ImageUploaderCard: React.FC<ImageUploaderCardProps> = ({
               type="button"
               onClick={() => setIsZoomOpen(false)}
               className="absolute top-4 right-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg hover:bg-slate-900 transition-colors cursor-pointer"
-            >
+             aria-label="Đóng cửa sổ">
               <X className="h-5 w-5" />
             </button>
             <img
               src={imageUrl}
               alt="Phóng to"
-              className="max-h-[80vh] w-auto rounded-2xl object-contain mx-auto"
-            />
+              className="max-h-[80vh] w-auto rounded-2xl object-contain mx-auto" loading="lazy" decoding="async" />
             {caption && (
               <div className="p-3 text-center text-xs font-bold text-slate-700">{caption}</div>
             )}

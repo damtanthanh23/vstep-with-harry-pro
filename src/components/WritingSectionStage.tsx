@@ -485,7 +485,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               WRITING
             </h2>
             <span
-              className={`rounded-lg px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+              className={`rounded-lg px-2 py-0.5 text-xs font-black uppercase tracking-wider ${
                 mode === 'exam'
                   ? 'bg-rose-600 text-white'
                   : 'bg-[#8438C8] text-white'
@@ -527,7 +527,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                   onClick={() => setIsTaskTimerRunning((prev) => !prev)}
                   className="p-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-slate-700 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-slate-700 cursor-pointer"
                   title={isTaskTimerRunning ? 'Tạm dừng đồng hồ Task' : 'Tiếp tục đếm ngược'}
-                >
+                 aria-label={isTaskTimerRunning ? 'Tạm dừng đồng hồ Task' : 'Tiếp tục đếm ngược'}>
                   {isTaskTimerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                 </button>
                 <button
@@ -535,7 +535,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                   onClick={handleResetTaskTimer}
                   className="p-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 border border-purple-200 dark:border-slate-700 cursor-pointer"
                   title="Đặt lại đồng hồ Task này"
-                >
+                 aria-label="Đặt lại đồng hồ Task này">
                   <RotateCcw className="h-3 w-3" />
                 </button>
               </div>
@@ -615,8 +615,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               <img
                 src={task.imageUrl}
                 alt={task.imageCaption || task.title}
-                className="mx-auto max-h-60 w-auto rounded-xl object-contain"
-              />
+                className="mx-auto max-h-60 w-auto rounded-xl object-contain" loading="lazy" decoding="async" />
               {task.imageCaption && (
                 <p className="mt-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 italic">
                   {task.imageCaption}
@@ -660,7 +659,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                     .filter((pt) => pt.trim().length > 0)
                     .map((pt, i) => (
                       <li key={i} className="flex items-start gap-2">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-lime-100 dark:bg-lime-900 text-[10px] font-black text-[#2E7D32] dark:text-lime-200 mt-0.5">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-lime-100 dark:bg-lime-900 text-xs font-black text-[#2E7D32] dark:text-lime-200 mt-0.5">
                           {i + 1}
                         </span>
                         <span className="font-medium">{pt}</span>
@@ -715,7 +714,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                       <Sparkles className="h-4 w-4 text-[#A560E8]" />
                       Bài viết mẫu chuẩn VSTEP (Sample Answer)
                     </span>
-                    <span className="rounded-md bg-[#CE82FF]/30 px-2 py-0.5 text-[10px] font-mono text-[#8438C8]">
+                    <span className="rounded-md bg-[#CE82FF]/30 px-2 py-0.5 text-xs font-mono text-[#8438C8]">
                       B2 – C1 Band
                     </span>
                   </div>
@@ -746,7 +745,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                     disabled={isCoaching}
                     className="btn-duo-purple inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer disabled:opacity-60"
                     title="Chấm thử ngay bài viết Task này theo 4 tiêu chí VSTEP kèm sửa lỗi câu & bài mẫu nâng band"
-                  >
+                   aria-label="Chấm thử ngay bài viết Task này theo 4 tiêu chí VSTEP kèm sửa lỗi câu & bài mẫu nâng band">
                     {isCoaching ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -832,7 +831,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                   <div className="space-y-2 pt-1">
                     {activePhraseBank.map((cat, cIdx) => (
                       <div key={cIdx} className="space-y-1">
-                        <div className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-500 dark:text-slate-400">
                           <span className="px-1.5 py-0.5 rounded bg-purple-200/70 dark:bg-purple-900 text-[#8438C8] dark:text-purple-200">
                             {cat.band}
                           </span>
@@ -846,14 +845,14 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                               onClick={() => handleInsertPhrase(p.en)}
                               className="group inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-purple-100/70 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 px-2.5 py-1.5 text-left text-[11px] transition-all cursor-pointer shadow-2xs"
                               title={`Chèn mẫu câu: "${p.en.trim()}"`}
-                            >
+                             aria-label={`Chèn mẫu câu: "${p.en.trim()}"`}>
                               <PlusCircle className="h-3.5 w-3.5 text-[#A560E8] shrink-0 group-hover:scale-110 transition-transform" />
                               <div>
                                 <span className="font-bold text-slate-800 dark:text-slate-100 block leading-snug">
                                   {p.en.trim().slice(0, 62)}
                                   {p.en.trim().length > 62 ? '...' : ''}
                                 </span>
-                                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
                                   {p.vi}
                                 </span>
                               </div>
@@ -892,7 +891,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               <div className="rounded-3xl border-2 border-[#CE82FF] border-b-4 border-b-[#A560E8] bg-purple-50/50 dark:bg-purple-950/30 p-4 sm:p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-200/80 dark:border-purple-800/80 pb-3">
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-[#8438C8] dark:text-purple-300 flex items-center gap-1.5">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#8438C8] dark:text-purple-300 flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-[#A560E8]" />
                       KẾT QUẢ CHẤM THỬ AI — WRITING TASK {task.partNumber}
                     </span>
@@ -902,7 +901,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="rounded-2xl bg-white dark:bg-slate-900 border-2 border-[#CE82FF] px-3.5 py-2 text-center">
-                      <span className="block text-[10px] font-black uppercase text-slate-400">
+                      <span className="block text-xs font-black uppercase text-slate-400">
                         Điểm dự kiến
                       </span>
                       <span className="font-mono text-lg font-black text-[#8438C8] dark:text-purple-300 tabular-nums">
@@ -910,7 +909,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                       </span>
                     </div>
                     <div className="rounded-2xl bg-[#8438C8] text-white px-3.5 py-2 text-center">
-                      <span className="block text-[10px] font-black uppercase opacity-80">
+                      <span className="block text-xs font-black uppercase opacity-80">
                         Trình độ
                       </span>
                       <span className="font-mono text-lg font-black tabular-nums">
@@ -960,7 +959,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                           style={{ width: `${Math.min(100, Math.round((c.val / 3) * 100))}%` }}
                         />
                       </div>
-                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
                         {c.vi}
                       </span>
                     </div>
@@ -1062,7 +1061,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                             setTimeout(() => setCopiedUpgradedSample(false), 2000);
                           }}
                           className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
-                        >
+                         aria-label="Sao chép nội dung">
                           {copiedUpgradedSample ? (
                             <>
                               <Check className="h-3.5 w-3.5 text-emerald-600" />

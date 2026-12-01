@@ -120,7 +120,7 @@ export const AdminFeedbackModal: React.FC<AdminFeedbackModalProps> = ({
               type="button"
               onClick={onClose}
               className="btn-duo-white rounded-xl p-2 text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
+             aria-label="Đóng cửa sổ">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -225,7 +225,7 @@ export const AdminFeedbackModal: React.FC<AdminFeedbackModalProps> = ({
                       onClick={() => deleteFeedbackReport(item.id)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
                       title="Xóa thông báo này"
-                    >
+                     aria-label="Xóa thông báo này">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>

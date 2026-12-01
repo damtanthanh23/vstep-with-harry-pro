@@ -13,7 +13,7 @@ import {
   Award,
 } from 'lucide-react';
 import { TestMetadata, ExamSection, Question } from '../../types/exam';
-import { TEST_1_QUESTIONS } from '../../data/test1Data';
+import { loadTest1Questions, getCachedTest1Questions } from '../../data/test1Loader';
 import { examAudioManager } from '../../utils/audioManager';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from '../QuickSaveVocabModal';
 import { GlobalSelectionDictionaryPopover } from '../GlobalSelectionDictionaryPopover';
@@ -228,13 +228,30 @@ export const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
   };
 
   const activeTestObj = tests.find((t) => t.id === selectedTestId) || tests[0];
+  const [fallbackTest1Questions, setFallbackTest1Questions] = useState<Question[]>(
+    () => getCachedTest1Questions() || []
+  );
+
+  useEffect(() => {
+    const needsFallback = !activeTestObj?.questions || activeTestObj.questions.length === 0;
+    if (!needsFallback || fallbackTest1Questions.length > 0) return;
+    let cancelled = false;
+    loadTest1Questions()
+      .then((qs) => {
+        if (!cancelled) setFallbackTest1Questions(qs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTestObj, fallbackTest1Questions.length]);
 
   const testQuestions: Question[] = useMemo(() => {
     if (activeTestObj?.questions && activeTestObj.questions.length > 0) {
       return activeTestObj.questions;
     }
-    return TEST_1_QUESTIONS;
-  }, [activeTestObj]);
+    return fallbackTest1Questions;
+  }, [activeTestObj, fallbackTest1Questions]);
 
   // Extract distinct listening scripts for the selected part
   const partScripts = useMemo(() => {
@@ -601,7 +618,7 @@ export const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
                       }
                       className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 text-xs font-black hover:bg-emerald-200 transition-colors cursor-pointer"
                       title="Bấm để lưu từ này vào Flashcard SRS"
-                    >
+                     aria-label="Bấm để lưu từ này vào Flashcard SRS">
                       <span>{token.cleanWord}</span>
                       <BookmarkPlus className="h-3 w-3" />
                     </button>

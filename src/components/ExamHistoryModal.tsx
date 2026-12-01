@@ -286,7 +286,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
             onClick={onClose}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
             title="Đóng"
-          >
+           aria-label="Đóng">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -424,7 +424,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                       <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                         <span>Biểu Đồ Xu Hướng Điểm Số Theo Lần Thi</span>
                         {selectedTestFilter !== 'ALL' && (
-                          <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 text-[10px] font-black">
+                          <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 text-xs font-black">
                             Riêng đề này
                           </span>
                         )}
@@ -584,7 +584,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                               x={padLeft - 8}
                               y={y + 4}
                               textAnchor="end"
-                              className="fill-slate-400 dark:fill-slate-500 text-[10px] font-bold"
+                              className="fill-slate-400 dark:fill-slate-500 text-xs font-bold"
                             >
                               {label}
                             </text>
@@ -594,7 +594,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                                 y={y - 4}
                                 textAnchor="end"
                                 fill={color}
-                                className="text-[9px] font-black"
+                                className="text-xs font-black"
                               >
                                 Chuẩn {badge}
                               </text>
@@ -650,7 +650,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                               x={pt.x}
                               y={svgHeight - 10}
                               textAnchor="middle"
-                              className="fill-slate-500 dark:fill-slate-400 text-[10px] font-extrabold"
+                              className="fill-slate-500 dark:fill-slate-400 text-xs font-extrabold"
                             >
                               Lần {pt.attemptNumber}
                             </text>
@@ -749,14 +749,14 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             )}
 
                             {attempt.aiWritingEvaluation && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 text-[10px] font-black border border-purple-200 dark:border-purple-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 text-xs font-black border border-purple-200 dark:border-purple-800">
                                 <Sparkles className="w-3 h-3" />
                                 Đã chấm AI Writing
                               </span>
                             )}
 
                             {attempt.aiSpeakingEvaluation && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-[10px] font-black border border-amber-200 dark:border-amber-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-xs font-black border border-amber-200 dark:border-amber-800">
                                 <Sparkles className="w-3 h-3" />
                                 Đã chấm AI Speaking
                               </span>
@@ -764,7 +764,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
 
                             {typeof attempt.tabSwitchCount === 'number' &&
                               attempt.tabSwitchCount > 0 && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-black border border-rose-200 dark:border-rose-800">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-xs font-black border border-rose-200 dark:border-rose-800">
                                   <AlertTriangle className="w-3 h-3" />
                                   Rời tab: {attempt.tabSwitchCount} lần
                                 </span>
@@ -818,7 +818,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             <Headphones className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="text-[10px] font-bold text-slate-400 uppercase">
+                            <div className="text-xs font-bold text-slate-400 uppercase">
                               Listening
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">
@@ -832,7 +832,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             <BookOpen className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="text-[10px] font-bold text-slate-400 uppercase">
+                            <div className="text-xs font-bold text-slate-400 uppercase">
                               Reading
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">
@@ -846,7 +846,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             <PenTool className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="text-[10px] font-bold text-slate-400 uppercase">
+                            <div className="text-xs font-bold text-slate-400 uppercase">
                               Writing
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">
@@ -862,7 +862,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             <Mic className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="text-[10px] font-bold text-slate-400 uppercase">
+                            <div className="text-xs font-bold text-slate-400 uppercase">
                               Speaking
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">

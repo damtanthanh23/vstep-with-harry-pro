@@ -254,7 +254,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="active:translate-y-0.5 transition-all cursor-pointer"
               title="Về đầu trang"
-            >
+             aria-label="Về đầu trang">
               <UkFlagLogo size="md" className="h-11 w-11" />
             </button>
             <div>
@@ -262,7 +262,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white leading-none">
                   VSTEP <span className="text-[#58CC02]">Tutor</span>
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8] dark:bg-lime-950/80 px-2 py-0.5 text-[10px] font-black text-[#2B6601] dark:text-[#78E014] border border-[#58CC02]/40">
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-[#D7FFB8] dark:bg-lime-950/80 px-2 py-0.5 text-xs font-black text-[#2B6601] dark:text-[#78E014] border border-[#58CC02]/40">
                   Luyện thi VSTEP B1-B2-C1
                 </span>
               </div>
@@ -328,7 +328,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <Bell className="h-4 w-4 text-[#3C8C02] dark:text-[#78E014] shrink-0" />
                 <span className="hidden xl:inline">Hòm thư Admin</span>
                 {unreadFeedbackCount > 0 && (
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-[10px] font-black text-white tabular-nums">
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-xs font-black text-white tabular-nums">
                     {unreadFeedbackCount}
                   </span>
                 )}
@@ -505,10 +505,13 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <div className="relative mx-auto max-w-md lg:max-w-none">
                   <div className="relative overflow-hidden rounded-3xl border-2 border-slate-200/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-xl aspect-4/5">
                     <img
-                      src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=85"
+                      src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=70"
                       alt="Sinh viên và học viên cao học luyện thi VSTEP B1-B2-C1 trên máy tính"
+                      width={800}
+                      height={1000}
                       className="h-full w-full object-cover object-center"
                       loading="eager"
+                      decoding="async"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-900/15 to-transparent" />
 
@@ -529,7 +532,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       <Award className="h-6 w-6" />
                     </div>
                     <div>
-                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                         Quy đổi thang điểm 10
                       </div>
                       <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tabular-nums">
@@ -591,7 +594,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 {/* Left: Chứng chỉ VSTEP là gì + Hình ảnh Chứng chỉ thật */}
                 <div className="lg:col-span-5 rounded-3xl bg-amber-50/60 dark:bg-slate-800/60 border-2 border-amber-200 dark:border-slate-700 p-5 space-y-4">
                   <div>
-                    <span className="inline-block rounded-lg bg-[#58CC02] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white mb-1.5">
+                    <span className="inline-block rounded-lg bg-[#58CC02] px-2.5 py-0.5 text-xs md:text-[10px] font-black uppercase tracking-wider text-white mb-1.5">
                       Khung năng lực ngoại ngữ 6 bậc Việt Nam
                     </span>
                     <h3 className="text-xl font-black text-slate-900 dark:text-white">
@@ -607,8 +610,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       src="/assets/aistudio/image_23333a94.png"
                       alt="Mẫu Chứng chỉ Ngoại ngữ VSTEP chuẩn Bộ Giáo dục và Đào tạo"
                       className="w-full h-auto object-contain"
-                      loading="lazy"
-                    />
+                      loading="lazy" decoding="async" width={800} height={560} />
                   </div>
                   <p className="text-[11px] text-center font-bold text-slate-500 dark:text-slate-400">
                     Mẫu Chứng chỉ VSTEP thực tế (Cấp kèm trên hệ thống sau khi hoàn thành bài thi đạt ≥ 4.0/10)
@@ -770,7 +772,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       onClick={() => scrollCarousel(verbCarouselRef, 'left')}
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-orange-400 hover:text-orange-600 shadow-2xs transition-colors cursor-pointer"
                       title="Cuộn sang trái"
-                    >
+                     aria-label="Cuộn sang trái">
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                     <button
@@ -778,7 +780,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       onClick={() => scrollCarousel(verbCarouselRef, 'right')}
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-orange-400 hover:text-orange-600 shadow-2xs transition-colors cursor-pointer"
                       title="Cuộn sang phải"
-                    >
+                     aria-label="Cuộn sang phải">
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -814,12 +816,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             ))}
                             <circle cx="117" cy="16" r="8" fill="none" stroke="#EA580C" strokeWidth="2" />
                             <line x1="117" y1="6" x2="117" y2="26" stroke="#EA580C" strokeWidth="2" />
-                            <text x="117" y="34" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="117" y="34" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               now
                             </text>
                           </svg>
                         </div>
-                        <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
+                        <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
                           11
                         </span>
                       </div>
@@ -868,12 +870,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             <rect x="35" y="13" width="58" height="10" rx="5" fill="#FDBA74" />
                             <circle cx="64" cy="18" r="5" fill="#EA580C" stroke="#FFFFFF" strokeWidth="2" />
                             <line x1="128" y1="10" x2="128" y2="26" stroke="#DC2626" strokeWidth="2" />
-                            <text x="128" y="34" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="128" y="34" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               now
                             </text>
                           </svg>
                         </div>
-                        <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
+                        <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
                           12
                         </span>
                       </div>
@@ -919,15 +921,15 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             <rect x="44" y="12" width="84" height="8" rx="4" fill="#FDBA74" />
                             <circle cx="44" cy="16" r="5" fill="#EA580C" stroke="#FFFFFF" strokeWidth="1.5" />
                             <line x1="128" y1="8" x2="128" y2="24" stroke="#DC2626" strokeWidth="2" />
-                            <text x="44" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="44" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               since
                             </text>
-                            <text x="128" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="128" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               now
                             </text>
                           </svg>
                         </div>
-                        <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
+                        <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
                           13
                         </span>
                       </div>
@@ -976,18 +978,18 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             <circle cx="42" cy="16" r="5" fill="#EA580C" stroke="#FFFFFF" strokeWidth="1.5" />
                             <circle cx="88" cy="16" r="5" fill="#EA580C" stroke="#FFFFFF" strokeWidth="1.5" />
                             <line x1="132" y1="8" x2="132" y2="24" stroke="#DC2626" strokeWidth="2" />
-                            <text x="42" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="42" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               1
                             </text>
-                            <text x="88" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="88" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               2
                             </text>
-                            <text x="132" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="132" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               now
                             </text>
                           </svg>
                         </div>
-                        <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
+                        <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
                           14
                         </span>
                       </div>
@@ -1038,12 +1040,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             <polyline points="182,11 189,16 182,21" fill="none" stroke="#EA580C" strokeWidth="2" />
                             <line x1="115" y1="8" x2="115" y2="24" stroke="#DC2626" strokeWidth="2" />
                             <circle cx="162" cy="16" r="5" fill="#EA580C" stroke="#FFFFFF" strokeWidth="1.5" />
-                            <text x="115" y="33" textAnchor="middle" className="text-[9px] font-bold fill-slate-700 dark:fill-slate-300">
+                            <text x="115" y="33" textAnchor="middle" className="text-xs font-bold fill-slate-700 dark:fill-slate-300">
                               now
                             </text>
                           </svg>
                         </div>
-                        <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
+                        <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-orange-700/70 dark:text-orange-300 tabular-nums">
                           15
                         </span>
                       </div>
@@ -1099,7 +1101,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       onClick={() => scrollCarousel(clauseCarouselRef, 'left')}
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-700 shadow-2xs transition-colors cursor-pointer"
                       title="Cuộn sang trái"
-                    >
+                     aria-label="Cuộn sang trái">
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                     <button
@@ -1107,7 +1109,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       onClick={() => scrollCarousel(clauseCarouselRef, 'right')}
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-700 shadow-2xs transition-colors cursor-pointer"
                       title="Cuộn sang phải"
-                    >
+                     aria-label="Cuộn sang phải">
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -1177,11 +1179,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                           </div>
                           <div className="relative z-10 text-center pb-1">
                             <div className="mx-auto w-36 h-3 border-b-2 border-l-2 border-[#059669] rounded-bl-xl" />
-                            <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 mt-1 block">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-1 block">
                               Cấu trúc câu phức B1
                             </span>
                           </div>
-                          <span className="absolute bottom-1.5 right-2.5 text-[10px] font-bold text-emerald-800/70 dark:text-emerald-300 tabular-nums">
+                          <span className="absolute bottom-1.5 right-2.5 text-xs font-bold text-emerald-800/70 dark:text-emerald-300 tabular-nums">
                             {card.num}
                           </span>
                         </div>
@@ -1285,8 +1287,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <div className="lg:col-span-5">
                     <div className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-md aspect-4/3">
                       <img
-                        src="https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1000&q=85"
+                        src="https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=75"
                         alt="Sinh viên luyện nghe VSTEP tiếng Anh"
+                        width={800}
+                        height={600}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
@@ -1374,7 +1380,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
                       <div className="rounded-xl bg-white dark:bg-slate-900 p-3.5 border border-slate-200 dark:border-slate-700 space-y-2 text-xs leading-relaxed">
                         <div className="flex items-center justify-between">
-                          <span className="font-black text-slate-400 uppercase tracking-wider text-[10px]">
+                          <span className="font-black text-slate-400 uppercase tracking-wider text-xs">
                             Transcript có đánh dấu bằng chứng VSTEP
                           </span>
                           <button
@@ -1420,11 +1426,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border-2 border-slate-200 dark:border-slate-700 p-5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                         <div className="rounded-xl bg-white dark:bg-slate-900 p-3.5 border border-slate-200 dark:border-slate-700 space-y-2 leading-relaxed text-slate-700 dark:text-slate-300">
-                          <div className="text-[10px] font-black uppercase tracking-wider text-[#2B6601] dark:text-[#78E014]">
+                          <div className="text-xs font-black uppercase tracking-wider text-[#2B6601] dark:text-[#78E014]">
                             Reading Passage 1 · Bài đọc (Cột trái)
                           </div>
                           <p>
-                            <span className="inline-flex items-center rounded bg-lime-100 dark:bg-lime-950 px-1.5 py-0.5 text-[10px] font-black text-[#2B6601] dark:text-[#78E014] mr-1">
+                            <span className="inline-flex items-center rounded bg-lime-100 dark:bg-lime-950 px-1.5 py-0.5 text-xs font-black text-[#2B6601] dark:text-[#78E014] mr-1">
                               [Đoạn 1]
                             </span>
                             In the world of birds, bill design is a prime example of{' '}
@@ -1432,7 +1438,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                               evolutionary fine-tuning
                             </u>
                             .{' '}
-                            <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded border-2 border-slate-800 dark:border-slate-200 bg-slate-900 text-white font-mono text-[10px] font-black">
+                            <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded border-2 border-slate-800 dark:border-slate-200 bg-slate-900 text-white font-mono text-xs font-black">
                               [B]
                             </span>{' '}
                             Two species of <u className="font-black">these</u> finches reside in the evergreen forests...
@@ -1440,7 +1446,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                         </div>
 
                         <div className="rounded-xl bg-white dark:bg-slate-900 p-3.5 border border-slate-200 dark:border-slate-700 space-y-2">
-                          <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          <div className="text-xs font-black uppercase tracking-wider text-slate-400">
                             Question 2 · Từ vựng gạch chân (Cột phải)
                           </div>
                           <p className="font-bold text-slate-800 dark:text-slate-100">
@@ -1484,8 +1490,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <div className="lg:col-span-5">
                     <div className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-md aspect-4/3">
                       <img
-                        src="https://images.unsplash.com/photo-1513258496099-48168024aec0?auto=format&fit=crop&w=1000&q=85"
+                        src="https://images.unsplash.com/photo-1513258496099-48168024aec0?auto=format&fit=crop&w=800&q=75"
                         alt="Sinh viên luyện đọc hiểu VSTEP"
+                        width={800}
+                        height={600}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
@@ -1506,8 +1516,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <div className="lg:col-span-5">
                     <div className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-md aspect-4/3">
                       <img
-                        src="https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=1000&q=85"
+                        src="https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=800&q=75"
                         alt="Sinh viên thực hành viết luận Writing VSTEP"
+                        width={800}
+                        height={600}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
@@ -1536,7 +1550,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                             key={crit.label}
                             className="rounded-xl bg-white dark:bg-slate-900 p-2.5 border border-slate-200 dark:border-slate-700 text-center"
                           >
-                            <div className="text-[10px] font-bold text-slate-500 truncate">
+                            <div className="text-xs font-bold text-slate-500 truncate">
                               {crit.label}
                             </div>
                             <div className="text-sm font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">
@@ -1628,8 +1642,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <div className="lg:col-span-5">
                     <div className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shadow-md aspect-4/3">
                       <img
-                        src="https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1000&q=85"
+                        src="https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=75"
                         alt="Nhóm sinh viên thảo luận kết quả thi VSTEP"
+                        width={800}
+                        height={600}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />

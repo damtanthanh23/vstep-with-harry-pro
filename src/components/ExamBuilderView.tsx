@@ -64,15 +64,20 @@ import {
   SAMPLE_VSTEP_SPEAKING_TASKS,
   EMPTY_SPEAKING_SUBMISSION,
 } from '../types/speaking';
-import { TEST_1_QUESTIONS } from '../data/test1Data';
-import { JsonImportModal } from './JsonImportModal';
-import { AiPdfUploadModal } from './AiPdfUploadModal';
+import { loadTest1Questions, getCachedTest1Questions } from '../data/test1Loader';
+import { LazyModalSkeleton } from './LazyLoadFallback';
 import { ImageUploaderCard } from './ImageUploaderCard';
 import { QuestionStage } from './QuestionStage';
 import { WritingSectionStage } from './WritingSectionStage';
 import { SpeakingSectionStage } from './SpeakingSectionStage';
 import { ImageZoomModal } from './ImageZoomModal';
-import { InteractiveTranscriptModal } from './InteractiveTranscriptModal';
+
+const JsonImportModal = React.lazy(() =>
+  import('./JsonImportModal').then((m) => ({ default: m.JsonImportModal }))
+);
+const AiPdfUploadModal = React.lazy(() =>
+  import('./AiPdfUploadModal').then((m) => ({ default: m.AiPdfUploadModal }))
+);
 import {
   saveTestToFirestore,
   createBlankQuestionsTemplate,
@@ -426,11 +431,34 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
       return JSON.parse(JSON.stringify(initialTest.questions));
     }
     if (isEditing) {
-      return JSON.parse(JSON.stringify(TEST_1_QUESTIONS));
+      const cached = getCachedTest1Questions();
+      if (cached && cached.length > 0) {
+        return JSON.parse(JSON.stringify(cached));
+      }
     }
-    // Manual Create Mode -> 100% Blank 52-question template!
+    // Manual Create Mode -> 100% Blank 75-question template!
     return createBlankQuestionsTemplate();
   });
+
+  useEffect(() => {
+    if (
+      isEditing &&
+      (!initialQuestions || initialQuestions.length === 0) &&
+      (!initialTest?.questions || initialTest.questions.length === 0)
+    ) {
+      let cancelled = false;
+      loadTest1Questions()
+        .then((qs) => {
+          if (!cancelled) {
+            setQuestions(JSON.parse(JSON.stringify(qs)));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [isEditing, initialQuestions, initialTest]);
 
   const [writingTasks, setWritingTasks] = useState<WritingTask[]>(() => {
     if (initialTest?.writingTasks && initialTest.writingTasks.length >= 2) {
@@ -1464,8 +1492,9 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
     );
   };
 
-  const handleLoadSampleDemo = () => {
-    setQuestions(JSON.parse(JSON.stringify(TEST_1_QUESTIONS)));
+  const handleLoadSampleDemo = async () => {
+    const sampleQs = await loadTest1Questions();
+    setQuestions(JSON.parse(JSON.stringify(sampleQs)));
     setWritingTasks(JSON.parse(JSON.stringify(SAMPLE_B1_WRITING_TASKS)));
     setSpeakingTasks(JSON.parse(JSON.stringify(SAMPLE_VSTEP_SPEAKING_TASKS)));
     if (!testTitle.trim()) {
@@ -2051,7 +2080,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                         {issue.detail}
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-lg bg-white px-2 py-0.5 text-[10px] font-black border border-slate-200 text-slate-700">
+                    <span className="shrink-0 rounded-lg bg-white px-2 py-0.5 text-xs font-black border border-slate-200 text-slate-700">
                       Tới sửa →
                     </span>
                   </button>
@@ -2140,7 +2169,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                           : 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
                     }`}
-                  >
+                   aria-label="Chọn danh mục đề thi">
                     <Tag className="h-3.5 w-3.5" />
                     <span>{builtinTag}</span>
                   </button>
@@ -2163,7 +2192,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                       type="button"
                       onClick={() => setCategoryTag(cTag)}
                       className="px-3 py-2 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                    >
+                     aria-label="Chọn danh mục đề thi">
                       <Tag className="h-3.5 w-3.5" />
                       <span>{cTag}</span>
                     </button>
@@ -2180,7 +2209,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                           : 'border-purple-100 hover:bg-purple-50 text-purple-600'
                       }`}
                       title={`Đổi tên mục phân loại "${cTag}"`}
-                    >
+                     aria-label={`Đổi tên mục phân loại "${cTag}"`}>
                       <Edit3 className="h-3 w-3" />
                     </button>
                   </div>
@@ -2251,7 +2280,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                 <span className="text-xs font-black text-sky-950 uppercase tracking-wide">
                   Cấu Hình File Nghe (Firebase Cloud Storage: {STORAGE_AUDIO_FOLDER}/)
                 </span>
-                <span className="rounded-lg bg-sky-100 border border-sky-300 px-2 py-0.5 text-[10px] font-black text-sky-900">
+                <span className="rounded-lg bg-sky-100 border border-sky-300 px-2 py-0.5 text-xs font-black text-sky-900">
                   Bucket: {FIREBASE_STORAGE_BUCKET} · Site: {APP_SITE_ID}
                 </span>
                 {isUploadingAudio && (
@@ -2644,7 +2673,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
           <div className="rounded-3xl border-2 border-lime-300 bg-gradient-to-br from-lime-50 to-white p-5 shadow-xs space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#58CC02] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#58CC02] px-2.5 py-0.5 text-xs md:text-[10px] font-black uppercase tracking-wider text-white">
                   <Layers className="h-3 w-3" /> Tương quan 1:1 với Giao diện Thi
                 </span>
                 <h3 className="mt-1.5 text-sm sm:text-base font-black text-slate-900">
@@ -2929,7 +2958,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                           });
                         }}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                      >
+                       aria-label="Xóa mục này">
                         <Trash2 className="h-4 w-4" />
                       </button>
                     )}
@@ -3393,7 +3422,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                                 Câu {relNum} ({q.section} Part {q.partNumber} · Mã #{q.id})
                               </span>
                               {isFocused && (
-                                <span className="rounded-md bg-lime-100 px-2 py-0.5 text-[10px] font-black text-[#46a302]">
+                                <span className="rounded-md bg-lime-100 px-2 py-0.5 text-xs font-black text-[#46a302]">
                                   Đang hiển thị bên phải →
                                 </span>
                               )}
@@ -3710,7 +3739,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                         ? 'bg-white text-slate-900'
                         : 'text-slate-400 hover:text-white'
                     }`}
-                  >
+                   aria-label="Xem giao diện Máy tính">
                     <Monitor className="h-3.5 w-3.5" />
                   </button>
                   <button
@@ -3722,7 +3751,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                         ? 'bg-white text-slate-900'
                         : 'text-slate-400 hover:text-white'
                     }`}
-                  >
+                   aria-label="Xem giao diện Điện thoại">
                     <Smartphone className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -3782,7 +3811,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                 {/* Simulated ExamHeader */}
                 <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-[10px] font-black text-white uppercase">
+                    <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs md:text-[10px] font-black text-white uppercase">
                       {activePartConfig.section}
                     </span>
                     <span className="text-xs font-black text-slate-800 truncate">
@@ -3862,28 +3891,36 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         </div>
       </div>
 
-      {/* JSON Import Modal */}
-      <JsonImportModal
-        isOpen={isJsonModalOpen}
-        onClose={() => setIsJsonModalOpen(false)}
-        onImport={handleImportJson}
-      />
+      {/* JSON Import Modal (Lazy Loaded) */}
+      {isJsonModalOpen && (
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở hộp thoại nhập JSON..." />}>
+          <JsonImportModal
+            isOpen={isJsonModalOpen}
+            onClose={() => setIsJsonModalOpen(false)}
+            onImport={handleImportJson}
+          />
+        </React.Suspense>
+      )}
 
-      {/* AI PDF Extraction Modal */}
-      <AiPdfUploadModal
-        isOpen={isAiPdfModalOpen}
-        onClose={() => setIsAiPdfModalOpen(false)}
-        onExamExtracted={(newTest, newQuestions) => {
-          setTestTitle(newTest.title);
-          if (newTest.subtitle) setTestSubtitle(newTest.subtitle);
-          if (newQuestions && newQuestions.length > 0) {
-            setQuestions(newQuestions);
-          }
-          if (newTest.writingTasks && newTest.writingTasks.length >= 2) {
-            setWritingTasks(newTest.writingTasks);
-          }
-        }}
-      />
+      {/* AI PDF Extraction Modal (Lazy Loaded) */}
+      {isAiPdfModalOpen && (
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở công cụ nhập đề PDF AI..." />}>
+          <AiPdfUploadModal
+            isOpen={isAiPdfModalOpen}
+            onClose={() => setIsAiPdfModalOpen(false)}
+            onExamExtracted={(newTest, newQuestions) => {
+              setTestTitle(newTest.title);
+              if (newTest.subtitle) setTestSubtitle(newTest.subtitle);
+              if (newQuestions && newQuestions.length > 0) {
+                setQuestions(newQuestions);
+              }
+              if (newTest.writingTasks && newTest.writingTasks.length >= 2) {
+                setWritingTasks(newTest.writingTasks);
+              }
+            }}
+          />
+        </React.Suspense>
+      )}
 
       {/* Image / Stimulus Zoom Modal for Preview */}
       <ImageZoomModal card={zoomCard} onClose={() => setZoomCard(null)} />
