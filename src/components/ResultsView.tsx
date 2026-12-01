@@ -45,6 +45,7 @@ import {
   computeAiContentHash,
   getCachedAiEvaluation,
   setCachedAiEvaluation,
+  roundToHalf,
 } from '../utils/scoringEngine';
 import { WritingSubmission, WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import {
@@ -72,7 +73,12 @@ interface ResultsViewProps {
   testTitle?: string;
   writingSubmission?: WritingSubmission;
   writingTasks?: WritingTask[];
-  writingScores?: { task1Score: number; task2Score: number };
+  writingScores?: {
+    task1Score: number;
+    task2Score: number;
+    task1Score10?: number;
+    task2Score10?: number;
+  };
   initialWritingEvaluation?: DetailedWritingEvaluation;
   onWritingGraded?: (
     scores: { task1Score: number; task2Score: number },
@@ -263,16 +269,43 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     const cacheHash = computeAiContentHash(
       `writing_v2::${writingSubmission.task1Text.trim()}::${writingSubmission.task2Text.trim()}`
     );
+    const normalizeWritingEvalScale = (ev: DetailedWritingEvaluation): DetailedWritingEvaluation => {
+      const t1Score10 =
+        typeof ev.task1Score10 === 'number'
+          ? ev.task1Score10
+          : typeof ev.task1Criteria?.score10 === 'number'
+          ? ev.task1Criteria.score10
+          : roundToHalf((ev.task1Score / 12) * 10);
+      const t2Score10 =
+        typeof ev.task2Score10 === 'number'
+          ? ev.task2Score10
+          : typeof ev.task2Criteria?.score10 === 'number'
+          ? ev.task2Criteria.score10
+          : roundToHalf((ev.task2Score / 12) * 10);
+      return {
+        ...ev,
+        task1Score10: t1Score10,
+        task2Score10: t2Score10,
+        vstepWritingScore10:
+          typeof ev.vstepWritingScore10 === 'number'
+            ? ev.vstepWritingScore10
+            : roundToHalf((t1Score10 + t2Score10 * 2) / 3),
+        task1Criteria: { ...ev.task1Criteria, score10: t1Score10 },
+        task2Criteria: { ...ev.task2Criteria, score10: t2Score10 },
+      };
+    };
+
     if (!forceRefresh) {
       const cached = getCachedAiEvaluation<DetailedWritingEvaluation>(cacheHash);
       if (cached && cached.task1Criteria && cached.task2Criteria) {
-        setWritingEvaluation(cached);
+        const normalizedCached = normalizeWritingEvalScale(cached);
+        setWritingEvaluation(normalizedCached);
         onWritingGraded?.(
           {
-            task1Score: cached.task1Score,
-            task2Score: cached.task2Score,
+            task1Score: normalizedCached.task1Score,
+            task2Score: normalizedCached.task2Score,
           },
-          cached
+          normalizedCached
         );
         return;
       }
@@ -297,15 +330,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           aiEval.task1Criteria &&
           aiEval.task2Criteria
         ) {
-          setCachedAiEvaluation(cacheHash, aiEval);
-          setWritingEvaluation(aiEval);
+          const normalizedAiEval = normalizeWritingEvalScale(aiEval);
+          setCachedAiEvaluation(cacheHash, normalizedAiEval);
+          setWritingEvaluation(normalizedAiEval);
           setWritingAiError(null);
           onWritingGraded?.(
             {
-              task1Score: aiEval.task1Score,
-              task2Score: aiEval.task2Score,
+              task1Score: normalizedAiEval.task1Score,
+              task2Score: normalizedAiEval.task2Score,
             },
-            aiEval
+            normalizedAiEval
           );
         }
       } else {
@@ -439,13 +473,47 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   // Effective writing & speaking scores passed into official VSTEP scaling engine
   const effectiveWritingScores = useMemo(() => {
     if (writingSubmission) {
+      const task1Score10 =
+        typeof writingEvaluation.task1Score10 === 'number'
+          ? writingEvaluation.task1Score10
+          : typeof writingEvaluation.task1Criteria?.score10 === 'number'
+          ? writingEvaluation.task1Criteria.score10
+          : roundToHalf((writingEvaluation.task1Score / 12) * 10);
+      const task2Score10 =
+        typeof writingEvaluation.task2Score10 === 'number'
+          ? writingEvaluation.task2Score10
+          : typeof writingEvaluation.task2Criteria?.score10 === 'number'
+          ? writingEvaluation.task2Criteria.score10
+          : roundToHalf((writingEvaluation.task2Score / 12) * 10);
       return {
         task1Score: writingEvaluation.task1Score,
         task2Score: writingEvaluation.task2Score,
+        task1Score10,
+        task2Score10,
       };
     }
-    return writingScores;
-  }, [writingSubmission, writingEvaluation.task1Score, writingEvaluation.task2Score, writingScores]);
+    if (!writingScores) return undefined;
+    return {
+      ...writingScores,
+      task1Score10:
+        typeof writingScores.task1Score10 === 'number'
+          ? writingScores.task1Score10
+          : roundToHalf((writingScores.task1Score / 12) * 10),
+      task2Score10:
+        typeof writingScores.task2Score10 === 'number'
+          ? writingScores.task2Score10
+          : roundToHalf((writingScores.task2Score / 12) * 10),
+    };
+  }, [
+    writingSubmission,
+    writingEvaluation.task1Score,
+    writingEvaluation.task2Score,
+    writingEvaluation.task1Score10,
+    writingEvaluation.task2Score10,
+    writingEvaluation.task1Criteria?.score10,
+    writingEvaluation.task2Criteria?.score10,
+    writingScores,
+  ]);
 
   const effectiveSpeakingScores = useMemo(() => {
     if (speakingSubmission) {
@@ -608,21 +676,22 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       : REVIEW_PARTS;
     return activeParts.map((part) => {
       if (part.section === 'WRITING') {
-        const taskIdx = part.partNumber - 1;
-        const task = writingTasks[taskIdx];
-        const taskScore =
+        const rawScore =
           part.partNumber === 1
             ? effectiveWritingScores?.task1Score ?? 0
             : effectiveWritingScores?.task2Score ?? 0;
-        const maxMarks = task?.marks || 12;
-        const pct = Math.round((taskScore / maxMarks) * 100);
+        const score10 =
+          part.partNumber === 1
+            ? effectiveWritingScores?.task1Score10 ?? roundToHalf((rawScore / 12) * 10)
+            : effectiveWritingScores?.task2Score10 ?? roundToHalf((rawScore / 12) * 10);
+        const pct = Math.round(score10 * 10);
         return {
           id: part.id,
           name: part.label,
           section: 'WRITING',
-          total: maxMarks,
-          correct: taskScore,
-          wrong: maxMarks - taskScore,
+          total: 10,
+          correct: Number(score10.toFixed(1)),
+          wrong: Number(Math.max(0, 10 - score10).toFixed(1)),
           blank: 0,
           percentage: pct,
           statusLabel: pct >= 75 ? 'Xuất sắc (High Pass)' : pct >= 50 ? 'Đạt chuẩn (Pass)' : 'Cần ôn thêm',
@@ -1137,176 +1206,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 {teacherFeedback.commentVi}
               </div>
             )}
-          </div>
-        )}
-
-        {/* Interactive 3D Flashcards & Pronunciation Deck right inside ResultsView */}
-        {currentFlashcard && (
-          <div className="rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 border-2 border-slate-200 dark:border-slate-800 border-b-4 border-b-slate-300 dark:border-b-slate-950 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF4E5] dark:bg-amber-950 text-[#FF9600] border-2 border-[#FF9600]">
-                  <BookMarked className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-                      Flashcard Từ Vựng Cốt Lõi &amp; Từ Vựng Câu Sai Trong Đề Thi
-                    </h3>
-                    <span className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300 tabular-nums">
-                      Thẻ {activeFlashcardIdx + 1}/{examFlashcards.length}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Bấm vào thẻ để lật xem nghĩa tiếng Việt + câu ví dụ, nghe phát âm UK/US và lưu 1 chạm vào Sổ tay SRS
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => playDictionaryAudio(currentFlashcard.word, 'uk')}
-                  className="inline-flex items-center gap-1 rounded-xl border-2 border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 px-3 py-1.5 text-xs font-black text-sky-700 dark:text-sky-300 cursor-pointer"
-                  title="Nghe phát âm chuẩn Anh-Anh (UK)"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>UK</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => playDictionaryAudio(currentFlashcard.word, 'us')}
-                  className="inline-flex items-center gap-1 rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 px-3 py-1.5 text-xs font-black text-indigo-700 dark:text-indigo-300 cursor-pointer"
-                  title="Nghe phát âm chuẩn Anh-Mỹ (US)"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>US</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQuickSaveSeedWord({
-                      word: currentFlashcard.word,
-                      meaningVi: currentFlashcard.meaningVi,
-                      exampleEn: currentFlashcard.exampleEn,
-                    })
-                  }
-                  className="btn-duo-green px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                >
-                  <BookMarked className="h-3.5 w-3.5" />
-                  <span>+ Lưu vào SRS</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-              <div className="lg:col-span-8">
-                <div
-                  onClick={() => setIsFlashcardFlipped((prev) => !prev)}
-                  className={`group relative rounded-2xl border-2 border-b-4 p-5 transition-all cursor-pointer select-none min-h-[132px] flex flex-col justify-between ${
-                    isFlashcardFlipped
-                      ? 'border-emerald-400 border-b-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40'
-                      : 'border-amber-300 border-b-amber-500 bg-gradient-to-br from-amber-50/70 to-orange-50/50 dark:from-slate-800 dark:to-slate-800/90'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900 px-2.5 py-0.5 text-xs font-black text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                      <span>{currentFlashcard.sourceLabel}</span>
-                      {currentFlashcard.isFromWrongAnswer && (
-                        <span className="text-rose-600 dark:text-rose-400 font-black">• Từ câu làm sai</span>
-                      )}
-                    </span>
-                    <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
-                      {isFlashcardFlipped ? '🔄 Đang xem Mặt sau (Nghĩa & Ví dụ)' : '👆 Bấm để lật xem nghĩa tiếng Việt'}
-                    </span>
-                  </div>
-
-                  {!isFlashcardFlipped ? (
-                    <div className="my-2">
-                      <div className="flex items-baseline gap-2.5 flex-wrap">
-                        <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-                          {currentFlashcard.word}
-                        </span>
-                        <span className="text-xs font-bold italic text-amber-700 dark:text-amber-400">
-                          ({currentFlashcard.pos})
-                        </span>
-                        <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
-                          {currentFlashcard.ipa}
-                        </span>
-                      </div>
-                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 italic">
-                        “{currentFlashcard.exampleEn}”
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="my-2 space-y-1.5">
-                      <div className="text-sm sm:text-base font-black text-emerald-950 dark:text-emerald-200">
-                        {currentFlashcard.word}: <span className="font-bold">{currentFlashcard.meaningVi}</span>
-                      </div>
-                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 italic">
-                        Ví dụ: “{currentFlashcard.exampleEn}”
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsFlashcardFlipped(false);
-                      setActiveFlashcardIdx((prev) =>
-                        prev > 0 ? prev - 1 : examFlashcards.length - 1
-                      );
-                    }}
-                    className="btn-duo-white flex-1 py-2 rounded-xl text-xs font-black cursor-pointer"
-                  >
-                    ← Thẻ trước
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsFlashcardFlipped((prev) => !prev)}
-                    className="btn-duo-orange px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer"
-                  >
-                    Lật thẻ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsFlashcardFlipped(false);
-                      setActiveFlashcardIdx((prev) =>
-                        prev < examFlashcards.length - 1 ? prev + 1 : 0
-                      );
-                    }}
-                    className="btn-duo-white flex-1 py-2 rounded-xl text-xs font-black cursor-pointer"
-                  >
-                    Thẻ tiếp →
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  {examFlashcards.map((fc, idx) => (
-                    <button
-                      key={fc.word + idx}
-                      type="button"
-                      onClick={() => {
-                        setActiveFlashcardIdx(idx);
-                        setIsFlashcardFlipped(false);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer truncate max-w-[130px] ${
-                        idx === activeFlashcardIdx
-                          ? 'bg-[#FF9600] text-white font-black shadow-2xs'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-50'
-                      }`}
-                    >
-                      {fc.word}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
@@ -3391,6 +3290,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         task2WordCount: 0,
                       }
                     }
+                    mode={mode}
+                    selectedParts={selectedParts}
                     isReviewMode={true}
                     onChange={() => {}}
                     onProceedToReview={() => {}}
@@ -3412,6 +3313,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         part3WordCount: 0,
                       }
                     }
+                    mode={mode}
+                    isPracticeMode={isPracticeMode}
+                    selectedParts={selectedParts}
                     isReviewMode={true}
                     onChange={() => {}}
                     onProceedToReview={() => {}}
@@ -3525,6 +3429,176 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Interactive 3D Flashcards & Pronunciation Deck (positioned below the score card for instant mobile score visibility) */}
+        {currentFlashcard && (
+          <div className="rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 border-2 border-slate-200 dark:border-slate-800 border-b-4 border-b-slate-300 dark:border-b-slate-950 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF4E5] dark:bg-amber-950 text-[#FF9600] border-2 border-[#FF9600]">
+                  <BookMarked className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                      Flashcard Từ Vựng Cốt Lõi &amp; Từ Vựng Câu Sai Trong Đề Thi
+                    </h3>
+                    <span className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                      Thẻ {activeFlashcardIdx + 1}/{examFlashcards.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Bấm vào thẻ để lật xem nghĩa tiếng Việt + câu ví dụ, nghe phát âm UK/US và lưu 1 chạm vào Sổ tay SRS
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => playDictionaryAudio(currentFlashcard.word, 'uk')}
+                  className="inline-flex items-center gap-1 rounded-xl border-2 border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 px-3 py-1.5 text-xs font-black text-sky-700 dark:text-sky-300 cursor-pointer"
+                  title="Nghe phát âm chuẩn Anh-Anh (UK)"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>UK</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => playDictionaryAudio(currentFlashcard.word, 'us')}
+                  className="inline-flex items-center gap-1 rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 px-3 py-1.5 text-xs font-black text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  title="Nghe phát âm chuẩn Anh-Mỹ (US)"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>US</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuickSaveSeedWord({
+                      word: currentFlashcard.word,
+                      meaningVi: currentFlashcard.meaningVi,
+                      exampleEn: currentFlashcard.exampleEn,
+                    })
+                  }
+                  className="btn-duo-green px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BookMarked className="h-3.5 w-3.5" />
+                  <span>+ Lưu vào SRS</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+              <div className="lg:col-span-8">
+                <div
+                  onClick={() => setIsFlashcardFlipped((prev) => !prev)}
+                  className={`group relative rounded-2xl border-2 border-b-4 p-5 transition-all cursor-pointer select-none min-h-[132px] flex flex-col justify-between ${
+                    isFlashcardFlipped
+                      ? 'border-emerald-400 border-b-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40'
+                      : 'border-amber-300 border-b-amber-500 bg-gradient-to-br from-amber-50/70 to-orange-50/50 dark:from-slate-800 dark:to-slate-800/90'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900 px-2.5 py-0.5 text-xs font-black text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      <span>{currentFlashcard.sourceLabel}</span>
+                      {currentFlashcard.isFromWrongAnswer && (
+                        <span className="text-rose-600 dark:text-rose-400 font-black">• Từ câu làm sai</span>
+                      )}
+                    </span>
+                    <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                      {isFlashcardFlipped ? '🔄 Đang xem Mặt sau (Nghĩa & Ví dụ)' : '👆 Bấm để lật xem nghĩa tiếng Việt'}
+                    </span>
+                  </div>
+
+                  {!isFlashcardFlipped ? (
+                    <div className="my-2">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+                          {currentFlashcard.word}
+                        </span>
+                        <span className="text-xs font-bold italic text-amber-700 dark:text-amber-400">
+                          ({currentFlashcard.pos})
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
+                          {currentFlashcard.ipa}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 italic">
+                        “{currentFlashcard.exampleEn}”
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="my-2 space-y-1.5">
+                      <div className="text-sm sm:text-base font-black text-emerald-950 dark:text-emerald-200">
+                        {currentFlashcard.word}: <span className="font-bold">{currentFlashcard.meaningVi}</span>
+                      </div>
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 italic">
+                        Ví dụ: “{currentFlashcard.exampleEn}”
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFlashcardFlipped(false);
+                      setActiveFlashcardIdx((prev) =>
+                        prev > 0 ? prev - 1 : examFlashcards.length - 1
+                      );
+                    }}
+                    className="btn-duo-white flex-1 py-2 rounded-xl text-xs font-black cursor-pointer"
+                  >
+                    ← Thẻ trước
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFlashcardFlipped((prev) => !prev)}
+                    className="btn-duo-orange px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer"
+                  >
+                    Lật thẻ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFlashcardFlipped(false);
+                      setActiveFlashcardIdx((prev) =>
+                        prev < examFlashcards.length - 1 ? prev + 1 : 0
+                      );
+                    }}
+                    className="btn-duo-white flex-1 py-2 rounded-xl text-xs font-black cursor-pointer"
+                  >
+                    Thẻ tiếp →
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  {examFlashcards.map((fc, idx) => (
+                    <button
+                      key={fc.word + idx}
+                      type="button"
+                      onClick={() => {
+                        setActiveFlashcardIdx(idx);
+                        setIsFlashcardFlipped(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer truncate max-w-[130px] ${
+                        idx === activeFlashcardIdx
+                          ? 'bg-[#FF9600] text-white font-black shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-50'
+                      }`}
+                    >
+                      {fc.word}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

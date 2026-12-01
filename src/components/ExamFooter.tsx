@@ -24,6 +24,7 @@ interface ExamFooterProps {
   answers?: Record<number, string>;
   flagged?: Record<number, boolean>;
   isPracticeMode?: boolean;
+  selectedParts?: string[];
   onSelectQuestion?: (questionId: number) => void;
   onToggleFlag?: (questionId: number) => void;
   activeWritingTaskIndex?: 0 | 1;
@@ -48,6 +49,7 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
   answers = {},
   flagged = {},
   isPracticeMode = false,
+  selectedParts,
   onSelectQuestion,
   onToggleFlag,
   activeWritingTaskIndex = 0,
@@ -116,18 +118,54 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
       ? `W${(activeWritingTaskIndex ?? 0) + 1}`
       : `S${(activeSpeakingPartIndex ?? 0) + 1}`;
 
+  const visibleWritingIndices: Array<0 | 1> = (() => {
+    if (isPracticeMode && selectedParts && selectedParts.length > 0) {
+      const filtered = ([0, 1] as const).filter((idx) =>
+        selectedParts.includes(`W${idx + 1}`)
+      );
+      if (filtered.length > 0) return [...filtered];
+    }
+    return [0, 1];
+  })();
+
+  const visibleSpeakingIndices: Array<0 | 1 | 2> = (() => {
+    if (isPracticeMode && selectedParts && selectedParts.length > 0) {
+      const filtered = ([0, 1, 2] as const).filter((idx) =>
+        selectedParts.includes(`S${idx + 1}`)
+      );
+      if (filtered.length > 0) return [...filtered];
+    }
+    return [0, 1, 2];
+  })();
+
+  const isWritingTaskDone = (taskIdx: 0 | 1) =>
+    taskIdx === 0
+      ? (writingSubmission?.task1WordCount || 0) > 0
+      : (writingSubmission?.task2WordCount || 0) > 0;
+
+  const isSpeakingPartDone = (partIdx: 0 | 1 | 2) =>
+    partIdx === 0
+      ? (speakingSubmission?.part1WordCount || 0) > 0 ||
+        Boolean(speakingSubmission?.part1AudioUrl || speakingSubmission?.part1AudioDataUrl)
+      : partIdx === 1
+      ? (speakingSubmission?.part2WordCount || 0) > 0 ||
+        Boolean(speakingSubmission?.part2AudioUrl || speakingSubmission?.part2AudioDataUrl)
+      : (speakingSubmission?.part3WordCount || 0) > 0 ||
+        Boolean(speakingSubmission?.part3AudioUrl || speakingSubmission?.part3AudioDataUrl);
+
   const answeredInCurrentPart =
     section === 'WRITING'
-      ? ((writingSubmission?.task1WordCount || 0) > 0 ? 1 : 0) +
-        ((writingSubmission?.task2WordCount || 0) > 0 ? 1 : 0)
+      ? visibleWritingIndices.filter((idx) => isWritingTaskDone(idx)).length
       : section === 'SPEAKING'
-      ? ((speakingSubmission?.part1WordCount || 0) > 0 || speakingSubmission?.part1AudioUrl || speakingSubmission?.part1AudioDataUrl ? 1 : 0) +
-        ((speakingSubmission?.part2WordCount || 0) > 0 || speakingSubmission?.part2AudioUrl || speakingSubmission?.part2AudioDataUrl ? 1 : 0) +
-        ((speakingSubmission?.part3WordCount || 0) > 0 || speakingSubmission?.part3AudioUrl || speakingSubmission?.part3AudioDataUrl ? 1 : 0)
+      ? visibleSpeakingIndices.filter((idx) => isSpeakingPartDone(idx)).length
       : partQuestions.filter((q) => isAnswered(q.id)).length;
 
   const totalInCurrentPart =
-    section === 'WRITING' ? 2 : section === 'SPEAKING' ? 3 : partQuestions.length;
+    section === 'WRITING'
+      ? visibleWritingIndices.length
+      : section === 'SPEAKING'
+      ? visibleSpeakingIndices.length
+      : partQuestions.length;
 
   const sectionBadgeStyle =
     section === 'LISTENING'
@@ -143,13 +181,10 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
   const renderQuestionBoxes = () => (
     <div className="flex items-center gap-1.5 flex-nowrap shrink-0 pr-2">
       {section === 'WRITING' ? (
-        ([0, 1] as const).map((taskIdx) => {
+        visibleWritingIndices.map((taskIdx) => {
           const relNum = taskIdx + 1;
           const isCurrent = activeWritingTaskIndex === taskIdx;
-          const done =
-            taskIdx === 0
-              ? (writingSubmission?.task1WordCount || 0) > 0
-              : (writingSubmission?.task2WordCount || 0) > 0;
+          const done = isWritingTaskDone(taskIdx);
 
           return (
             <button
@@ -177,15 +212,10 @@ export const ExamFooter: React.FC<ExamFooterProps> = ({
           );
         })
       ) : section === 'SPEAKING' ? (
-        ([0, 1, 2] as const).map((partIdx) => {
+        visibleSpeakingIndices.map((partIdx) => {
           const relNum = partIdx + 1;
           const isCurrent = activeSpeakingPartIndex === partIdx;
-          const done =
-            partIdx === 0
-              ? (speakingSubmission?.part1WordCount || 0) > 0 || Boolean(speakingSubmission?.part1AudioUrl || speakingSubmission?.part1AudioDataUrl)
-              : partIdx === 1
-              ? (speakingSubmission?.part2WordCount || 0) > 0 || Boolean(speakingSubmission?.part2AudioUrl || speakingSubmission?.part2AudioDataUrl)
-              : (speakingSubmission?.part3WordCount || 0) > 0 || Boolean(speakingSubmission?.part3AudioUrl || speakingSubmission?.part3AudioDataUrl);
+          const done = isSpeakingPartDone(partIdx);
 
           return (
             <button

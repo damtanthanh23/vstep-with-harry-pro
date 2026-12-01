@@ -50,6 +50,8 @@ interface WritingSectionStageProps {
   onTaskIndexChange?: (idx: 0 | 1) => void;
   isReviewMode?: boolean;
   mode?: 'exam' | 'practice';
+  selectedParts?: string[];
+  nextSectionLabel?: string;
   onChange: (submission: WritingSubmission) => void;
   onProceedToReview: () => void;
 }
@@ -161,15 +163,54 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
   onTaskIndexChange,
   isReviewMode = false,
   mode = 'practice',
+  selectedParts,
+  nextSectionLabel,
   onChange,
   onProceedToReview,
 }) => {
   const { userProfile } = useAuth();
-  const [internalTaskIndex, setInternalTaskIndex] = useState<0 | 1>(0);
+  const visibleTaskIndices = useMemo<Array<0 | 1>>(() => {
+    if (mode === 'practice' && selectedParts && selectedParts.length > 0) {
+      const filtered: Array<0 | 1> = [];
+      if (selectedParts.includes('W1')) filtered.push(0);
+      if (selectedParts.includes('W2')) filtered.push(1);
+      if (filtered.length > 0) return filtered;
+    }
+    return [0, 1];
+  }, [mode, selectedParts]);
+
+  const [internalTaskIndex, setInternalTaskIndex] = useState<0 | 1>(
+    () => visibleTaskIndices[0] ?? 0
+  );
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
   const [showPhraseBank, setShowPhraseBank] = useState(true);
   const [showPromptTips, setShowPromptTips] = useState(false);
-  const activeTaskIndex = controlledIndex !== undefined ? controlledIndex : internalTaskIndex;
+  const rawActiveTaskIndex = (controlledIndex !== undefined ? controlledIndex : internalTaskIndex) as 0 | 1;
+  const activeTaskIndex: 0 | 1 = visibleTaskIndices.includes(rawActiveTaskIndex)
+    ? rawActiveTaskIndex
+    : visibleTaskIndices[0];
+
+  const taskPromptTopRef = useRef<HTMLDivElement | null>(null);
+  const prevActiveTaskRef = useRef<0 | 1>(activeTaskIndex);
+
+  useEffect(() => {
+    if (!visibleTaskIndices.includes(rawActiveTaskIndex)) {
+      const fallbackIdx = visibleTaskIndices[0];
+      setInternalTaskIndex(fallbackIdx);
+      onTaskIndexChange?.(fallbackIdx);
+    }
+  }, [visibleTaskIndices, rawActiveTaskIndex, onTaskIndexChange]);
+
+  useEffect(() => {
+    if (prevActiveTaskRef.current !== activeTaskIndex) {
+      prevActiveTaskRef.current = activeTaskIndex;
+      if (taskPromptTopRef.current) {
+        taskPromptTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  }, [activeTaskIndex]);
 
   // In-Stage AI Writing Coach state (per task index 0 | 1)
   const [coachResultByTask, setCoachResultByTask] = useState<
@@ -505,12 +546,22 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 text-xs font-black text-[#4B4B4B] dark:text-slate-300">
-            <span>Time allotted: 60 minutes</span>
+            <span>
+              Time allotted:{' '}
+              {(visibleTaskIndices.includes(0) ? 20 : 0) +
+                (visibleTaskIndices.includes(1) ? 40 : 0)}{' '}
+              minutes
+            </span>
             <span className="text-slate-300 dark:text-slate-700">•</span>
-            <span>Number of tasks: 2</span>
+            <span>
+              Number of {visibleTaskIndices.length === 1 ? 'task' : 'tasks'}:{' '}
+              {visibleTaskIndices.length}
+            </span>
             <span className="text-slate-300 dark:text-slate-700">•</span>
             <span className="text-[#8438C8] dark:text-purple-300">
-              Điểm Writing = (Task 1 + Task 2 × 2) / 3
+              {visibleTaskIndices.length === 1
+                ? `Luyện riêng Writing Task ${visibleTaskIndices[0] + 1}`
+                : 'Điểm Writing = (Task 1 + Task 2 × 2) / 3'}
             </span>
           </div>
         </div>
@@ -551,7 +602,8 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               </div>
             )}
 
-            {activeTasks.map((t, idx) => {
+            {visibleTaskIndices.map((idx) => {
+              const t = activeTasks[idx] || activeTasks[0];
               const words = idx === 0 ? task1WordCount : task2WordCount;
               const meetsCriteria = words >= t.minWords;
 
@@ -559,7 +611,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                 <button
                   key={t.id || idx}
                   type="button"
-                  onClick={() => setActiveTaskIndex(idx === 0 ? 0 : 1)}
+                  onClick={() => setActiveTaskIndex(idx)}
                   className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition-all cursor-pointer ${
                     activeTaskIndex === idx
                       ? 'btn-duo-purple'
@@ -592,7 +644,10 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
       </div>
 
       {/* Main Task Arena */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div
+        ref={taskPromptTopRef}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start scroll-mt-20"
+      >
         {/* Left Column: Authentic VSTEP Paper Task Prompt & Dashed Stimulus Box */}
         <div className="lg:col-span-5 rounded-3xl border-2 border-slate-200 dark:border-slate-800 bg-[#FCFDFD] dark:bg-slate-900 p-6 shadow-xs space-y-4">
           {/* Official VSTEP Book Task Badge */}
@@ -876,22 +931,44 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               </div>
             )}
 
-            <textarea
-              rows={15}
-              readOnly={isReviewMode}
-              value={currentText}
-              onChange={(e) => {
-                handleTextChange(e);
-                if (confirmUnderMinWords) setConfirmUnderMinWords(false);
-              }}
-              onBlur={flushToParent}
-              placeholder={
-                activeTaskIndex === 0
-                  ? 'Dear Uncle Hung,\n\nI hope you and your family are doing well. I am writing this email in response to...'
-                  : 'In recent years, traffic congestion in major Vietnamese cities has become a pressing issue...'
-              }
-              className="w-full rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden transition-all focus:border-[#CE82FF] focus:bg-white dark:focus:bg-slate-900 resize-none"
-            />
+            <div className="relative">
+              <textarea
+                rows={15}
+                readOnly={isReviewMode}
+                value={currentText}
+                onChange={(e) => {
+                  handleTextChange(e);
+                  if (confirmUnderMinWords) setConfirmUnderMinWords(false);
+                }}
+                onBlur={flushToParent}
+                placeholder={
+                  activeTaskIndex === 0
+                    ? 'Dear Uncle Hung,\n\nI hope you and your family are doing well. I am writing this email in response to...'
+                    : 'In recent years, traffic congestion in major Vietnamese cities has become a pressing issue...'
+                }
+                className="w-full rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4 pb-12 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden transition-all focus:border-[#CE82FF] focus:bg-white dark:focus:bg-slate-900 resize-none"
+              />
+              {/* Sticky live word counter attached directly to the Writing textarea (always visible while typing on mobile) */}
+              <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static -mt-10 mx-2.5 mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs px-3 py-1.5 shadow-sm pointer-events-none">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  {wordCount >= task.minWords
+                    ? '✓ Đã đạt độ dài tối thiểu'
+                    : `Còn thiếu ${Math.max(0, task.minWords - wordCount)} từ`}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 font-mono text-xs font-black tabular-nums border transition-colors ${
+                    wordCount >= task.minWords
+                      ? 'bg-[#D7FFB8] text-[#2B6600] border-[#58CC02] dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700'
+                      : 'bg-[#FFF4E5] text-[#D97706] border-[#FF9600] dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
+                  }`}
+                >
+                  {wordCount >= task.minWords && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                  <span>
+                    {wordCount} / tối thiểu {task.minWords} từ
+                  </span>
+                </span>
+              </div>
+            </div>
 
             {confirmUnderMinWords && !isCoaching && (
               <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 p-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
@@ -1125,26 +1202,38 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
             )}
           </div>
 
-          {!isReviewMode && (
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              {activeTaskIndex === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setActiveTaskIndex(1)}
-                  className="btn-duo-purple ml-auto inline-flex items-center gap-1.5 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
-                >
-                  <span>Chuyển sang Writing Task 2</span>
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              ) : (
-                <div className="flex items-center justify-between w-full gap-3">
+          {!isReviewMode && (() => {
+            const currentPos = visibleTaskIndices.indexOf(activeTaskIndex);
+            const prevVisibleTask = currentPos > 0 ? visibleTaskIndices[currentPos - 1] : null;
+            const nextVisibleTask =
+              currentPos >= 0 && currentPos < visibleTaskIndices.length - 1
+                ? visibleTaskIndices[currentPos + 1]
+                : null;
+
+            return (
+              <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                {prevVisibleTask !== null ? (
                   <button
                     type="button"
-                    onClick={() => setActiveTaskIndex(0)}
+                    onClick={() => setActiveTaskIndex(prevVisibleTask)}
                     className="btn-duo-white rounded-2xl px-4 py-2.5 text-xs font-black cursor-pointer"
                   >
-                    Quay lại Writing Task 1
+                    Quay lại Writing Task {prevVisibleTask + 1}
                   </button>
+                ) : (
+                  <div />
+                )}
+
+                {nextVisibleTask !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTaskIndex(nextVisibleTask)}
+                    className="btn-duo-purple inline-flex items-center gap-1.5 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
+                  >
+                    <span>Chuyển sang Writing Task {nextVisibleTask + 1}</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={() => {
@@ -1154,12 +1243,12 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                     className="btn-duo-green inline-flex items-center gap-1.5 rounded-2xl px-6 py-3 text-xs font-black cursor-pointer"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>Hoàn tất Writing / Chuyển tiếp</span>
+                    <span>{nextSectionLabel || 'Hoàn tất Writing / Chuyển tiếp'}</span>
                   </button>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -155,13 +155,16 @@ export function getRandomDifferentQuote(currentId: number): StudyQuote {
 }
 
 /**
- * Returns the time-of-day English greeting ("Good morning", "Good afternoon", "Good evening")
+ * Returns the time-of-day English greeting ("Good morning", "Good afternoon", "Good evening", "Good night")
  */
 export function getTimeOfDayGreeting(date: Date = new Date()): {
-  greeting: 'Good morning' | 'Good afternoon' | 'Good evening';
+  greeting: 'Good morning' | 'Good afternoon' | 'Good evening' | 'Good night';
   periodLabelVi: string;
 } {
   const hour = date.getHours();
+  if (hour >= 0 && hour < 5) {
+    return { greeting: 'Good night', periodLabelVi: 'Khuya rồi, nhớ nghỉ ngơi nhé' };
+  }
   if (hour >= 5 && hour < 12) {
     return { greeting: 'Good morning', periodLabelVi: 'Buổi sáng tràn đầy năng lượng' };
   }

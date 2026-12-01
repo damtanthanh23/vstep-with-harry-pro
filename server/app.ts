@@ -1639,7 +1639,8 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
           vocabulary: 0,
           organization: 0,
           total: 0,
-          feedbackVi: 'Thí sinh bỏ trống phần viết này (0/12 điểm).',
+          score10: 0,
+          feedbackVi: 'Thí sinh bỏ trống phần viết này (0/10 điểm).',
           strengthsVi: [],
           improvementsVi: ['Cần hoàn thành bài viết đầy đủ theo yêu cầu độ dài chuẩn VSTEP Bộ GD&ĐT.'],
           correctedSample: defaultSample,
@@ -1656,6 +1657,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       const vc = Math.max(0, Math.min(3, Math.round(Number(c.vocabulary) || 0)));
       const og = Math.max(0, Math.min(3, Math.round(Number(c.organization) || 0)));
       const tot = tf + gr + vc + og;
+      const score10 = Math.round(((tot / 12) * 10) * 2) / 2;
       const corrSample = String(c.correctedSample || defaultSample || '');
       return {
         taskFulfilment: tf,
@@ -1663,6 +1665,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
         vocabulary: vc,
         organization: og,
         total: tot,
+        score10,
         feedbackVi: String(c.feedbackVi || ''),
         strengthsVi: Array.isArray(c.strengthsVi) ? c.strengthsVi : [],
         improvementsVi: Array.isArray(c.improvementsVi) ? c.improvementsVi : [],
@@ -1678,13 +1681,16 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
 
     const c1 = normalizeCriteria(parsed.task1Criteria, !task1Text, task1Prompt.sampleAnswer || '');
     const c2 = normalizeCriteria(parsed.task2Criteria, !task2Text, task2Prompt.sampleAnswer || '');
-    const t1Band10 = (c1.total / 12) * 10;
-    const t2Band10 = (c2.total / 12) * 10;
+    const t1Band10 = c1.score10;
+    const t2Band10 = c2.score10;
     const vstepWriting10 = Math.round(((t1Band10 + t2Band10 * 2) / 3) * 2) / 2;
 
     const payload = {
       task1Score: c1.total,
       task2Score: c2.total,
+      task1Score10: t1Band10,
+      task2Score10: t2Band10,
+      vstepWritingScore10: vstepWriting10,
       task1Criteria: c1,
       task2Criteria: c2,
       overallBandComment:

@@ -369,8 +369,32 @@ function scoreSingleWritingTaskStrict(
     grammar = 2;
   }
 
+  const minRequiredWords = Math.max(1, task.minWords || (task.partNumber === 1 ? 120 : 250));
+  const wordRatio = wordCount / minRequiredWords;
+  let scoreCap10: number | null = null;
+  let wordPenaltyReasonVi: string | null = null;
+
+  if (wordRatio < 0.5) {
+    taskFulfilment = 0;
+    scoreCap10 = 2.0;
+    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
+      wordRatio * 100
+    )}% — dưới 50% yêu cầu tối thiểu), nên tiêu chí Hoàn thành nhiệm vụ bị 0/3 và điểm tối đa bị giới hạn ở 2.0/10.`;
+  } else if (wordRatio < 0.65) {
+    scoreCap10 = 3.5;
+    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
+      wordRatio * 100
+    )}% — trong khoảng 50–65% yêu cầu tối thiểu), nên điểm tối đa bị giới hạn ở 3.5/10.`;
+  } else if (wordRatio < 0.9) {
+    scoreCap10 = 6.0;
+    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
+      wordRatio * 100
+    )}% — chưa đạt 90% yêu cầu tối thiểu), nên điểm tối đa bị giới hạn ở 6.0/10.`;
+  }
+
   const total = taskFulfilment + grammar + vocabulary + organization; // 0-12
-  const score10 = Math.round(((total / 12) * 10) * 2) / 2;
+  const uncappedScore10 = Math.round(((total / 12) * 10) * 2) / 2;
+  const score10 = scoreCap10 !== null ? Math.min(uncappedScore10, scoreCap10) : uncappedScore10;
 
   const rawSentences = clean
     .split(/(?<=[.!?])\s+/)
@@ -425,10 +449,13 @@ function scoreSingleWritingTaskStrict(
   const strengthsVi: string[] = [];
   const improvementsVi: string[] = [];
   if (meetsFullMinWords) {
-    strengthsVi.push(`Đạt yêu cầu độ dài chuẩn VSTEP (${wordCount}/${task.minWords} từ tối thiểu).`);
+    strengthsVi.push(`Đạt yêu cầu độ dài chuẩn VSTEP (${wordCount}/${minRequiredWords} từ tối thiểu).`);
   } else {
+    if (wordPenaltyReasonVi) {
+      improvementsVi.push(wordPenaltyReasonVi);
+    }
     improvementsVi.push(
-      `Cần viết thêm ít nhất ${Math.max(10, task.minWords - wordCount)} từ để đạt chuẩn độ dài tối thiểu ${task.minWords} từ của Task ${task.partNumber}.`
+      `Cần viết thêm ít nhất ${Math.max(10, minRequiredWords - wordCount)} từ để đạt chuẩn độ dài tối thiểu ${minRequiredWords} từ của Task ${task.partNumber}.`
     );
   }
   if (usedConnectors.length >= 2) {
@@ -442,6 +469,8 @@ function scoreSingleWritingTaskStrict(
     improvementsVi.push('Tăng cường mệnh đề quan hệ (which, who) và câu điều kiện để nâng điểm Ngữ pháp lên B2–C1.');
   }
 
+  const baseFeedbackVi = `Đánh giá theo Rubrics VSTEP 4 tiêu chí (${wordCount}/${minRequiredWords} từ tối thiểu · Quy đổi ${score10.toFixed(1)}/10): Hoàn thành nhiệm vụ ${taskFulfilment}/3 · Bố cục & Mạch lạc ${organization}/3 · Từ vựng ${vocabulary}/3 · Ngữ pháp ${grammar}/3.`;
+
   return {
     taskFulfilment,
     grammar,
@@ -449,7 +478,7 @@ function scoreSingleWritingTaskStrict(
     organization,
     total,
     score10,
-    feedbackVi: `Đánh giá theo Rubrics VSTEP 4 tiêu chí (${wordCount}/${task.minWords} từ tối thiểu · Quy đổi ${score10.toFixed(1)}/10): Hoàn thành nhiệm vụ ${taskFulfilment}/3 · Bố cục & Mạch lạc ${organization}/3 · Từ vựng ${vocabulary}/3 · Ngữ pháp ${grammar}/3.`,
+    feedbackVi: wordPenaltyReasonVi ? `${baseFeedbackVi} ${wordPenaltyReasonVi}` : baseFeedbackVi,
     strengthsVi,
     improvementsVi,
     correctedSample: baseSample,
@@ -765,7 +794,12 @@ export function calculateExamResults(
   questions: Question[],
   answers: Record<number, string>,
   timeSpentSeconds: number,
-  writingScores?: { task1Score: number; task2Score: number },
+  writingScores?: {
+    task1Score: number;
+    task2Score: number;
+    task1Score10?: number;
+    task2Score10?: number;
+  },
   speakingScores?: {
     part1Score10?: number;
     part2Score10?: number;
@@ -854,9 +888,15 @@ export function calculateExamResults(
   if (readingTotal > 0) skillScores10.push(readingExact10);
 
   if (writingScores) {
-    // task1Score & task2Score are 0-12 from rubric; convert each to 0-10 and apply VSTEP weight (T1 + 2*T2)/3
-    const t1_10 = (writingScores.task1Score / 12) * 10;
-    const t2_10 = (writingScores.task2Score / 12) * 10;
+    // task1Score & task2Score are 0-12 from rubric; prefer explicit 0-10 score10 (e.g. when word-count cap applies)
+    const t1_10 =
+      typeof writingScores.task1Score10 === 'number'
+        ? writingScores.task1Score10
+        : (writingScores.task1Score / 12) * 10;
+    const t2_10 =
+      typeof writingScores.task2Score10 === 'number'
+        ? writingScores.task2Score10
+        : (writingScores.task2Score / 12) * 10;
     const writingExact10 = (t1_10 + t2_10 * 2) / 3;
     const writingScore10 = roundToHalf(writingExact10);
     const writingRaw = writingScores.task1Score + writingScores.task2Score;
@@ -871,8 +911,8 @@ export function calculateExamResults(
     skillScores10.push(writingExact10);
 
     partsList.push(
-      { partNumber: 1, section: 'WRITING', name: 'Writing Task 1 (Viết Thư/Email ≥ 120 từ · Trọng số 1/3)', correct: writingScores.task1Score, total: 12, percentage: (writingScores.task1Score / 12) * 100 },
-      { partNumber: 2, section: 'WRITING', name: 'Writing Task 2 (Viết Bài luận Essay ≥ 250 từ · Trọng số 2/3)', correct: writingScores.task2Score, total: 12, percentage: (writingScores.task2Score / 12) * 100 }
+      { partNumber: 1, section: 'WRITING', name: 'Writing Task 1 (Viết Thư/Email ≥ 120 từ · Trọng số 1/3)', correct: Number(t1_10.toFixed(1)), total: 10, percentage: t1_10 * 10 },
+      { partNumber: 2, section: 'WRITING', name: 'Writing Task 2 (Viết Bài luận Essay ≥ 250 từ · Trọng số 2/3)', correct: Number(t2_10.toFixed(1)), total: 10, percentage: t2_10 * 10 }
     );
   }
 

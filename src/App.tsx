@@ -930,8 +930,26 @@ export default function App() {
   const lastCloudSyncAtRef = useRef<number>(0);
   const pendingCloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Track whether the user dismissed the reload recovery banner in this view
-  const [dismissedRecoveryBanner, setDismissedRecoveryBanner] = useState<boolean>(false);
+  // Track whether the user dismissed the reload recovery banner during this browser session
+  const RECOVERY_BANNER_DISMISSED_KEY = 'vstep_dismissed_recovery_banner_v1';
+  const [dismissedRecoveryBanner, setDismissedRecoveryBanner] = useState<boolean>(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.sessionStorage.getItem(RECOVERY_BANNER_DISMISSED_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const handleDismissRecoveryBanner = useCallback(() => {
+    setDismissedRecoveryBanner(true);
+    try {
+      window.sessionStorage.setItem(RECOVERY_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
 
   // Helper to check if current exam session has any meaningful user progress worth saving
   const hasAnyExamProgress = useMemo(() => {
@@ -1448,40 +1466,60 @@ export default function App() {
     }
 
     if (hasAnyWriting) {
+      const wSelected: string[] = [];
+      if (partSet.has('W1')) wSelected.push('Task 1');
+      if (partSet.has('W2')) wSelected.push('Task 2');
+      const wMinutes = (partSet.has('W1') ? 20 : 0) + (partSet.has('W2') ? 40 : 0);
       if (hasAnyListening || hasAnyReading) {
         groups.push({
           type: 'transition',
           section: 'WRITING',
           partKey: 'W_INTRO',
           rangeLabel: 'Transition to Writing',
-          instructionText: 'SKILL 3: WRITING (2 Tasks · 60 Minutes)',
+          instructionText: `SKILL 3: WRITING (${wSelected.length} ${wSelected.length === 1 ? 'Task' : 'Tasks'} · ${wMinutes} Minutes)`,
         });
       }
       groups.push({
         type: 'writing',
         section: 'WRITING',
         partKey: 'W',
-        rangeLabel: 'Writing Task 1 & Task 2',
-        instructionText: 'VSTEP B1-B2-C1 Writing Section (Task 1: ≥120 words · Task 2: ≥250 words)',
+        rangeLabel: `Writing ${wSelected.join(' & ')}`,
+        instructionText:
+          wSelected.length === 2
+            ? 'VSTEP B1-B2-C1 Writing Section (Task 1: ≥120 words · Task 2: ≥250 words)'
+            : partSet.has('W1')
+            ? 'VSTEP Writing Task 1 (Letter/Email · 20 phút · ≥120 words)'
+            : 'VSTEP Writing Task 2 (Essay · 40 phút · ≥250 words)',
       });
     }
 
     if (hasAnySpeaking) {
+      const sSelected: string[] = [];
+      if (partSet.has('S1')) sSelected.push('Part 1');
+      if (partSet.has('S2')) sSelected.push('Part 2');
+      if (partSet.has('S3')) sSelected.push('Part 3');
+      const sMinutes =
+        (partSet.has('S1') ? 3 : 0) +
+        (partSet.has('S2') ? 4 : 0) +
+        (partSet.has('S3') ? 5 : 0);
       if (hasAnyListening || hasAnyReading || hasAnyWriting) {
         groups.push({
           type: 'transition',
           section: 'SPEAKING',
           partKey: 'S_INTRO',
           rangeLabel: 'Transition to Speaking',
-          instructionText: 'SKILL 4: SPEAKING (3 Parts · 12 Minutes)',
+          instructionText: `SKILL 4: SPEAKING (${sSelected.length} ${sSelected.length === 1 ? 'Part' : 'Parts'} · ${sMinutes} Minutes)`,
         });
       }
       groups.push({
         type: 'speaking',
         section: 'SPEAKING',
         partKey: 'S',
-        rangeLabel: 'Speaking Part 1, Part 2 & Part 3',
-        instructionText: 'VSTEP B1-B2-C1 Speaking Section (Part 1: 3m · Part 2: 4m · Part 3: 5m)',
+        rangeLabel: `Speaking ${sSelected.join(', ')}`,
+        instructionText:
+          sSelected.length === 3
+            ? 'VSTEP B1-B2-C1 Speaking Section (Part 1: 3m · Part 2: 4m · Part 3: 5m)'
+            : `VSTEP Speaking Section (${sSelected.join(', ')} · ${sMinutes} phút)`,
       });
     }
 
@@ -1809,6 +1847,8 @@ export default function App() {
     return {
       task1Score: strictEval.task1Score,
       task2Score: strictEval.task2Score,
+      task1Score10: strictEval.task1Score10,
+      task2Score10: strictEval.task2Score10,
     };
   }, [selectedPartsForSession, writingSubmission, activeWritingTasks]);
 
@@ -3150,50 +3190,54 @@ export default function App() {
 
     return (
       <>
-        {/* Landing mobile (< 768px): slim 1-row bar pinned at bottom so it never covers hero content */}
-        {isLanding && (
-          <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t-2 border-[#FF9600] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-2 shadow-2xl safe-area-pb">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
-                  <Save className="h-3.5 w-3.5" />
-                </span>
-                <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  Đang làm dở: {recoverableExamSession.testTitle || 'Đề thi VSTEP'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  data-inline-trigger="true"
-                  onClick={handleResumeFromBanner}
-                  className="btn-duo-orange inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer whitespace-nowrap"
-                >
-                  <Play className="h-3 w-3 fill-white shrink-0" />
-                  <span>Tiếp tục</span>
-                </button>
-                <button
-                  type="button"
-                  data-inline-trigger="true"
-                  onClick={() => setDismissedRecoveryBanner(true)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
-                  title="Ẩn thông báo này"
-                  aria-label="Ẩn thông báo này"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+        {/* Mobile (< 768px) for BOTH Landing & In-App views: slim 1-row bar (above MobileBottomNav in-app) */}
+        <div
+          className={`md:hidden fixed left-0 right-0 border-t-2 border-[#FF9600] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-2 shadow-xl ${
+            isLanding
+              ? 'bottom-0 z-50 safe-area-pb'
+              : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-30'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
+                <Save className="h-3.5 w-3.5" />
+              </span>
+              <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                Đang làm dở: {recoverableExamSession.testTitle || 'Đề thi VSTEP'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-inline-trigger="true"
+                onClick={handleResumeFromBanner}
+                className="btn-duo-orange inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer whitespace-nowrap"
+              >
+                <Play className="h-3 w-3 fill-white shrink-0" />
+                <span>Tiếp tục</span>
+              </button>
+              <button
+                type="button"
+                data-inline-trigger="true"
+                onClick={handleDismissRecoveryBanner}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
+                title="Ẩn thông báo này"
+                aria-label="Ẩn thông báo này"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Full floating recovery card (Desktop on Landing; All viewports above MobileBottomNav on Selection) */}
+        {/* Full floating recovery card (Desktop >= 768px only) */}
         <div
-          className={`${isLanding ? 'hidden md:block' : 'block'} fixed ${
+          className={`hidden md:block fixed ${
             isLanding
               ? 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
               : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-4'
-          } right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl`}
+          } right-4 left-auto max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl`}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -3211,7 +3255,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => setDismissedRecoveryBanner(true)}
+              onClick={handleDismissRecoveryBanner}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
               title="Ẩn thông báo này"
               aria-label="Ẩn thông báo này"
@@ -3249,7 +3293,7 @@ export default function App() {
           <div className="mt-3 flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setDismissedRecoveryBanner(true)}
+              onClick={handleDismissRecoveryBanner}
               className="btn-duo-white rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer"
             >
               Để sau
@@ -4206,6 +4250,13 @@ export default function App() {
                 submission={writingSubmission}
                 onChange={handleWritingSubmissionChange}
                 mode={examMode}
+                selectedParts={selectedPartsForSession}
+                nextSectionLabel={
+                  activeQuestionGroups.some((g) => g.type === 'speaking') &&
+                  currentGroupIndex < activeQuestionGroups.length - 1
+                    ? 'Chuyển sang Speaking'
+                    : 'Nộp bài'
+                }
                 onProceedToReview={() => {
                   const hasSpeakingNext = activeQuestionGroups.some((g) => g.type === 'speaking');
                   if (hasSpeakingNext && currentGroupIndex < activeQuestionGroups.length - 1) {
@@ -4229,6 +4280,8 @@ export default function App() {
                 activePartIndex={activeSpeakingPartIndex}
                 onPartIndexChange={setActiveSpeakingPartIndex}
                 isPracticeMode={examMode === 'practice'}
+                mode={examMode}
+                selectedParts={selectedPartsForSession}
               />
             </React.Suspense>
           ) : activeExamQuestions.length === 0 ? (
@@ -4306,6 +4359,7 @@ export default function App() {
           answers={answers}
           flagged={flagged}
           isPracticeMode={examMode === 'practice'}
+          selectedParts={selectedPartsForSession}
           onSelectQuestion={handleSelectQuestionFromSummary}
           onToggleFlag={handleToggleFlag}
           activeWritingTaskIndex={activeWritingTaskIndex}

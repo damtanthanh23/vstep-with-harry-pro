@@ -276,6 +276,38 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
     (speakingSubmission?.part3WordCount || 0) > 0 ||
     Boolean(speakingSubmission?.part3AudioUrl || speakingSubmission?.part3AudioDataUrl);
 
+  const formatPartNumbers = (nums: number[]): string => {
+    if (nums.length === 0) return '';
+    if (nums.length === 1) return `${nums[0]}`;
+    const isContiguous = nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+    return isContiguous ? `${nums[0]}–${nums[nums.length - 1]}` : nums.join(', ');
+  };
+
+  const activeListeningQIds = activeListeningClusters.flatMap((c) => c.questionIds);
+  const activeListeningAnswered = activeListeningQIds.filter(isAnswered).length;
+  const activeReadingQIds = activeReadingClusters.flatMap((c) => c.questionIds);
+  const activeReadingAnswered = activeReadingQIds.filter(isAnswered).length;
+
+  const activeWritingNums = [showWritingPart1 ? 1 : 0, showWritingPart2 ? 2 : 0].filter(Boolean);
+  const activeWritingDoneCount =
+    (showWritingPart1 && task1Done ? 1 : 0) + (showWritingPart2 && task2Done ? 1 : 0);
+
+  const activeSpeakingNums = [
+    showSpeakingPart1 ? 1 : 0,
+    showSpeakingPart2 ? 2 : 0,
+    showSpeakingPart3 ? 3 : 0,
+  ].filter(Boolean);
+  const activeSpeakingDoneCount =
+    (showSpeakingPart1 && speaking1Done ? 1 : 0) +
+    (showSpeakingPart2 && speaking2Done ? 1 : 0) +
+    (showSpeakingPart3 && speaking3Done ? 1 : 0);
+
+  const activeSkillCount =
+    (activeListeningClusters.length > 0 ? 1 : 0) +
+    (activeReadingClusters.length > 0 ? 1 : 0) +
+    (activeWritingNums.length > 0 ? 1 : 0) +
+    (activeSpeakingNums.length > 0 ? 1 : 0);
+
   const renderSpeakingStatusLabel = (
     hasAudio: boolean,
     wordCount: number
@@ -445,8 +477,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                   <span>Writing</span>
                 </h4>
                 <span className="text-xs font-black text-[#A560E8]">
-                  {(task1Done ? 1 : 0) + (task2Done ? 1 : 0)}/
-                  {(showWritingPart1 ? 1 : 0) + (showWritingPart2 ? 1 : 0)} bài
+                  {activeWritingDoneCount}/{activeWritingNums.length} bài
                 </span>
               </div>
 
@@ -535,8 +566,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
                   <span>Speaking</span>
                 </h4>
                 <span className="text-xs font-black text-[#EA2B2B]">
-                  {(speaking1Done ? 1 : 0) + (speaking2Done ? 1 : 0) + (speaking3Done ? 1 : 0)}/
-                  {(showSpeakingPart1 ? 1 : 0) + (showSpeakingPart2 ? 1 : 0) + (showSpeakingPart3 ? 1 : 0)} phần
+                  {activeSpeakingDoneCount}/{activeSpeakingNums.length} phần
                 </span>
               </div>
 
@@ -664,57 +694,75 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
           {/* Legend */}
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-3.5 border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-2">
             <div className="font-black text-[#3C3C3C] dark:text-slate-100 uppercase text-xs tracking-wider mb-1">
-              Chú giải màu sắc theo 4 kỹ năng VSTEP
+              {activeSkillCount === 4
+                ? 'Chú giải màu sắc theo 4 kỹ năng VSTEP'
+                : `Chú giải màu sắc (${activeSkillCount} kỹ năng đã chọn)`}
             </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="h-4 w-4 rounded-md bg-[#1CB0F6] border-b-2 border-[#1899D6]" />
-                <span className="font-bold">Listening Part 1–3 (35 câu)</span>
-              </div>
-              <span className="font-black text-[#1899D6]">
-                {activeListeningClusters.flatMap((c) => c.questionIds).filter(isAnswered).length}/
-                {activeListeningClusters.flatMap((c) => c.questionIds).length}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="h-4 w-4 rounded-md bg-[#58CC02] border-b-2 border-[#46A302]" />
-                <span className="font-bold">Reading Passage 1–4 (40 câu)</span>
-              </div>
-              <span className="font-black text-[#46A302]">
-                {activeReadingClusters.flatMap((c) => c.questionIds).filter(isAnswered).length}/
-                {activeReadingClusters.flatMap((c) => c.questionIds).length}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="h-4 w-4 rounded-md bg-[#CE82FF] border-b-2 border-[#A560E8]" />
-                <span className="font-bold">Writing Task 1–2 (2 bài viết)</span>
-              </div>
-              <span className="font-black text-[#A560E8]">
-                {(task1Done ? 1 : 0) + (task2Done ? 1 : 0)}/2
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="h-4 w-4 rounded-md bg-[#FF4B4B] border-b-2 border-[#EA2B2B]" />
-                <span className="font-bold">Speaking Part 1–3 (3 phần nói)</span>
-              </div>
-              <span className="font-black text-[#EA2B2B]">
-                {(speaking1Done ? 1 : 0) + (speaking2Done ? 1 : 0) + (speaking3Done ? 1 : 0)}/3
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="relative h-4 w-4 rounded-md border-2 border-[#E5E5E5] bg-white dark:bg-slate-800">
-                  <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[#FF9600]" />
+            {activeListeningClusters.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-4 w-4 shrink-0 rounded-md bg-[#1CB0F6] border-b-2 border-[#1899D6]" />
+                  <span className="font-bold truncate">
+                    Listening Part {formatPartNumbers(activeListeningClusters.map((c) => c.partNumber))} ({activeListeningQIds.length} câu)
+                  </span>
                 </div>
-                <span className="font-bold">Đánh dấu xem lại (Flagged)</span>
+                <span className="font-black text-[#1899D6] shrink-0 tabular-nums">
+                  {activeListeningAnswered}/{activeListeningQIds.length}
+                </span>
               </div>
-              <span className="font-black text-[#FF9600]">
-                {Object.values(flagged).filter(Boolean).length}
-              </span>
-            </div>
+            )}
+            {activeReadingClusters.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-4 w-4 shrink-0 rounded-md bg-[#58CC02] border-b-2 border-[#46A302]" />
+                  <span className="font-bold truncate">
+                    Reading Passage {formatPartNumbers(activeReadingClusters.map((c) => c.partNumber))} ({activeReadingQIds.length} câu)
+                  </span>
+                </div>
+                <span className="font-black text-[#46A302] shrink-0 tabular-nums">
+                  {activeReadingAnswered}/{activeReadingQIds.length}
+                </span>
+              </div>
+            )}
+            {activeWritingNums.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-4 w-4 shrink-0 rounded-md bg-[#CE82FF] border-b-2 border-[#A560E8]" />
+                  <span className="font-bold truncate">
+                    Writing Task {formatPartNumbers(activeWritingNums)} ({activeWritingNums.length} bài viết)
+                  </span>
+                </div>
+                <span className="font-black text-[#A560E8] shrink-0 tabular-nums">
+                  {activeWritingDoneCount}/{activeWritingNums.length}
+                </span>
+              </div>
+            )}
+            {activeSpeakingNums.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-4 w-4 shrink-0 rounded-md bg-[#FF4B4B] border-b-2 border-[#EA2B2B]" />
+                  <span className="font-bold truncate">
+                    Speaking Part {formatPartNumbers(activeSpeakingNums)} ({activeSpeakingNums.length} phần nói)
+                  </span>
+                </div>
+                <span className="font-black text-[#EA2B2B] shrink-0 tabular-nums">
+                  {activeSpeakingDoneCount}/{activeSpeakingNums.length}
+                </span>
+              </div>
+            )}
+            {(activeListeningClusters.length > 0 || activeReadingClusters.length > 0) && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="relative h-4 w-4 shrink-0 rounded-md border-2 border-[#E5E5E5] bg-white dark:bg-slate-800">
+                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[#FF9600]" />
+                  </div>
+                  <span className="font-bold truncate">Đánh dấu xem lại (Flagged)</span>
+                </div>
+                <span className="font-black text-[#FF9600] shrink-0 tabular-nums">
+                  {Object.values(flagged).filter(Boolean).length}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>

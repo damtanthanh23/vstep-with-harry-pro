@@ -57,6 +57,7 @@ interface SpeakingSectionStageProps {
   isReviewMode?: boolean;
   isPracticeMode?: boolean;
   mode?: 'exam' | 'practice';
+  selectedParts?: string[];
   onChange: (submission: SpeakingSubmission) => void;
   onProceedToSubmit?: () => void;
   onProceedToReview?: () => void;
@@ -70,13 +71,27 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   isReviewMode = false,
   isPracticeMode = false,
   mode = isPracticeMode ? 'practice' : 'exam',
+  selectedParts,
   onChange,
   onProceedToSubmit,
   onProceedToReview,
 }) => {
   const { userProfile } = useAuth();
   const handleProceed = onProceedToSubmit || onProceedToReview || (() => {});
-  const [internalPartIndex, setInternalPartIndex] = useState<0 | 1 | 2>(0);
+  const visiblePartIndices = useMemo<Array<0 | 1 | 2>>(() => {
+    if ((mode === 'practice' || isPracticeMode) && selectedParts && selectedParts.length > 0) {
+      const filtered: Array<0 | 1 | 2> = [];
+      if (selectedParts.includes('S1')) filtered.push(0);
+      if (selectedParts.includes('S2')) filtered.push(1);
+      if (selectedParts.includes('S3')) filtered.push(2);
+      if (filtered.length > 0) return filtered;
+    }
+    return [0, 1, 2];
+  }, [mode, isPracticeMode, selectedParts]);
+
+  const [internalPartIndex, setInternalPartIndex] = useState<0 | 1 | 2>(
+    () => visiblePartIndices[0] ?? 0
+  );
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
 
@@ -226,10 +241,21 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
     }
   };
 
-  const activePartIndex =
+  const rawActivePartIndex =
     controlledIndex !== undefined ? controlledIndex : internalPartIndex;
+  const activePartIndex: 0 | 1 | 2 = visiblePartIndices.includes(rawActivePartIndex)
+    ? rawActivePartIndex
+    : visiblePartIndices[0];
   const activePartIndexRef = useRef<0 | 1 | 2>(activePartIndex);
   activePartIndexRef.current = activePartIndex;
+
+  useEffect(() => {
+    if (!visiblePartIndices.includes(rawActivePartIndex)) {
+      const fallbackIdx = visiblePartIndices[0];
+      setInternalPartIndex(fallbackIdx);
+      onPartIndexChange?.(fallbackIdx);
+    }
+  }, [visiblePartIndices, rawActivePartIndex, onPartIndexChange]);
 
   const setActivePartIndex = (idx: 0 | 1 | 2) => {
     flushTextToParent();
@@ -694,17 +720,30 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
             </h2>
           </div>
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs font-black text-[#4B4B4B] dark:text-slate-300">
-            <span>Time allotted: 12 minutes</span>
+            <span>
+              Time allotted:{' '}
+              {visiblePartIndices.reduce<number>(
+                (sum, pIdx) =>
+                  sum +
+                  (activeTasks[pIdx]?.durationMinutes ||
+                    (pIdx === 0 ? 3 : pIdx === 1 ? 4 : 5)),
+                0
+              )}{' '}
+              minutes
+            </span>
             <span className="text-slate-300 dark:text-slate-700">•</span>
-            <span>Number of parts: 3</span>
+            <span>
+              Number of {visiblePartIndices.length === 1 ? 'part' : 'parts'}:{' '}
+              {visiblePartIndices.length}
+            </span>
           </div>
         </div>
 
         {/* Part 1 / Part 2 / Part 3 Selector Tabs */}
         <div className="flex flex-col sm:items-end gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            {activeTasks.map((t, idx) => {
-              const pIdx = idx as 0 | 1 | 2;
+            {visiblePartIndices.map((pIdx) => {
+              const t = activeTasks[pIdx] || activeTasks[0];
               const words = localWordCounts[pIdx] || 0;
               const hasAudio =
                 pIdx === 0
@@ -716,7 +755,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
 
               return (
                 <button
-                  key={t.id || idx}
+                  key={t.id || pIdx}
                   type="button"
                   onClick={() => setActivePartIndex(pIdx)}
                   className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black transition-all cursor-pointer ${
@@ -1465,49 +1504,58 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
           </div>
 
           {/* Bottom Part Navigation Buttons */}
-          {!isReviewMode && (
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-              {activePartIndex > 0 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActivePartIndex((activePartIndex - 1) as 0 | 1 | 2)
-                  }
-                  className="btn-duo-white rounded-2xl px-4 py-2.5 text-xs font-black cursor-pointer"
-                >
-                  Quay lại Speaking Part {activePartIndex}
-                </button>
-              ) : (
-                <div />
-              )}
+          {!isReviewMode && (() => {
+            const currentPos = visiblePartIndices.indexOf(activePartIndex);
+            const prevVisiblePart = currentPos > 0 ? visiblePartIndices[currentPos - 1] : null;
+            const nextVisiblePart =
+              currentPos >= 0 && currentPos < visiblePartIndices.length - 1
+                ? visiblePartIndices[currentPos + 1]
+                : null;
 
-              {activePartIndex < 2 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActivePartIndex((activePartIndex + 1) as 0 | 1 | 2)
-                  }
-                  className="btn-duo-red inline-flex items-center gap-1.5 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
-                >
-                  <span>Chuyển sang Speaking Part {activePartIndex + 2}</span>
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    flushTextToParent();
-                    if (isRecording) stopRecordingSession();
-                    handleProceed();
-                  }}
-                  className="btn-duo-green inline-flex items-center gap-1.5 rounded-2xl px-6 py-3 text-xs font-black cursor-pointer"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Nộp bài &amp; Chấm điểm 4 Kỹ năng VSTEP</span>
-                </button>
-              )}
-            </div>
-          )}
+            return (
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                {prevVisiblePart !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => setActivePartIndex(prevVisiblePart)}
+                    className="btn-duo-white rounded-2xl px-4 py-2.5 text-xs font-black cursor-pointer"
+                  >
+                    Quay lại Speaking Part {prevVisiblePart + 1}
+                  </button>
+                ) : (
+                  <div />
+                )}
+
+                {nextVisiblePart !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => setActivePartIndex(nextVisiblePart)}
+                    className="btn-duo-red inline-flex items-center gap-1.5 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
+                  >
+                    <span>Chuyển sang Speaking Part {nextVisiblePart + 1}</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      flushTextToParent();
+                      if (isRecording) stopRecordingSession();
+                      handleProceed();
+                    }}
+                    className="btn-duo-green inline-flex items-center gap-1.5 rounded-2xl px-6 py-3 text-xs font-black cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {(mode === 'practice' || isPracticeMode) && visiblePartIndices.length < 3
+                        ? 'Nộp bài'
+                        : 'Nộp bài & Chấm điểm 4 Kỹ năng VSTEP'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>
