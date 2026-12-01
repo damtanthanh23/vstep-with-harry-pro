@@ -288,18 +288,18 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
 
   return (
     <>
-      {/* Optional subtle backdrop when open so clicking outside also closes cleanly on smaller screens */}
+      {/* Backdrop when open */}
       {isOpen && (
         <div
           onClick={onToggle}
-          className="fixed inset-0 z-40 bg-slate-900/20 dark:bg-black/40 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
+          className="fixed inset-0 z-40 bg-slate-900/45 dark:bg-black/60 backdrop-blur-[1px] md:bg-transparent md:backdrop-blur-none"
           aria-hidden="true"
         />
       )}
 
-      {/* Floating Vertical Tab (3D Duolingo Green) — hidden while open so it never overlaps content */}
+      {/* Floating Vertical Tab (Desktop >= 768px only — hidden on mobile so it never overlaps questions/flag) */}
       {!isOpen && (
-        <div className="fixed top-1/2 -translate-y-1/2 right-0 z-50 transition-all duration-300">
+        <div className="hidden md:block fixed top-1/2 -translate-y-1/2 right-0 z-50 transition-all duration-300">
           <button
             type="button"
             onClick={onToggle}
@@ -316,14 +316,21 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
         </div>
       )}
 
-      {/* Drawer Panel with Duolingo 3D Hierarchy */}
+      {/* Drawer Panel: Bottom-sheet on mobile (< 768px), Right slide-out drawer on desktop (>= 768px) */}
       <div
-        className={`fixed top-0 bottom-14 right-0 z-50 w-80 sm:w-88 bg-white dark:bg-slate-900 border-l-2 border-[#E5E5E5] dark:border-slate-800 shadow-2xl transition-transform duration-300 ease-in-out flex flex-col ${
-          isOpen ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed inset-x-0 bottom-0 top-auto max-h-[82vh] w-full rounded-t-3xl border-t-2 border-l-0 md:inset-x-auto md:top-0 md:bottom-14 md:right-0 md:left-auto md:max-h-none md:w-88 md:rounded-none md:border-t-0 md:border-l-2 z-50 bg-white dark:bg-slate-900 border-[#E5E5E5] dark:border-slate-800 shadow-2xl transition-transform duration-300 ease-in-out flex flex-col ${
+          isOpen
+            ? 'translate-y-0 md:translate-y-0 md:translate-x-0'
+            : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'
         }`}
       >
+        {/* Mobile Bottom-Sheet Grab Handle */}
+        <div className="md:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+          <div className="h-1.5 w-12 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
+
         {/* Sticky Top Header inside Drawer */}
-        <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b-2 border-[#E5E5E5] dark:border-slate-800 px-5 py-3.5 shrink-0 space-y-3">
+        <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b-2 border-[#E5E5E5] dark:border-slate-800 px-5 py-3 md:py-3.5 shrink-0 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <span className="block text-xs font-black uppercase tracking-widest text-[#58CC02]">
@@ -382,7 +389,7 @@ export const SummaryBoardDrawer: React.FC<SummaryBoardDrawerProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-5 space-y-6 flex-1 overflow-y-auto">
+        <div className="p-4 md:p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-5 space-y-6 flex-1 overflow-y-auto">
           {/* 1. MAJOR SECTION: LISTENING (Macaw Blue #1CB0F6) */}
           {activeListeningClusters.length > 0 && (
             <div className="space-y-2.5">

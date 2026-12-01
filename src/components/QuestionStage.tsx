@@ -864,9 +864,9 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     ];
 
     return (
-      <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
+      <div className="inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
         <span
-          className="inline-flex items-center gap-1 px-1.5 text-xs font-black text-slate-600 dark:text-slate-300 select-none"
+          className="inline-flex shrink-0 items-center gap-1 px-1.5 text-xs font-black text-slate-600 dark:text-slate-300 select-none whitespace-nowrap"
           title="Chọn màu bút rồi bôi đen văn bản trong bài đọc để tô sáng (Highlight)"
         >
           <Highlighter className="h-3.5 w-3.5 text-amber-500" />
@@ -878,6 +878,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             <button
               key={c.id}
               type="button"
+              data-inline-trigger="true"
               onMouseDown={(e) => {
                 // Prevent losing current text selection when clicking color button
                 e.preventDefault();
@@ -888,13 +889,13 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
                 }
               }}
               title={`${c.label} (Bôi đen từ khóa trong bài đọc để tô sáng)`}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black border transition-all cursor-pointer ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 md:py-0.5 text-xs font-black border transition-all cursor-pointer whitespace-nowrap ${
                 isActive
                   ? c.activeClass
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
               }`}
             >
-              <span className={`h-2.5 w-2.5 rounded-full border ${c.dotClass}`} />
+              <span className={`h-3 w-3 md:h-2.5 md:w-2.5 rounded-full border ${c.dotClass}`} />
               <span className="hidden xl:inline">{c.label}</span>
             </button>
           );
@@ -902,9 +903,10 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
         {currentPartHighlights.length > 0 && (
           <button
             type="button"
+            data-inline-trigger="true"
             onClick={clearCurrentPartHighlights}
             title="Xóa toàn bộ vết tô sáng trong bài đọc này"
-            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 md:py-0.5 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Eraser className="h-3 w-3" />
             <span>Xóa ({currentPartHighlights.length})</span>
@@ -912,6 +914,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
         )}
         <button
           type="button"
+          data-inline-trigger="true"
           onMouseDown={(e) => {
             e.preventDefault();
             const selText = window.getSelection()?.toString().trim().replace(/\s+/g, ' ') || '';
@@ -938,7 +941,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             });
           }}
           title="Bôi đen từ mới trong bài đọc rồi bấm để lưu nhanh vào Kho Flashcard SRS"
-          className="inline-flex items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-0.5 text-xs font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#F3E5FF] dark:bg-purple-950/80 border border-[#CE82FF] px-2 py-1 md:py-0.5 text-xs font-black text-[#A560E8] dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer whitespace-nowrap"
         >
           <BookmarkPlus className="h-3 w-3" />
           <span>+ Lưu SRS</span>
@@ -1110,107 +1113,136 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     </>
   );
 
-  const renderKeyboardShortcutsBar = (includeHighlightToolbar = false) => (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-100/90 dark:bg-slate-800/70 px-3.5 py-2 border border-slate-200/80 dark:border-slate-700/80 text-[11px]">
-      <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300 font-bold">
-        <span className="inline-flex items-center gap-1 font-black text-slate-800 dark:text-slate-100">
-          <Keyboard className="h-3.5 w-3.5 text-[#58CC02]" />
-          <span>Phím tắt:</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-            A–D
-          </kbd>
-          <span>/</span>
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-            1–4
-          </kbd>
-          <span>Chọn</span>
-        </span>
-        <span className="text-slate-300 dark:text-slate-600">·</span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-            ←
-          </kbd>
-          <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-            →
-          </kbd>
-          <span>Chuyển câu</span>
-        </span>
-        {!isReviewMode && (
-          <>
-            <span className="text-slate-300 dark:text-slate-600">·</span>
+  const renderKeyboardShortcutsBar = (includeHighlightToolbar = false) => {
+    const hasMobileTools = includeHighlightToolbar || Boolean(onToggleScratchpad);
+    return (
+      <>
+        {/* Desktop (mouse / fine pointer >= 768px): Full keyboard shortcuts & tools bar */}
+        <div className="hidden md:flex hide-on-touch mb-3 flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-100/90 dark:bg-slate-800/70 px-3.5 py-2 border border-slate-200/80 dark:border-slate-700/80 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300 font-bold">
+            <span className="inline-flex items-center gap-1 font-black text-slate-800 dark:text-slate-100">
+              <Keyboard className="h-3.5 w-3.5 text-[#58CC02]" />
+              <span>Phím tắt:</span>
+            </span>
             <span className="inline-flex items-center gap-1">
               <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-                F
+                A–D
               </kbd>
-              <span>Cờ</span>
+              <span>/</span>
+              <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+                1–4
+              </kbd>
+              <span>Chọn</span>
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
             <span className="inline-flex items-center gap-1">
               <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-                H
+                ←
               </kbd>
-              <span>Tô sáng</span>
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">·</span>
-            <span className="inline-flex items-center gap-1">
               <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
-                N
+                →
               </kbd>
-              <span>Sổ nháp</span>
+              <span>Chuyển câu</span>
             </span>
-          </>
-        )}
-      </div>
+            {!isReviewMode && (
+              <>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+                    F
+                  </kbd>
+                  <span>Cờ</span>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+                    H
+                  </kbd>
+                  <span>Tô sáng</span>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-black border border-slate-300 dark:border-slate-700 shadow-2xs">
+                    N
+                  </kbd>
+                  <span>Sổ nháp</span>
+                </span>
+              </>
+            )}
+          </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {includeHighlightToolbar && renderHighlightToolbar()}
-        {onToggleScratchpad && (
-          <button
-            type="button"
-            onClick={onToggleScratchpad}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
-              isScratchpadOpen
-                ? 'bg-[#FFC800] border-[#E58700] text-amber-950'
-                : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
-            }`}
-            title="Mở Sổ Ghi Chú Nháp & Danh sách Highlight (Phím tắt: N)"
-          >
-            <StickyNote className="h-3 w-3" />
-            <span>Sổ nháp (N)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {includeHighlightToolbar && renderHighlightToolbar()}
+            {onToggleScratchpad && (
+              <button
+                type="button"
+                onClick={onToggleScratchpad}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
+                  isScratchpadOpen
+                    ? 'bg-[#FFC800] border-[#E58700] text-amber-950'
+                    : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                }`}
+                title="Mở Sổ Ghi Chú Nháp & Danh sách Highlight (Phím tắt: N)"
+              >
+                <StickyNote className="h-3 w-3" />
+                <span>Sổ nháp (N)</span>
+              </button>
+            )}
+            {onOpenShortcutsModal && (
+              <button
+                type="button"
+                onClick={onOpenShortcutsModal}
+                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-xs font-black text-slate-700 dark:text-slate-300 hover:border-[#58CC02] cursor-pointer"
+                title="Xem đầy đủ bảng phím tắt phòng thi CBT (Phím tắt: ?)"
+              >
+                <HelpCircle className="h-3 w-3 text-[#58CC02]" />
+                <span>Bảng phím tắt (?)</span>
+              </button>
+            )}
+            {lastShortcutHint && (
+              <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white animate-in fade-in duration-150">
+                {lastShortcutHint}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleShortcuts}
+              className={`rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
+                keyboardShortcutsEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {keyboardShortcutsEnabled ? 'Phím tắt: BẬT' : 'Phím tắt: TẮT'}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile (< 768px) & Touch (pointer: coarse): Compact 1-row scrollable tools bar (no keyboard shortcuts) */}
+        {hasMobileTools && (
+          <div className="flex md:hidden show-on-touch-bar mb-2.5 items-center gap-1.5 overflow-x-auto no-scrollbar rounded-xl bg-slate-100/90 dark:bg-slate-800/70 px-2 py-1.5 border border-slate-200/80 dark:border-slate-700/80">
+            {includeHighlightToolbar && renderHighlightToolbar()}
+            {onToggleScratchpad && (
+              <button
+                type="button"
+                data-inline-trigger="true"
+                onClick={onToggleScratchpad}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-black border transition-colors cursor-pointer whitespace-nowrap ${
+                  isScratchpadOpen
+                    ? 'bg-[#FFC800] border-[#E58700] text-amber-950'
+                    : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                }`}
+                title="Mở Sổ Ghi Chú Nháp & Danh sách Highlight"
+              >
+                <StickyNote className="h-3.5 w-3.5 shrink-0" />
+                <span>Sổ nháp</span>
+              </button>
+            )}
+          </div>
         )}
-        {onOpenShortcutsModal && (
-          <button
-            type="button"
-            onClick={onOpenShortcutsModal}
-            className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-xs font-black text-slate-700 dark:text-slate-300 hover:border-[#58CC02] cursor-pointer"
-            title="Xem đầy đủ bảng phím tắt phòng thi CBT (Phím tắt: ?)"
-          >
-            <HelpCircle className="h-3 w-3 text-[#58CC02]" />
-            <span>Bảng phím tắt (?)</span>
-          </button>
-        )}
-        {lastShortcutHint && (
-          <span className="rounded-lg bg-[#58CC02] px-2 py-0.5 text-xs font-black text-white animate-in fade-in duration-150">
-            {lastShortcutHint}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={handleToggleShortcuts}
-          className={`rounded-lg px-2 py-0.5 text-xs font-black border transition-colors cursor-pointer ${
-            keyboardShortcutsEnabled
-              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-              : 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          {keyboardShortcutsEnabled ? 'Phím tắt: BẬT' : 'Phím tắt: TẮT'}
-        </button>
-      </div>
-    </div>
-  );
+      </>
+    );
+  };
 
   const renderEliminateOptionButton = (qId: number, optId: string, disabled = false) => {
     if (disabled || isReviewMode) return null;

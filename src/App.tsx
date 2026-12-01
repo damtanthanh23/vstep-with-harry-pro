@@ -3110,7 +3110,7 @@ export default function App() {
     );
   };
 
-  const renderReloadRecoveryBanner = () => {
+  const renderReloadRecoveryBanner = (hasMobileBottomNav = false) => {
     if (!recoverableExamSession || dismissedRecoveryBanner) return null;
 
     const answeredCnt = Object.values(recoverableExamSession.answers || {}).filter(
@@ -3132,7 +3132,13 @@ export default function App() {
       : '';
 
     return (
-      <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl">
+      <div
+        className={`fixed ${
+          hasMobileBottomNav
+            ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-4'
+            : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
+        } right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl`}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
@@ -3367,7 +3373,7 @@ export default function App() {
           customQuestionsMap={customQuestionsMap}
         />
         {renderFirestoreToast()}
-        {renderReloadRecoveryBanner()}
+        {renderReloadRecoveryBanner(true)}
 
         {/* Pre-Start Part & Timer Configuration Modal (Item 15 & 16) */}
         {preStartModalOpen && (
@@ -4068,7 +4074,7 @@ export default function App() {
         setCurrentScreen('selection');
       }}
     >
-    <div className="min-h-screen bg-[#F7F9FA] dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-20 select-none relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F7F9FA] dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] md:pb-20 select-none relative transition-colors duration-200">
       {/* Main Exam Content (Blurred when Paused — Items 11 & 15) */}
       <div
         className={`transition-all duration-200 ${
@@ -4269,6 +4275,7 @@ export default function App() {
               : undefined
           }
           onSelectSpeakingPart={handleSelectSpeakingPartFromSummary}
+          onOpenSummary={handleToggleSummaryDrawer}
           canGoPrev={currentGroupIndex > 0}
           canGoNext={currentGroupIndex < activeQuestionGroups.length - 1}
           onPrev={handlePrevGroup}

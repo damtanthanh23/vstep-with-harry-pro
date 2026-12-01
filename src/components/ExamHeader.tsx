@@ -148,10 +148,10 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
 
   return (
     <header className="sticky top-0 z-40 w-full bg-[#58CC02] text-white shadow-md border-b-2 border-[#46a302] select-none">
-      {/* Top Main Navigation Bar */}
-      <div className="flex min-h-16 flex-wrap xl:flex-nowrap items-center justify-between px-2.5 sm:px-5 py-1.5 gap-1.5 sm:gap-2">
-        {/* Left: Instructions dropdown & Audio player trigger */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+      {/* Top Main Navigation Bar — Single row on mobile (< 768px): Timer + Nộp bài + ⋯ */}
+      <div className="flex min-h-14 md:min-h-16 flex-nowrap md:flex-wrap xl:flex-nowrap items-center justify-between px-2.5 sm:px-5 py-1.5 gap-1.5 sm:gap-2">
+        {/* Left (Desktop >= 768px only): Instructions dropdown & Audio player trigger */}
+        <div className="hidden md:flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           {/* Collapse/Expand Toggle Button: Shows "Hiện hướng dẫn" when collapsed */}
           {isInstructionCollapsed ? (
             <button
@@ -183,7 +183,8 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             onClick={() => setIsInstructionsModalOpen(true)}
             className="flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 text-white transition-colors cursor-pointer shrink-0"
             title="Xem quy chế & hướng dẫn chi tiết từng kỹ năng thi VSTEP"
-           aria-label="Xem quy chế & hướng dẫn chi tiết từng kỹ năng thi VSTEP">
+            aria-label="Xem quy chế & hướng dẫn chi tiết từng kỹ năng thi VSTEP"
+          >
             <HelpCircle className="h-4 w-4" />
           </button>
 
@@ -197,18 +198,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                 isCompact={true}
               />
             </div>
-          )}
-
-          {/* Mobile Audio Player Toggle Button (Hidden in Reading & Writing) */}
-          {showAudioPlayer && (
-            <button
-              type="button"
-              onClick={() => setIsAudioPlayerDrawerOpen(!isAudioPlayerDrawerOpen)}
-              className="md:hidden flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 p-2 transition-colors cursor-pointer shrink-0"
-              title="Mở thanh Audio"
-             aria-label="Mở thanh Audio">
-              <Headphones className="h-5 w-5" />
-            </button>
           )}
 
           {/* Quick Script trigger button in practice mode */}
@@ -226,10 +215,10 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
           )}
         </div>
 
-        {/* Center: Timer + Pause Button (with interactive Local/Cloud Sync badge stacked underneath) */}
+        {/* Center (Left on mobile): Timer + Desktop Pause/Sync */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div
-            className="flex items-center gap-2 font-mono text-sm sm:text-base font-black tabular-nums tracking-wide text-white bg-black/20 border-b-2 border-black/25 px-3 py-1.5 rounded-xl"
+            className="flex items-center gap-1.5 sm:gap-2 font-mono text-sm sm:text-base font-black tabular-nums tracking-wide text-white bg-black/20 border-b-2 border-black/25 px-2.5 sm:px-3 py-1.5 rounded-xl"
             title={
               mode === 'exam'
                 ? 'Thời gian làm bài còn lại'
@@ -238,12 +227,15 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                 : 'Thời gian đang luyện tập'
             }
           >
-            <Clock className="h-4 w-4 text-lime-200" />
+            <Clock className="h-4 w-4 text-lime-200 shrink-0" />
             <span>{displayTime}</span>
+            {!isOnline && (
+              <WifiOff className="md:hidden h-3.5 w-3.5 text-amber-200 shrink-0" aria-label="Đang Offline" />
+            )}
           </div>
 
           {onPauseClick && (
-            <div className="flex flex-col items-center justify-center">
+            <div className="hidden md:flex flex-col items-center justify-center">
               <button
                 type="button"
                 onClick={onPauseClick}
@@ -301,14 +293,14 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
           )}
         </div>
 
-        {/* Right: Scratchpad + Shortcuts + Fullscreen/Proctoring + Theme + Report Bug + Teacher Mode + Submit + Menu */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Scratchpad Notes Button (Works across all 4 skills, Shortcut: N) */}
+        {/* Right: Desktop tools + Submit + Menu (On mobile: only Nộp bài + ⋯) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Scratchpad Notes Button (Desktop >= 768px; moved to ⋯ on mobile) */}
           {onToggleScratchpad && (
             <button
               type="button"
               onClick={onToggleScratchpad}
-              className={`relative flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden md:flex relative items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 isScratchpadOpen
                   ? 'bg-[#FFC800] text-amber-950 border-2 border-[#FF9600] border-b-3 border-b-[#E58700] shadow-xs'
                   : 'bg-white/20 hover:bg-white/30 text-white border border-white/25 border-b-3 border-b-black/25'
@@ -331,22 +323,23 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </button>
           )}
 
-          {/* Keyboard Shortcuts Guide Button (Shortcut: ?) */}
+          {/* Keyboard Shortcuts Guide Button (Desktop non-touch only) */}
           {onOpenShortcutsModal && (
             <button
               type="button"
               onClick={onOpenShortcutsModal}
-              className="hidden sm:flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
+              className="hidden md:flex hide-on-touch items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
               title="Bảng tra cứu Phím tắt & Công cụ phòng thi (Phím tắt: ?)"
               aria-label="Phím tắt phòng thi"
             >
               <Keyboard className="h-4 w-4 text-white" />
             </button>
           )}
+
           {/* Tab Switch Warning Badge in Strict Exam Mode */}
           {mode === 'exam' && strictProctoring && tabSwitchCount > 0 && (
             <span
-              className="hidden sm:inline-flex items-center gap-1 rounded-xl bg-[#FF4B4B] px-2.5 py-1 text-[11px] font-black text-white border border-white/40 shadow-2xs tabular-nums"
+              className="hidden md:inline-flex items-center gap-1 rounded-xl bg-[#FF4B4B] px-2.5 py-1 text-[11px] font-black text-white border border-white/40 shadow-2xs tabular-nums"
               title={`Đã phát hiện rời tab phòng thi ${tabSwitchCount} lần`}
             >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
@@ -354,12 +347,12 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </span>
           )}
 
-          {/* Fullscreen Toggle Button */}
+          {/* Fullscreen Toggle Button (Desktop >= 768px; moved to ⋯ on mobile) */}
           {onToggleFullscreen && (
             <button
               type="button"
               onClick={onToggleFullscreen}
-              className="hidden sm:flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
+              className="hidden md:flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
               title={
                 isFullscreen
                   ? 'Thoát chế độ Toàn màn hình (Fullscreen)'
@@ -375,11 +368,11 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </button>
           )}
 
-          {/* Compact Light/Dark Theme Toggle Icon Button (Item 4) */}
+          {/* Compact Light/Dark Theme Toggle Icon Button (Desktop >= 768px; moved to ⋯ on mobile) */}
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
+            className="hidden md:flex items-center justify-center rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 p-2 text-white transition-all cursor-pointer shrink-0"
             title={
               theme === 'dark'
                 ? 'Đang ở chế độ Tối · Nhấn để chuyển sang Giao diện Sáng'
@@ -394,12 +387,12 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             )}
           </button>
 
-          {/* Quick Bug Report / Feedback Button on Current Question (Hidden for Admin) */}
+          {/* Quick Bug Report / Feedback Button (Desktop >= 768px; already in ⋯ on mobile) */}
           {onReportIssueClick && !isTeacherOrAdmin && (
             <button
               type="button"
               onClick={onReportIssueClick}
-              className="flex items-center gap-1 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 px-2 py-1.5 text-xs font-black text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden md:flex items-center gap-1 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25 active:border-b-0 active:translate-y-0.5 px-2 py-1.5 text-xs font-black text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Báo lỗi câu hỏi này hoặc góp ý cho Mr.Harry"
             >
               <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
@@ -407,12 +400,12 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </button>
           )}
 
-          {/* Mode Toggle: Strictly restricted to Teachers / Admins ONLY (Item 6) */}
+          {/* Mode Toggle: Strictly restricted to Teachers / Admins ONLY (Desktop >= 768px; moved to ⋯ on mobile) */}
           {isTeacherOrAdmin && (
             <button
               type="button"
               onClick={onToggleMode}
-              className={`flex items-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap ${
+              className={`hidden md:flex items-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap ${
                 mode === 'practice'
                   ? 'bg-[#FFC800] text-amber-950 border-2 border-[#FF9600] border-b-4 border-b-[#E58700] shadow-sm'
                   : 'bg-white/20 text-white hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25'
@@ -426,7 +419,7 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </button>
           )}
 
-          {/* Submit Button */}
+          {/* Submit Button (Always visible on mobile & desktop) */}
           <button
             type="button"
             onClick={onSubmitClick}
@@ -441,52 +434,235 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={() => setIsExitMenuOpen(!isExitMenuOpen)}
-              className="flex items-center justify-center rounded-xl p-1.5 text-white hover:bg-white/20 transition-colors cursor-pointer"
-              title="Tùy chọn khác"
-             aria-label="Tùy chọn khác">
+              className="flex items-center justify-center rounded-xl bg-white/15 md:bg-transparent p-1.5 text-white hover:bg-white/25 transition-colors cursor-pointer"
+              title="Tùy chọn & Công cụ phòng thi"
+              aria-label="Tùy chọn & Công cụ phòng thi"
+            >
               <MoreHorizontal className="h-6 w-6" />
             </button>
 
             {isExitMenuOpen && (
-              <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl bg-white dark:bg-slate-900 p-2 shadow-2xl ring-1 ring-black/5 text-slate-800 dark:text-slate-100 border-2 border-lime-400 space-y-1">
-                {onReportIssueClick && !canManageExams && !isAdmin && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setIsExitMenuOpen(false)}
+                  aria-hidden="true"
+                />
+                <div className="absolute right-0 top-12 z-50 w-64 md:w-56 max-h-[75vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-2 shadow-2xl ring-1 ring-black/5 text-slate-800 dark:text-slate-100 border-2 border-lime-400 space-y-1">
+                  {/* Mobile-only (< 768px) exam tools & secondary actions */}
+                  <div className="md:hidden space-y-1 pb-1.5 mb-1 border-b border-slate-100 dark:border-slate-800">
+                    {showAudioPlayer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAudioPlayerDrawerOpen((prev) => !prev);
+                          setIsExitMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-sky-700 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 transition-colors cursor-pointer"
+                      >
+                        <Headphones className="h-4 w-4 text-[#1CB0F6] shrink-0" />
+                        <span>{isAudioPlayerDrawerOpen ? 'Ẩn thanh Nghe Audio' : 'Mở thanh Nghe Audio'}</span>
+                      </button>
+                    )}
+
+                    {onPauseClick && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExitMenuOpen(false);
+                          onPauseClick();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <Pause className="h-4 w-4 text-amber-500 shrink-0" />
+                        <span>Tạm dừng bài làm</span>
+                      </button>
+                    )}
+
+                    {mode === 'practice' && onOpenTranscript && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExitMenuOpen(false);
+                          onOpenTranscript();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-[#46A302] dark:text-lime-400 hover:bg-lime-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <BookOpen className="h-4 w-4 text-[#58CC02] shrink-0" />
+                        <span>Xem Script &amp; Dịch</span>
+                      </button>
+                    )}
+
+                    {onToggleScratchpad && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExitMenuOpen(false);
+                          onToggleScratchpad();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <StickyNote className="h-4 w-4 text-[#FF9600] shrink-0" />
+                          <span>{isScratchpadOpen ? 'Đóng Sổ nháp' : 'Mở Sổ nháp'}</span>
+                        </span>
+                        {scratchpadBadgeCount > 0 && (
+                          <span className="rounded-md bg-[#FFC800] px-1.5 py-0.5 font-mono text-[11px] font-black text-amber-950">
+                            {scratchpadBadgeCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleInstructionCollapse();
+                        setIsExitMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      {isInstructionCollapsed ? (
+                        <Eye className="h-4 w-4 text-[#58CC02] shrink-0" />
+                      ) : (
+                        <EyeOff className="h-4 w-4 text-slate-500 shrink-0" />
+                      )}
+                      <span>{isInstructionCollapsed ? 'Hiện hướng dẫn' : 'Ẩn hướng dẫn'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsExitMenuOpen(false);
+                        setIsInstructionsModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <HelpCircle className="h-4 w-4 text-[#1CB0F6] shrink-0" />
+                      <span>Quy chế &amp; Trợ giúp</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleTheme();
+                        setIsExitMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      {theme === 'dark' ? (
+                        <Sun className="h-4 w-4 text-amber-500 shrink-0" />
+                      ) : (
+                        <Moon className="h-4 w-4 text-indigo-500 shrink-0" />
+                      )}
+                      <span>{theme === 'dark' ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối'}</span>
+                    </button>
+
+                    {onToggleFullscreen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExitMenuOpen(false);
+                          onToggleFullscreen();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        {isFullscreen ? (
+                          <Minimize2 className="h-4 w-4 text-[#58CC02] shrink-0" />
+                        ) : (
+                          <Maximize2 className="h-4 w-4 text-slate-500 shrink-0" />
+                        )}
+                        <span>{isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}</span>
+                      </button>
+                    )}
+
+                    {isTeacherOrAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExitMenuOpen(false);
+                          onToggleMode();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 transition-colors cursor-pointer"
+                      >
+                        <Sparkles className="h-4 w-4 text-[#FF9600] shrink-0" />
+                        <span>
+                          Chế độ: {mode === 'practice' ? 'Luyện tập (Đổi sang Thi)' : 'Thi thử (Đổi sang Luyện)'}
+                        </span>
+                      </button>
+                    )}
+
+                    {(hasRealBackup || !isOnline || cloudSyncStatus !== 'idle') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onForceCloudSync?.();
+                          setIsExitMenuOpen(false);
+                        }}
+                        disabled={!onForceCloudSync || cloudSyncStatus === 'syncing_cloud'}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        {!isOnline || cloudSyncStatus === 'offline_saved' ? (
+                          <WifiOff className="h-4 w-4 text-amber-500 shrink-0" />
+                        ) : cloudSyncStatus === 'syncing_cloud' ? (
+                          <RefreshCw className="h-4 w-4 text-[#58CC02] animate-spin shrink-0" />
+                        ) : cloudSyncStatus === 'synced_cloud' ? (
+                          <CloudCheck className="h-4 w-4 text-[#58CC02] shrink-0" />
+                        ) : (
+                          <Save className="h-4 w-4 text-[#58CC02] shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {!isOnline || cloudSyncStatus === 'offline_saved'
+                            ? lastSavedText || 'Đã lưu Offline'
+                            : cloudSyncStatus === 'syncing_cloud'
+                            ? 'Đang đồng bộ Cloud...'
+                            : cloudSyncStatus === 'synced_cloud'
+                            ? lastSavedText || 'Đã đồng bộ Cloud'
+                            : lastSavedText || 'Đã lưu trên máy'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {onReportIssueClick && !canManageExams && !isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsExitMenuOpen(false);
+                        onReportIssueClick();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-lime-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <MessageSquareWarning className="h-4 w-4 text-[#58CC02] shrink-0" />
+                      <span>Báo lỗi câu hỏi / Góp ý</span>
+                    </button>
+                  )}
+                  {mode === 'practice' && onSaveAndExitPractice && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsExitMenuOpen(false);
+                        onSaveAndExitPractice();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <Save className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Lưu tiến trình &amp; Làm tiếp sau</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setIsExitMenuOpen(false);
-                      onReportIssueClick();
+                      onExitClick();
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-slate-700 dark:text-slate-200 hover:bg-lime-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
-                    <MessageSquareWarning className="h-4 w-4 text-[#58CC02]" />
-                    <span>Báo lỗi câu hỏi / Góp ý</span>
+                    <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                    <span>Thoát phòng thi</span>
                   </button>
-                )}
-                {mode === 'practice' && onSaveAndExitPractice && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExitMenuOpen(false);
-                      onSaveAndExitPractice();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                  >
-                    <Save className="h-4 w-4 text-emerald-600" />
-                    <span>Lưu tiến trình & Làm tiếp sau</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsExitMenuOpen(false);
-                    onExitClick();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                >
-                  <XCircle className="h-4 w-4 text-rose-600" />
-                  <span>Thoát phòng thi</span>
-                </button>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>

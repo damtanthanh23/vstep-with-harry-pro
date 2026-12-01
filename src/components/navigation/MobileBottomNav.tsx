@@ -99,7 +99,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => setIsMoreOpen(false)}
         >
           <div
-            className="w-full rounded-t-3xl bg-white dark:bg-slate-900 border-t-2 border-slate-200 dark:border-slate-700 p-4 pb-6 space-y-3 shadow-2xl animate-in slide-in-from-bottom duration-200"
+            className="w-full rounded-t-3xl bg-white dark:bg-slate-900 border-t-2 border-slate-200 dark:border-slate-700 p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-3 shadow-2xl animate-in slide-in-from-bottom duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-1">
