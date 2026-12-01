@@ -186,6 +186,8 @@ export interface UserProfile {
   activeDraftSummary?: import('./studentManagement').UserActiveDraftSummary | null;
   preferences?: import('./studentManagement').UserPreferences;
   totalExamAttempts?: number;
+  fullExamAttemptsCount?: number;
+  practiceAttemptsCount?: number;
   bestVstepBandScore?: number;
   bestRawScore?: number;
   lastAttemptAt?: number;

@@ -868,14 +868,66 @@ const FULL_VSTEP_12_PARTS = [
   'S3',
 ] as const;
 
+export interface AttemptEligibilityLike {
+  mode?: 'exam' | 'practice' | string;
+  totalQuestions?: number;
+  selectedParts?: string[];
+  answers?: Record<number, string> | Record<string, string>;
+  score?: number;
+  percentage?: number;
+  vstepBandScore?: number;
+}
+
+/**
+ * Computes the effective 10-point VSTEP band score for an attempt.
+ * Respects an explicit numeric `vstepBandScore` (including `0`) if present.
+ */
+export function computeAttemptVstepBand(
+  attempt: AttemptEligibilityLike | null | undefined
+): number {
+  if (!attempt) return 0;
+  if (typeof attempt.vstepBandScore === 'number' && Number.isFinite(attempt.vstepBandScore)) {
+    return attempt.vstepBandScore;
+  }
+  if (
+    typeof attempt.percentage === 'number' &&
+    Number.isFinite(attempt.percentage) &&
+    attempt.percentage > 0
+  ) {
+    return Number((attempt.percentage / 10).toFixed(1));
+  }
+  const raw = Number(attempt.score) || 0;
+  const tot = Number(attempt.totalQuestions) || 75;
+  if (raw > 0 && tot > 0) {
+    return Math.round(((raw / tot) * 10) * 2) / 2;
+  }
+  return 0;
+}
+
+/**
+ * Counts how many multiple-choice questions were actually answered in an attempt.
+ */
+function countAnsweredMcqs(attempt: AttemptEligibilityLike | null | undefined): number {
+  if (!attempt) return 0;
+  if (attempt.answers && typeof attempt.answers === 'object') {
+    return Object.values(attempt.answers).filter(
+      (val) => val !== null && val !== undefined && String(val).trim().length > 0
+    ).length;
+  }
+  // Lightweight summaries may omit the `answers` map; require positive MCQ score as proof of completion
+  return typeof attempt.score === 'number' && attempt.score > 0 ? attempt.score : 0;
+}
+
 /**
  * Strictly validates whether an attempt qualifies as a FULL 4-skill VSTEP mock exam for the leaderboard:
  * - mode must explicitly be 'exam' (legacy attempts without `mode` are excluded)
  * - totalQuestions >= 75 (35 Listening + 40 Reading)
  * - selectedParts must either be empty/undefined OR include all 12 parts (L1-3, R1-4, W1-2, S1-3)
+ * - at least 1 MCQ must be answered (rejects blank submissions)
+ * - VSTEP band score must be > 0 (rejects 0-point / blank submissions)
  */
 export function isEligibleFullMockExamAttempt(
-  attempt: Partial<UserExamAttempt> | null | undefined
+  attempt: AttemptEligibilityLike | null | undefined
 ): boolean {
   if (!attempt) return false;
   if (attempt.mode !== 'exam') return false;
@@ -886,6 +938,9 @@ export function isEligibleFullMockExamAttempt(
     const hasAll12 = FULL_VSTEP_12_PARTS.every((code) => normalized.has(code));
     if (!hasAll12) return false;
   }
+  if (countAnsweredMcqs(attempt) < 1) return false;
+  const band = computeAttemptVstepBand(attempt);
+  if (band <= 0) return false;
   return true;
 }
 
@@ -1022,16 +1077,21 @@ export async function recordUserAttempt(
     const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
     const prevBestRaw = Number(userData?.bestRawScore) || 0;
     const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
-    const attemptBand =
-      isFullMockExam && typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
-        ? attempt.vstepBandScore
-        : isFullMockExam
-        ? Number((attempt.percentage / 10).toFixed(1))
-        : 0;
+    const prevFullExamCount =
+      typeof userData?.fullExamAttemptsCount === 'number'
+        ? userData.fullExamAttemptsCount
+        : Number(userData?.leaderboardStats?.totalAttempts) || 0;
+    const prevPracticeCount =
+      typeof userData?.practiceAttemptsCount === 'number'
+        ? userData.practiceAttemptsCount
+        : Math.max(0, currentAttemptsCount - prevFullExamCount);
+    const attemptBand = isFullMockExam ? computeAttemptVstepBand(safePayload) : 0;
     const attemptRaw = Number(attempt.score) || 0;
     const newBestBand = isFullMockExam ? Math.max(prevBestBand, attemptBand) : prevBestBand;
     const newBestRaw = isFullMockExam ? Math.max(prevBestRaw, attemptRaw) : prevBestRaw;
     const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
+    const newFullExamCount = isFullMockExam ? prevFullExamCount + 1 : prevFullExamCount;
+    const newPracticeCount = isFullMockExam ? prevPracticeCount : prevPracticeCount + 1;
 
     // Slim down any legacy bloated recentAttempts entries as well so users/{uid} immediately stays tiny (<10 KB)
     const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
@@ -1052,6 +1112,8 @@ export async function recordUserAttempt(
         bestVstepBandScore: newBestBand,
         bestRawScore: newBestRaw,
         totalExamAttempts: newTotalAttempts,
+        fullExamAttemptsCount: newFullExamCount,
+        practiceAttemptsCount: newPracticeCount,
         lastAttemptAt: attempt.completedAt || Date.now(),
         lastTestTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
         recentAttempts: recentList,
@@ -1106,19 +1168,19 @@ export async function recordUserAttempt(
 
     await safeSetDocDetailed(userDocRef, userSummaryPayload, { merge: true }, 15000, true);
 
-    // Update public-safe leaderboard/{uid} ONLY on full 4-skill mock exam submissions (strict 6-field schema, no PII)
-    if (isFullMockExam) {
+    // Update public-safe leaderboard/{uid} ONLY on eligible full 4-skill mock exams with score > 0 (strict 6-field schema, no PII)
+    if (isFullMockExam && newBestBand > 0) {
       const displayNameClean =
         String(userData?.displayName || guestInfo?.name || 'Học viên')
           .trim()
           .slice(0, 100) || 'Học viên';
       const photoUrlClean = String(userData?.photoURL || '').trim().slice(0, 500);
-      const fullExamCount = Math.max(1, (Number(prevLeaderboard.totalAttempts) || 0) + 1);
+      const fullExamCount = Math.max(1, newFullExamCount);
       const streakVal = Math.max(0, Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1);
       const leaderboardPayload = {
         displayName: displayNameClean,
         photoURL: photoUrlClean,
-        bestVstepBandScore: Number(newBestBand.toFixed(1)) || 0,
+        bestVstepBandScore: Number(newBestBand.toFixed(1)),
         totalExamAttempts: fullExamCount,
         streakDays: streakVal,
         updatedAt: attempt.completedAt || Date.now(),
@@ -1180,13 +1242,9 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
       attSnap.forEach((aDoc) => {
         const a = aDoc.data() as UserExamAttempt;
         if (!isEligibleFullMockExamAttempt(a)) return;
+        const band = computeAttemptVstepBand(a);
+        if (band <= 0) return;
         fullExamCount++;
-        const band =
-          typeof a?.vstepBandScore === 'number' && a.vstepBandScore > 0
-            ? a.vstepBandScore
-            : typeof a?.percentage === 'number'
-            ? Number((a.percentage / 10).toFixed(1))
-            : 0;
         if (band > bestBand) bestBand = band;
         const completed = Number(a?.completedAt) || 0;
         if (completed > latestFullExamAt) latestFullExamAt = completed;
@@ -1197,7 +1255,7 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
       bestBand = 0;
     }
 
-    if (fullExamCount <= 0) {
+    if (fullExamCount <= 0 || bestBand <= 0) {
       if (existingLeaderboardIds.has(uid)) {
         const deleted = await safeDeleteDoc(doc(db, 'leaderboard', uid));
         if (deleted) {

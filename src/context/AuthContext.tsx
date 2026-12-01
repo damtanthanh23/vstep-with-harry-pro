@@ -11,6 +11,7 @@ import {
 import {
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
 } from 'firebase/firestore';
 import { auth, googleProvider, db, safeSetDoc, handleFirestoreError, OperationType } from '../firebase';
@@ -65,7 +66,10 @@ function loadLocalProfileCache(uid?: string): Partial<UserProfile> {
   try {
     const raw = localStorage.getItem(`${LOCAL_PROFILE_CACHE_KEY}_${uid || 'guest'}`);
     if (!raw) return {};
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    // Display fields only — NEVER trust cached role / privilege fields from localStorage
+    const { role: _ignoredRole, assignedBy: _ignoredAssignedBy, ...safeDisplayCache } = parsed;
+    return safeDisplayCache;
   } catch {
     return {};
   }
@@ -75,7 +79,9 @@ function saveLocalProfileCache(uid: string | undefined, data: Partial<UserProfil
   try {
     const key = `${LOCAL_PROFILE_CACHE_KEY}_${uid || 'guest'}`;
     const prev = loadLocalProfileCache(uid);
-    localStorage.setItem(key, JSON.stringify({ ...prev, ...data }));
+    // Strip privilege fields so localStorage can never retain stale admin/co_teacher roles
+    const { role: _ignoredRole, assignedBy: _ignoredAssignedBy, ...safeData } = data;
+    localStorage.setItem(key, JSON.stringify({ ...prev, ...safeData }));
   } catch {
     // ignore storage errors
   }
@@ -92,8 +98,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let unsubProfileDoc: (() => void) | null = null;
+    let activeSessionId = 0;
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      const sessionId = ++activeSessionId;
+
       if (unsubProfileDoc) {
         unsubProfileDoc();
         unsubProfileDoc = null;
@@ -107,26 +116,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const localCache = loadLocalProfileCache(user.uid);
         const now = Date.now();
 
-        // Hydrate immediately from local cache + Firebase Auth user so UI never blocks 5-6s waiting for Firestore
-        const cachedRole = userIsSuperAdmin ? 'admin' : (localCache.role || 'student');
+        // Hydrate ONLY display fields (name/avatar) from local cache; NEVER grant admin/co_teacher from localStorage.
+        // Role always starts as 'student' (except hardcoded Super Admin) until Firestore confirms the latest role.
+        const initialRole = userIsSuperAdmin ? 'admin' : 'student';
         setUserProfile({
           ...localCache,
           uid: user.uid,
           email: user.email || localCache.email || '',
           displayName: localCache.displayName || user.displayName || 'Học viên VSTEP',
           ...(user.photoURL ? { photoURL: user.photoURL } : {}),
-          role: cachedRole,
+          role: initialRole,
           createdAt: localCache.createdAt || now,
           lastLoginAt: now,
           lastActiveAt: now,
         });
-        setIsAdmin(userIsSuperAdmin || cachedRole === 'admin');
-        setIsCoTeacher(cachedRole === 'co_teacher');
+        setIsAdmin(userIsSuperAdmin);
+        setIsCoTeacher(false);
         setLoading(false);
 
         try {
           const userDocRef = doc(db, 'users', user.uid);
-          const userSnap = await getDoc(userDocRef);
+          // Always fetch fresh role from Firestore server first; fall back to local Firestore cache only if offline
+          let userSnap;
+          try {
+            userSnap = await getDocFromServer(userDocRef);
+          } catch {
+            userSnap = await getDoc(userDocRef);
+          }
+          if (sessionId !== activeSessionId) return;
 
           if (userSnap.exists()) {
             const data = userSnap.data() as UserProfile;
@@ -216,11 +233,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // Auto-migrate any guest attempts or offline attempts to Cloud Firestore
           syncLocalAttemptsToFirestore(user.uid).catch(() => {});
 
-          // Real-time listener on users/{uid} so changes from any device or modal stay unified
+          // Real-time listener on users/{uid} so role & profile updates sync immediately across devices
           unsubProfileDoc = onSnapshot(
             userDocRef,
             (liveSnap) => {
-              if (!liveSnap.exists()) return;
+              if (sessionId !== activeSessionId || !liveSnap.exists()) return;
               const liveData = liveSnap.data() as UserProfile;
               const liveRole = userIsSuperAdmin ? 'admin' : (liveData.role || 'student');
               const mergedLive: UserProfile = {
@@ -237,6 +254,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             () => {}
           );
         } catch (err) {
+          if (sessionId !== activeSessionId) return;
           const errCode = (err as { code?: string })?.code || '';
           const errMsg = err instanceof Error ? err.message : String(err || '');
           const isTransientOffline =
@@ -382,6 +400,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOutUser = async () => {
     setAuthError(null);
+    setIsAdmin(false);
+    setIsSuperAdmin(false);
+    setIsCoTeacher(false);
+    setUserProfile(null);
     try {
       await signOut(auth);
     } catch (err: unknown) {

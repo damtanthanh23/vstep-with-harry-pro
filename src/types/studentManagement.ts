@@ -110,6 +110,8 @@ export interface UserProfile {
   activeDraftSummary?: UserActiveDraftSummary | null;
   preferences?: UserPreferences;
   totalExamAttempts?: number;
+  fullExamAttemptsCount?: number;
+  practiceAttemptsCount?: number;
   bestVstepBandScore?: number;
   bestRawScore?: number;
   lastAttemptAt?: number;

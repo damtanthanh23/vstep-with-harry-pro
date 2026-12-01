@@ -110,12 +110,12 @@ export const ROADMAP_OPTIONS: RoadmapOption[] = [
   },
 ];
 
-export function computeVstepLevelLabel(score10: number): string {
+export function computeVstepLevelLabel(score10: number, attemptsCount = 0): string {
   if (score10 >= 8.5) return 'Bậc 5 (C1)';
   if (score10 >= 6.0) return 'Bậc 4 (B2)';
   if (score10 >= 4.0) return 'Bậc 3 (B1)';
   if (score10 > 0) return 'Đang ôn B1';
-  return 'Học viên mới';
+  return attemptsCount > 0 ? 'Chưa đạt' : 'Học viên mới';
 }
 
 // Cohort sample learners for seamless class experience
@@ -427,7 +427,7 @@ export const LeaderboardView: React.FC = () => {
             bestRawScore: Math.round((bestBand10 / 10) * 75),
             totalQuestions: 75,
             attemptsCount,
-            levelLabel: computeVstepLevelLabel(bestBand10),
+            levelLabel: computeVstepLevelLabel(bestBand10, attemptsCount),
             lastAttemptAt: Number(data.updatedAt) || undefined,
             knownCount: isMe ? Number(userProfile?.vocabStats?.masteredCount) || 0 : 0,
             totalTarget: 850,
@@ -606,12 +606,17 @@ export const LeaderboardView: React.FC = () => {
     );
   }, [completeLeaderboardPool, searchQuery]);
 
-  // Top 3 Podium
-  const top1 = completeLeaderboardPool.find((u) => u.rank === 1) || completeLeaderboardPool[0];
-  const top2 = completeLeaderboardPool.find((u) => u.rank === 2) || completeLeaderboardPool[1];
-  const top3 =
-    completeLeaderboardPool.find((u) => u.id !== top1?.id && u.id !== top2?.id) ||
-    completeLeaderboardPool[2];
+  // Top 3 Podium — in exam_score mode, strictly ONLY include learners with vstepBandScore > 0
+  const podiumCandidates = useMemo(() => {
+    if (activeCategory === 'exam_score') {
+      return completeLeaderboardPool.filter((u) => u.vstepBandScore > 0);
+    }
+    return completeLeaderboardPool;
+  }, [completeLeaderboardPool, activeCategory]);
+
+  const top1 = podiumCandidates[0];
+  const top2 = podiumCandidates[1];
+  const top3 = podiumCandidates[2];
 
   // Rest of learners
   const displayedLearners = useMemo(() => {
@@ -989,7 +994,21 @@ export const LeaderboardView: React.FC = () => {
       </div>
 
       {/* Top 3 Podium (Bục Vinh Danh Top 3) */}
-      {!searchQuery && top1 && top2 && top3 && (
+      {!searchQuery && activeCategory === 'exam_score' && podiumCandidates.length === 0 && (
+        <div className="rounded-3xl bg-gradient-to-b from-[#FFF5D6]/50 via-white to-white dark:from-amber-950/20 dark:via-slate-900 dark:to-slate-900 border-2 border-[#FFC800]/70 dark:border-amber-800 border-b-4 border-b-[#E5B400]/80 p-6 sm:p-8 text-center shadow-xs">
+          <div className="h-14 w-14 rounded-2xl bg-[#FFF5D6] dark:bg-amber-950/60 border-2 border-[#FFC800] text-[#FF9600] flex items-center justify-center mx-auto mb-3">
+            <Trophy className="h-7 w-7" />
+          </div>
+          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+            Chưa có học viên hoàn thành bài thi thử đầy đủ
+          </h2>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+            Bục vinh danh Top 3 chỉ ghi nhận học viên hoàn thành bài thi thử đầy đủ 4 kỹ năng với điểm số &gt; 0.
+          </p>
+        </div>
+      )}
+
+      {!searchQuery && top1 && (
         <div className="rounded-3xl bg-gradient-to-b from-[#FFF5D6]/60 via-white to-white dark:from-amber-950/20 dark:via-slate-900 dark:to-slate-900 border-2 border-[#FFC800] dark:border-amber-800 border-b-4 border-b-[#E5B400] p-6 sm:p-8 shadow-xs">
           <div className="text-center mb-8">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-[#FFF5D6] dark:bg-amber-950/60 border-2 border-[#FFC800] border-b-3 border-b-[#E5B400] text-[#FF9600] dark:text-amber-300 font-black text-xs uppercase tracking-wider">
@@ -1009,89 +1028,98 @@ export const LeaderboardView: React.FC = () => {
           {/* 3 Podiums: Rank 2 (Left) - Rank 1 (Center) - Rank 3 (Right) */}
           <div className="grid grid-cols-3 gap-2 sm:gap-6 items-end max-w-3xl mx-auto pt-6">
             {/* Rank 2 (Silver - Left) */}
-            <div className="flex flex-col items-center text-center">
-              <div className="relative mb-3 group">
-                <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full p-1 bg-slate-200 border-2 border-slate-300 border-b-4 border-b-slate-400 shadow-xs">
-                  <div className="h-full w-full rounded-full overflow-hidden bg-slate-100">
-                    {top2.avatarUrl ? (
-                      <img
-                        src={top2.avatarUrl}
-                        alt={top2.name}
-                        width={64}
-                        height={64}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="h-full w-full flex items-center justify-center font-black text-slate-600 text-lg">
-                        {top2.name.charAt(0)}
-                      </div>
+            {top2 ? (
+              <div className="flex flex-col items-center text-center">
+                <div className="relative mb-3 group">
+                  <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full p-1 bg-slate-200 border-2 border-slate-300 border-b-4 border-b-slate-400 shadow-xs">
+                    <div className="h-full w-full rounded-full overflow-hidden bg-slate-100">
+                      {top2.avatarUrl ? (
+                        <img
+                          src={top2.avatarUrl}
+                          alt={top2.name}
+                          width={64}
+                          height={64}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="h-full w-full flex items-center justify-center font-black text-slate-600 text-lg">
+                          {top2.name.charAt(0)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center justify-center h-7 w-7 rounded-xl bg-slate-200 text-slate-800 font-black text-xs border-2 border-slate-400 border-b-3 border-b-slate-500">
+                    🥈
+                  </div>
+                </div>
+
+                <div className="w-full px-1">
+                  <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate flex items-center justify-center gap-1">
+                    <span>{top2.name}</span>
+                    {top2.isRealFirestoreUser && (
+                      <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
                     )}
                   </div>
+                  <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {activeCategory === 'exam_score' ? top2.levelLabel : top2.badge || 'Bứt Phá'}
+                  </div>
                 </div>
-                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center justify-center h-7 w-7 rounded-xl bg-slate-200 text-slate-800 font-black text-xs border-2 border-slate-400 border-b-3 border-b-slate-500">
-                  🥈
-                </div>
-              </div>
 
-              <div className="w-full px-1">
-                <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate flex items-center justify-center gap-1">
-                  <span>{top2.name}</span>
-                  {top2.isRealFirestoreUser && (
-                    <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
+                {/* Score / Progress */}
+                <div className="mt-2 w-full max-w-[150px]">
+                  {activeCategory === 'exam_score' ? (
+                    <div>
+                      <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
+                        {top2.vstepBandScore.toFixed(1)}/10
+                      </div>
+                      <div className="text-xs text-slate-400 font-bold">
+                        ({top2.bestRawScore}/{top2.totalQuestions} câu · {top2.attemptsCount} lượt)
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
+                        {top2.knownCount} <span className="text-xs text-slate-400">/{top2.totalTarget} từ</span>
+                      </div>
+                      <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
+                        <div
+                          className="h-full bg-[#1CB0F6] rounded-full"
+                          style={{ width: `${top2.percentage}%` }}
+                        />
+                      </div>
+                      <div className="text-xs text-slate-500 font-black mt-0.5">
+                        {top2.percentage}% thuộc
+                      </div>
+                    </div>
                   )}
                 </div>
-                <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {activeCategory === 'exam_score' ? top2.levelLabel : top2.badge || 'Bứt Phá'}
+
+                {/* Pedestal Box */}
+                <div className="w-full mt-4 rounded-t-3xl bg-gradient-to-t from-slate-200 via-slate-100 to-white dark:from-slate-800 dark:via-slate-800/80 dark:to-slate-700/60 border-2 border-slate-300 dark:border-slate-600 border-b-4 border-b-slate-400 h-28 sm:h-36 flex flex-col items-center justify-center">
+                  <span className="text-2xl sm:text-4xl font-black text-slate-500 dark:text-slate-400">
+                    2
+                  </span>
+                  <span className="text-[11px] font-black uppercase text-slate-600 dark:text-slate-300 tracking-wider">
+                    Hạng Nhì
+                  </span>
+                  {top2.streakDays ? (
+                    <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
+                      <Flame className="h-3 w-3 fill-[#FF9600]" />
+                      {top2.streakDays}d
+                    </span>
+                  ) : null}
                 </div>
               </div>
-
-              {/* Score / Progress */}
-              <div className="mt-2 w-full max-w-[150px]">
-                {activeCategory === 'exam_score' ? (
-                  <div>
-                    <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
-                      {top2.vstepBandScore.toFixed(1)} / 10.0
-                    </div>
-                    <div className="text-xs text-slate-400 font-bold">
-                      ({top2.bestRawScore}/{top2.totalQuestions} câu · {top2.attemptsCount} lượt)
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
-                      {top2.knownCount} <span className="text-xs text-slate-400">/{top2.totalTarget} từ</span>
-                    </div>
-                    <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
-                      <div
-                        className="h-full bg-[#1CB0F6] rounded-full"
-                        style={{ width: `${top2.percentage}%` }}
-                      />
-                    </div>
-                    <div className="text-xs text-slate-500 font-black mt-0.5">
-                      {top2.percentage}% thuộc
-                    </div>
-                  </div>
-                )}
+            ) : (
+              <div className="flex flex-col items-center text-center opacity-50">
+                <div className="w-full mt-4 rounded-t-3xl bg-slate-100/80 dark:bg-slate-800/40 border-2 border-dashed border-slate-300 dark:border-slate-700 h-28 sm:h-36 flex flex-col items-center justify-center px-2">
+                  <span className="text-2xl font-black text-slate-400">2</span>
+                  <span className="text-[11px] font-bold text-slate-400 mt-1">Đang chờ học viên</span>
+                </div>
               </div>
-
-              {/* Pedestal Box */}
-              <div className="w-full mt-4 rounded-t-3xl bg-gradient-to-t from-slate-200 via-slate-100 to-white dark:from-slate-800 dark:via-slate-800/80 dark:to-slate-700/60 border-2 border-slate-300 dark:border-slate-600 border-b-4 border-b-slate-400 h-28 sm:h-36 flex flex-col items-center justify-center">
-                <span className="text-2xl sm:text-4xl font-black text-slate-500 dark:text-slate-400">
-                  2
-                </span>
-                <span className="text-[11px] font-black uppercase text-slate-600 dark:text-slate-300 tracking-wider">
-                  Hạng Nhì
-                </span>
-                {top2.streakDays && (
-                  <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
-                    <Flame className="h-3 w-3 fill-[#FF9600]" />
-                    {top2.streakDays}d
-                  </span>
-                )}
-              </div>
-            </div>
+            )}
 
             {/* Rank 1 (Gold - Center - Highest) */}
             <div className="flex flex-col items-center text-center -mt-6">
@@ -1139,7 +1167,7 @@ export const LeaderboardView: React.FC = () => {
                 {activeCategory === 'exam_score' ? (
                   <div>
                     <div className="text-sm sm:text-base font-black text-[#FF9600] dark:text-amber-400 tabular-nums">
-                      {top1.vstepBandScore.toFixed(1)} / 10.0
+                      {top1.vstepBandScore.toFixed(1)}/10
                     </div>
                     <div className="text-xs text-amber-700 dark:text-amber-300 font-bold">
                       ({top1.bestRawScore}/{top1.totalQuestions} câu · {top1.attemptsCount} lượt)
@@ -1171,99 +1199,108 @@ export const LeaderboardView: React.FC = () => {
                 <span className="text-[11px] sm:text-xs font-black uppercase text-[#FF9600] dark:text-amber-300 tracking-wider">
                   Quán Quân
                 </span>
-                {top1.streakDays && (
+                {top1.streakDays ? (
                   <span className="text-xs text-[#FF9600] dark:text-orange-400 font-black flex items-center gap-0.5 mt-1">
                     <Flame className="h-3.5 w-3.5 fill-[#FF9600]" />
                     {top1.streakDays} ngày streak
                   </span>
-                )}
+                ) : null}
               </div>
             </div>
 
             {/* Rank 3 (Bronze - Right) */}
-            <div className="flex flex-col items-center text-center">
-              <div className="relative mb-3 group">
-                <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full p-1 bg-[#FF9600] border-2 border-[#FF9600] border-b-4 border-b-[#E58700] shadow-xs">
-                  <div className="h-full w-full rounded-full overflow-hidden bg-amber-50">
-                    {top3.avatarUrl ? (
-                      <img
-                        src={top3.avatarUrl}
-                        alt={top3.name}
-                        width={64}
-                        height={64}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="h-full w-full flex items-center justify-center font-black text-amber-800 text-lg">
-                        {top3.name.charAt(0)}
-                      </div>
+            {top3 ? (
+              <div className="flex flex-col items-center text-center">
+                <div className="relative mb-3 group">
+                  <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full p-1 bg-[#FF9600] border-2 border-[#FF9600] border-b-4 border-b-[#E58700] shadow-xs">
+                    <div className="h-full w-full rounded-full overflow-hidden bg-amber-50">
+                      {top3.avatarUrl ? (
+                        <img
+                          src={top3.avatarUrl}
+                          alt={top3.name}
+                          width={64}
+                          height={64}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="h-full w-full flex items-center justify-center font-black text-amber-800 text-lg">
+                          {top3.name.charAt(0)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center justify-center h-7 w-7 rounded-xl bg-[#FF9600] text-white font-black text-xs border-2 border-[#E58700] border-b-3 border-b-[#C26E00]">
+                    🥉
+                  </div>
+                </div>
+
+                <div className="w-full px-1">
+                  <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate flex items-center justify-center gap-1">
+                    <span>{top3.name}</span>
+                    {top3.isRealFirestoreUser && (
+                      <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
                     )}
                   </div>
+                  <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {activeCategory === 'exam_score' ? top3.levelLabel : top3.badge || 'Xuất Sắc'}
+                  </div>
                 </div>
-                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center justify-center h-7 w-7 rounded-xl bg-[#FF9600] text-white font-black text-xs border-2 border-[#E58700] border-b-3 border-b-[#C26E00]">
-                  🥉
-                </div>
-              </div>
 
-              <div className="w-full px-1">
-                <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate flex items-center justify-center gap-1">
-                  <span>{top3.name}</span>
-                  {top3.isRealFirestoreUser && (
-                    <span className="h-2 w-2 rounded-full bg-[#58CC02]" title="Tài khoản thật từ Firestore" />
+                {/* Score / Progress */}
+                <div className="mt-2 w-full max-w-[150px]">
+                  {activeCategory === 'exam_score' ? (
+                    <div>
+                      <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
+                        {top3.vstepBandScore.toFixed(1)}/10
+                      </div>
+                      <div className="text-xs text-slate-400 font-bold">
+                        ({top3.bestRawScore}/{top3.totalQuestions} câu · {top3.attemptsCount} lượt)
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
+                        {top3.knownCount} <span className="text-xs text-slate-400">/{top3.totalTarget} từ</span>
+                      </div>
+                      <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
+                        <div
+                          className="h-full bg-[#FF9600] rounded-full"
+                          style={{ width: `${top3.percentage}%` }}
+                        />
+                      </div>
+                      <div className="text-xs text-slate-500 font-black mt-0.5">
+                        {top3.percentage}% thuộc
+                      </div>
+                    </div>
                   )}
                 </div>
-                <div className="text-xs sm:text-xs font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {activeCategory === 'exam_score' ? top3.levelLabel : top3.badge || 'Xuất Sắc'}
+
+                {/* Pedestal Box */}
+                <div className="w-full mt-4 rounded-t-3xl bg-gradient-to-t from-orange-100 via-amber-50 to-white dark:from-stone-900 dark:via-stone-800 dark:to-stone-700/50 border-2 border-[#FF9600] border-b-4 border-b-[#E58700] h-24 sm:h-32 flex flex-col items-center justify-center">
+                  <span className="text-2xl sm:text-4xl font-black text-[#FF9600] dark:text-amber-500">
+                    3
+                  </span>
+                  <span className="text-[11px] font-black uppercase text-[#E58700] dark:text-amber-400 tracking-wider">
+                    Hạng Ba
+                  </span>
+                  {top3.streakDays ? (
+                    <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
+                      <Flame className="h-3 w-3 fill-[#FF9600]" />
+                      {top3.streakDays}d
+                    </span>
+                  ) : null}
                 </div>
               </div>
-
-              {/* Score / Progress */}
-              <div className="mt-2 w-full max-w-[150px]">
-                {activeCategory === 'exam_score' ? (
-                  <div>
-                    <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">
-                      {top3.vstepBandScore.toFixed(1)} / 10.0
-                    </div>
-                    <div className="text-xs text-slate-400 font-bold">
-                      ({top3.bestRawScore}/{top3.totalQuestions} câu · {top3.attemptsCount} lượt)
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="text-xs font-black text-slate-700 dark:text-slate-300 tabular-nums">
-                      {top3.knownCount} <span className="text-xs text-slate-400">/{top3.totalTarget} từ</span>
-                    </div>
-                    <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mt-1 border border-slate-300">
-                      <div
-                        className="h-full bg-[#FF9600] rounded-full"
-                        style={{ width: `${top3.percentage}%` }}
-                      />
-                    </div>
-                    <div className="text-xs text-slate-500 font-black mt-0.5">
-                      {top3.percentage}% thuộc
-                    </div>
-                  </div>
-                )}
+            ) : (
+              <div className="flex flex-col items-center text-center opacity-50">
+                <div className="w-full mt-4 rounded-t-3xl bg-slate-100/80 dark:bg-slate-800/40 border-2 border-dashed border-slate-300 dark:border-slate-700 h-24 sm:h-32 flex flex-col items-center justify-center px-2">
+                  <span className="text-2xl font-black text-slate-400">3</span>
+                  <span className="text-[11px] font-bold text-slate-400 mt-1">Đang chờ học viên</span>
+                </div>
               </div>
-
-              {/* Pedestal Box */}
-              <div className="w-full mt-4 rounded-t-3xl bg-gradient-to-t from-orange-100 via-amber-50 to-white dark:from-stone-900 dark:via-stone-800 dark:to-stone-700/50 border-2 border-[#FF9600] border-b-4 border-b-[#E58700] h-24 sm:h-32 flex flex-col items-center justify-center">
-                <span className="text-2xl sm:text-4xl font-black text-[#FF9600] dark:text-amber-500">
-                  3
-                </span>
-                <span className="text-[11px] font-black uppercase text-[#E58700] dark:text-amber-400 tracking-wider">
-                  Hạng Ba
-                </span>
-                {top3.streakDays && (
-                  <span className="text-xs text-[#FF9600] font-black flex items-center gap-0.5 mt-1">
-                    <Flame className="h-3 w-3 fill-[#FF9600]" />
-                    {top3.streakDays}d
-                  </span>
-                )}
-              </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -1317,8 +1354,8 @@ export const LeaderboardView: React.FC = () => {
                   <span>
                     Điểm cao nhất:{' '}
                     <strong className="text-slate-900 dark:text-white font-black">
-                      {currentUserEntry.vstepBandScore > 0
-                        ? `${currentUserEntry.vstepBandScore.toFixed(1)} / 10.0`
+                      {currentUserEntry.attemptsCount > 0
+                        ? `${currentUserEntry.vstepBandScore.toFixed(1)}/10`
                         : 'Chưa nộp bài'}
                     </strong>{' '}
                     ({currentUserEntry.attemptsCount} lượt thi)
@@ -1434,11 +1471,17 @@ export const LeaderboardView: React.FC = () => {
           <div className="p-12 text-center space-y-3">
             <Award className="h-12 w-12 text-slate-300 dark:text-slate-600 mx-auto" />
             <h4 className="text-base font-black text-slate-800 dark:text-slate-200">
-              Không tìm thấy học viên phù hợp
+              {searchQuery
+                ? 'Không tìm thấy học viên phù hợp'
+                : activeCategory === 'exam_score'
+                ? 'Chưa có học viên hoàn thành bài thi thử đầy đủ'
+                : 'Chưa có dữ liệu bảng xếp hạng'}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
               {searchQuery
                 ? `Không có học viên nào trùng khớp với từ khóa "${searchQuery}". Vui lòng thử tìm kiếm khác.`
+                : activeCategory === 'exam_score'
+                ? 'Học viên cần hoàn thành ít nhất 1 bài thi thử đầy đủ 4 kỹ năng có điểm > 0 để được xếp hạng.'
                 : 'Chưa có dữ liệu học viên được ghi nhận trong danh mục này.'}
             </p>
             {searchQuery && (
@@ -1576,8 +1619,8 @@ export const LeaderboardView: React.FC = () => {
                     {activeCategory === 'exam_score' ? (
                       <div className="text-right">
                         <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums">
-                          {learner.vstepBandScore > 0
-                            ? `${learner.vstepBandScore.toFixed(1)} / 10.0`
+                          {learner.attemptsCount > 0
+                            ? `${learner.vstepBandScore.toFixed(1)}/10`
                             : 'Chưa có điểm'}
                         </div>
                         <div className="flex items-center justify-end gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">

@@ -22,7 +22,11 @@ import {
 import { TESTS_LIST } from '../data/testsList';
 import { loadTest1Questions } from '../data/test1Loader';
 import { Question, getExpectedMcqCountForParts } from '../types/exam';
-import { hydrateQuestionsFromStorage } from './examService';
+import {
+  hydrateQuestionsFromStorage,
+  isEligibleFullMockExamAttempt,
+  computeAttemptVstepBand,
+} from './examService';
 import { computeVocabStatsFromPartition } from './vocabCloudService';
 import { UserVocabDeck, UserVocabFolder } from '../types/vocab';
 import { generateDefault15TopicDecks } from '../data/b1Official15TopicsData';
@@ -179,20 +183,20 @@ export async function enrichStudentsFromSubcollections(
         if (attSnap.size > 0) {
           let bestBand = 0;
           let bestRaw = 0;
+          let fullExamCount = 0;
+          let practiceCount = 0;
           let latestAt = 0;
           let latestTitle = 'Bài thi VSTEP';
           attSnap.forEach((docSnap) => {
             const att = docSnap.data() as UserExamAttempt;
-            const isPractice = att.mode === 'practice';
-            if (!isPractice) {
+            if (isEligibleFullMockExamAttempt(att)) {
+              fullExamCount++;
               const raw = Number(att.score) || 0;
-              const tot = Number(att.totalQuestions) || 75;
-              const band =
-                typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-                  ? att.vstepBandScore
-                  : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
+              const band = computeAttemptVstepBand(att);
               if (band > bestBand) bestBand = band;
               if (raw > bestRaw) bestRaw = raw;
+            } else {
+              practiceCount++;
             }
             if ((att.completedAt || 0) >= latestAt) {
               latestAt = att.completedAt || Date.now();
@@ -201,18 +205,24 @@ export async function enrichStudentsFromSubcollections(
           });
           if (
             st.totalExamAttempts !== attSnap.size ||
+            st.fullExamAttemptsCount !== fullExamCount ||
+            st.practiceAttemptsCount !== practiceCount ||
             st.bestVstepBandScore !== bestBand ||
             st.bestRawScore !== bestRaw ||
             st.lastAttemptAt !== latestAt ||
             forceRefresh
           ) {
             patch.totalExamAttempts = attSnap.size;
+            patch.fullExamAttemptsCount = fullExamCount;
+            patch.practiceAttemptsCount = practiceCount;
             patch.bestVstepBandScore = bestBand;
             patch.bestRawScore = bestRaw;
             patch.lastAttemptAt = latestAt;
             patch.lastTestTitle = latestTitle;
             Object.assign(firestorePatch, {
               totalExamAttempts: attSnap.size,
+              fullExamAttemptsCount: fullExamCount,
+              practiceAttemptsCount: practiceCount,
               bestVstepBandScore: bestBand,
               bestRawScore: bestRaw,
               lastAttemptAt: latestAt,
@@ -220,8 +230,27 @@ export async function enrichStudentsFromSubcollections(
             });
             anyChanged = true;
           }
-        } else if (st.totalExamAttempts === undefined) {
+        } else if (
+          st.totalExamAttempts === undefined ||
+          st.fullExamAttemptsCount === undefined ||
+          st.practiceAttemptsCount === undefined ||
+          (st.bestVstepBandScore || 0) > 0
+        ) {
           patch.totalExamAttempts = 0;
+          patch.fullExamAttemptsCount = 0;
+          patch.practiceAttemptsCount = 0;
+          patch.bestVstepBandScore = 0;
+          patch.bestRawScore = 0;
+          if ((st.bestVstepBandScore || 0) > 0 || (st.totalExamAttempts || 0) > 0) {
+            Object.assign(firestorePatch, {
+              totalExamAttempts: 0,
+              fullExamAttemptsCount: 0,
+              practiceAttemptsCount: 0,
+              bestVstepBandScore: 0,
+              bestRawScore: 0,
+            });
+            anyChanged = true;
+          }
         }
       } catch (err) {
         console.warn(`[StudentManagement] Could not read attempts subcollection for ${st.uid}:`, err);

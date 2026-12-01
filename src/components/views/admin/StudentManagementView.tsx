@@ -43,6 +43,10 @@ import {
 import { useAuth } from '../../../context/AuthContext';
 import { UserProfile, UserRole, GuestSubmission } from '../../../types/studentManagement';
 import {
+  isEligibleFullMockExamAttempt,
+  computeAttemptVstepBand,
+} from '../../../services/examService';
+import {
   subscribeToStudentDirectory,
   subscribeToGuestSubmissions,
   isUserOnline,
@@ -1292,8 +1296,31 @@ try {
             const isSuper = Boolean(st.email && SUPER_ADMIN_EMAILS.includes(st.email.toLowerCase()));
             const lastLoginTime = st.lastLoginAt || st.lastActiveAt || st.createdAt;
             const activeDraft = st.activeDraftSummary;
-            const attemptsCount = st.totalExamAttempts || 0;
-            const bestBand = st.bestVstepBandScore || 0;
+            const hasEnrichedCounts = typeof st.fullExamAttemptsCount === 'number';
+            const derivedRecentFull =
+              !hasEnrichedCounts && Array.isArray(st.recentAttempts)
+                ? st.recentAttempts.filter((a) => isEligibleFullMockExamAttempt(a))
+                : [];
+            const fullExamCount = hasEnrichedCounts
+              ? st.fullExamAttemptsCount || 0
+              : isDemo
+              ? st.totalExamAttempts || 0
+              : derivedRecentFull.length;
+            const practiceCount =
+              typeof st.practiceAttemptsCount === 'number'
+                ? st.practiceAttemptsCount
+                : isDemo
+                ? 0
+                : Math.max(0, (st.totalExamAttempts || 0) - fullExamCount);
+            const bestBand =
+              fullExamCount > 0
+                ? hasEnrichedCounts || isDemo
+                  ? st.bestVstepBandScore || 0
+                  : derivedRecentFull.reduce(
+                      (max, a) => Math.max(max, computeAttemptVstepBand(a)),
+                      0
+                    )
+                : 0;
             const vocab = st.vocabStats;
             const hasVocabActivity = Boolean(
               vocab && (vocab.masteredCount > 0 || vocab.learningCount > 0)
@@ -1435,23 +1462,38 @@ try {
                       )}
                     </div>
 
-                    {/* Row 2: Đã nộp */}
+                    {/* Row 2a: Thi thử (chỉ tính lượt thi thử đầy đủ hợp lệ) */}
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300 shrink-0">
                         <FileText className="h-3.5 w-3.5 text-[#1CB0F6] shrink-0" />
-                        <span>Đã nộp:</span>
+                        <span>Thi thử:</span>
                       </span>
-                      {attemptsCount > 0 ? (
+                      {fullExamCount > 0 ? (
                         <span className="font-extrabold text-[#1899D6] dark:text-sky-400 truncate text-right tabular-nums">
-                          {bestBand > 0
-                            ? `${attemptsCount} đề · Cao nhất: ${bestBand.toFixed(1)}/10`
-                            : `${attemptsCount} lượt (Luyện tập)`}
+                          {fullExamCount} lượt · Cao nhất {bestBand.toFixed(1)}/10
                         </span>
                       ) : (
                         <span className="text-slate-400 dark:text-slate-500 font-medium text-right">
-                          Chưa nộp đề nào
+                          Chưa thi thử
                         </span>
                       )}
+                    </div>
+
+                    {/* Row 2b: Luyện tập */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                        <ClipboardList className="h-3.5 w-3.5 text-[#A560E8] shrink-0" />
+                        <span>Luyện tập:</span>
+                      </span>
+                      <span
+                        className={`truncate text-right tabular-nums ${
+                          practiceCount > 0
+                            ? 'font-extrabold text-[#8B46D4] dark:text-purple-400'
+                            : 'text-slate-400 dark:text-slate-500 font-medium'
+                        }`}
+                      >
+                        {practiceCount} lượt
+                      </span>
                     </div>
 
                     {/* Row 3: Từ vựng B1 */}
