@@ -49,32 +49,33 @@ import { useAuth } from '../../context/AuthContext';
 import type { RunnerMode } from './vocab/VocabGameRunner';
 import type { DuplicateResolutionStrategy } from './vocab/VocabQuickImportModal';
 import { LazySectionSkeleton, LazyModalSkeleton } from '../LazyLoadFallback';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const VocabRoadmapsTab = React.lazy(() =>
+const VocabRoadmapsTab = lazyWithRetry(() =>
   import('./vocab/VocabRoadmapsTab').then((m) => ({ default: m.VocabRoadmapsTab }))
 );
-const VocabMyDecksTab = React.lazy(() =>
+const VocabMyDecksTab = lazyWithRetry(() =>
   import('./vocab/VocabMyDecksTab').then((m) => ({ default: m.VocabMyDecksTab }))
 );
-const VocabStudyHubTab = React.lazy(() =>
+const VocabStudyHubTab = lazyWithRetry(() =>
   import('./vocab/VocabStudyHubTab').then((m) => ({ default: m.VocabStudyHubTab }))
 );
-const VocabCommunityTab = React.lazy(() =>
+const VocabCommunityTab = lazyWithRetry(() =>
   import('./vocab/VocabCommunityTab').then((m) => ({ default: m.VocabCommunityTab }))
 );
-const VocabDeckDetailView = React.lazy(() =>
+const VocabDeckDetailView = lazyWithRetry(() =>
   import('./vocab/VocabDeckDetailView').then((m) => ({ default: m.VocabDeckDetailView }))
 );
-const VocabGameRunner = React.lazy(() =>
+const VocabGameRunner = lazyWithRetry(() =>
   import('./vocab/VocabGameRunner').then((m) => ({ default: m.VocabGameRunner }))
 );
-const VocabSrsModal = React.lazy(() =>
+const VocabSrsModal = lazyWithRetry(() =>
   import('./vocab/VocabSrsModal').then((m) => ({ default: m.VocabSrsModal }))
 );
-const VocabAiModal = React.lazy(() =>
+const VocabAiModal = lazyWithRetry(() =>
   import('./vocab/VocabAiModal').then((m) => ({ default: m.VocabAiModal }))
 );
-const VocabQuickImportModal = React.lazy(() =>
+const VocabQuickImportModal = lazyWithRetry(() =>
   import('./vocab/VocabQuickImportModal').then((m) => ({ default: m.VocabQuickImportModal }))
 );
 

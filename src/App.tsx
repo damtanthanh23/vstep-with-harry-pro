@@ -31,33 +31,38 @@ import { SubmitModal } from './components/SubmitModal';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { AudioCloudSyncBanner } from './components/AudioCloudSyncBanner';
 import { LazySectionSkeleton, LazyModalSkeleton } from './components/LazyLoadFallback';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  lazyWithRetry,
+  registerExamEmergencySnapshotSaver,
+} from './utils/lazyWithRetry';
 import { WritingSubmission, SAMPLE_B1_WRITING_TASKS } from './types/writing';
 
-const ExamBuilderView = React.lazy(() =>
+const ExamBuilderView = lazyWithRetry(() =>
   import('./components/ExamBuilderView').then((m) => ({ default: m.ExamBuilderView }))
 );
-const ResultsView = React.lazy(() =>
+const ResultsView = lazyWithRetry(() =>
   import('./components/ResultsView').then((m) => ({ default: m.ResultsView }))
 );
-const AiPdfUploadModal = React.lazy(() =>
+const AiPdfUploadModal = lazyWithRetry(() =>
   import('./components/AiPdfUploadModal').then((m) => ({ default: m.AiPdfUploadModal }))
 );
-const QuestionStage = React.lazy(() =>
+const QuestionStage = lazyWithRetry(() =>
   import('./components/QuestionStage').then((m) => ({ default: m.QuestionStage }))
 );
-const WritingSectionStage = React.lazy(() =>
+const WritingSectionStage = lazyWithRetry(() =>
   import('./components/WritingSectionStage').then((m) => ({ default: m.WritingSectionStage }))
 );
-const SpeakingSectionStage = React.lazy(() =>
+const SpeakingSectionStage = lazyWithRetry(() =>
   import('./components/SpeakingSectionStage').then((m) => ({ default: m.SpeakingSectionStage }))
 );
-const ExamHistoryModal = React.lazy(() =>
+const ExamHistoryModal = lazyWithRetry(() =>
   import('./components/ExamHistoryModal').then((m) => ({ default: m.ExamHistoryModal }))
 );
-const UserProfileModal = React.lazy(() =>
+const UserProfileModal = lazyWithRetry(() =>
   import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
 );
-const AdminFeedbackModal = React.lazy(() =>
+const AdminFeedbackModal = lazyWithRetry(() =>
   import('./components/AdminFeedbackModal').then((m) => ({ default: m.AdminFeedbackModal }))
 );
 import {
@@ -994,6 +999,82 @@ export default function App() {
   buildInProgressSnapshotRef.current = buildInProgressSnapshot;
   const syncSnapshotToCloudRef = useRef(syncSnapshotToCloud);
   syncSnapshotToCloudRef.current = syncSnapshotToCloud;
+
+  // Synchronous emergency exam snapshot saver (used before ErrorBoundary fallback, vite:preloadError, or SW reload)
+  const persistExamSnapshotSynchronously = useCallback(() => {
+    if (currentScreen !== 'exam') return;
+    try {
+      const snap = buildInProgressSnapshotRef.current();
+      const uidPrefix = currentUser?.uid || 'guest';
+      const hasWritingAny =
+        snap.writingSubmission &&
+        (snap.writingSubmission.task1Text.trim().length > 0 ||
+          snap.writingSubmission.task2Text.trim().length > 0);
+      const hasSpeakingAny =
+        snap.speakingSubmission &&
+        (snap.speakingSubmission.part1Text.trim().length > 0 ||
+          snap.speakingSubmission.part2Text.trim().length > 0 ||
+          snap.speakingSubmission.part3Text.trim().length > 0 ||
+          Boolean(snap.speakingSubmission.part1AudioDataUrl) ||
+          Boolean(snap.speakingSubmission.part2AudioDataUrl) ||
+          Boolean(snap.speakingSubmission.part3AudioDataUrl));
+
+      if (hasWritingAny && snap.writingSubmission) {
+        localStorage.setItem(
+          `langcert_writing_draft_${uidPrefix}_${selectedTestId}`,
+          JSON.stringify(snap.writingSubmission)
+        );
+        localStorage.setItem(
+          `langcert_writing_draft_${selectedTestId}`,
+          JSON.stringify(snap.writingSubmission)
+        );
+      }
+      if (hasSpeakingAny && snap.speakingSubmission) {
+        localStorage.setItem(
+          `langcert_speaking_draft_${uidPrefix}_${selectedTestId}`,
+          JSON.stringify(snap.speakingSubmission)
+        );
+        localStorage.setItem(
+          `langcert_speaking_draft_${selectedTestId}`,
+          JSON.stringify(snap.speakingSubmission)
+        );
+      }
+      localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
+      localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
+      localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
+      localStorage.setItem('vstep_active_exam_session_v1', JSON.stringify(snap));
+      const rawMap = localStorage.getItem(inProgressStorageKey);
+      const parsedMap = rawMap ? JSON.parse(rawMap) : {};
+      parsedMap[selectedTestId] = snap;
+      localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
+      localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
+    } catch {
+      // Ignore storage quota errors during emergency recovery
+    }
+  }, [currentScreen, currentUser?.uid, selectedTestId, inProgressStorageKey]);
+
+  useEffect(() => {
+    if (currentScreen === 'exam') {
+      registerExamEmergencySnapshotSaver(persistExamSnapshotSynchronously);
+      return () => {
+        registerExamEmergencySnapshotSaver(null);
+      };
+    }
+    registerExamEmergencySnapshotSaver(null);
+    return undefined;
+  }, [currentScreen, persistExamSnapshotSynchronously]);
+
+  // Service Worker update notification (never auto-reloads, especially during an active exam)
+  const [swUpdateAvailable, setSwUpdateAvailable] = useState<boolean>(() =>
+    Boolean((window as unknown as { __vstepSwUpdateAvailable?: boolean }).__vstepSwUpdateAvailable)
+  );
+  useEffect(() => {
+    const handleSwUpdate = () => setSwUpdateAvailable(true);
+    window.addEventListener('vstep:sw-update-available', handleSwUpdate);
+    return () => {
+      window.removeEventListener('vstep:sw-update-available', handleSwUpdate);
+    };
+  }, []);
 
   // 2-Tier Smart Auto-Save:
   // Tier 1 (Local): Debounced 1000ms localStorage backup (never synchronous inside render/typing path, never triggers redundant parent map re-renders)
@@ -2962,29 +3043,70 @@ export default function App() {
   }, [inProgressMap, currentUser]);
 
   const renderFirestoreToast = () => {
-    if (!firestoreToast) return null;
+    if (!firestoreToast && !swUpdateAvailable) return null;
     return (
-      <div
-        role="alert"
-        className={`fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-[120] rounded-2xl border-2 border-b-4 px-4 py-3 shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 ${
-          firestoreToast.type === 'error'
-            ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-400 border-b-rose-600 text-rose-900 dark:text-rose-100'
-            : firestoreToast.type === 'success'
-            ? 'bg-[#E5F9D6] dark:bg-emerald-950/95 border-[#58CC02] border-b-[#46A302] text-[#2B6601] dark:text-emerald-100'
-            : 'bg-sky-50 dark:bg-sky-950/95 border-sky-400 border-b-sky-600 text-sky-900 dark:text-sky-100'
-        }`}
-      >
-        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-        <p className="text-xs font-bold leading-snug flex-1">{firestoreToast.message}</p>
-        <button
-          type="button"
-          onClick={() => setFirestoreToast(null)}
-          className="rounded-lg p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
-          aria-label="Đóng thông báo"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      <>
+        {firestoreToast && (
+          <div
+            role="alert"
+            className={`fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-[120] rounded-2xl border-2 border-b-4 px-4 py-3 shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 ${
+              firestoreToast.type === 'error'
+                ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-400 border-b-rose-600 text-rose-900 dark:text-rose-100'
+                : firestoreToast.type === 'success'
+                ? 'bg-[#E5F9D6] dark:bg-emerald-950/95 border-[#58CC02] border-b-[#46A302] text-[#2B6601] dark:text-emerald-100'
+                : 'bg-sky-50 dark:bg-sky-950/95 border-sky-400 border-b-sky-600 text-sky-900 dark:text-sky-100'
+            }`}
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <p className="text-xs font-bold leading-snug flex-1">{firestoreToast.message}</p>
+            <button
+              type="button"
+              onClick={() => setFirestoreToast(null)}
+              className="rounded-lg p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+              aria-label="Đóng thông báo"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        {swUpdateAvailable && (
+          <div
+            role="status"
+            className="fixed bottom-20 sm:bottom-5 right-4 left-4 sm:left-auto sm:max-w-sm z-[120] rounded-2xl bg-slate-900 dark:bg-slate-800 text-white border-2 border-[#58CC02] px-4 py-3 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-black leading-snug">
+                Đã có phiên bản mới – Tải lại
+              </p>
+              {currentScreen === 'exam' && (
+                <p className="text-[11px] font-semibold text-slate-300 mt-0.5">
+                  Đang trong phòng thi: chỉ tải lại khi bạn bấm nút (bài làm sẽ được lưu tự động).
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  persistExamSnapshotSynchronously();
+                  window.location.reload();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#58CC02] hover:bg-[#46A302] text-white text-xs font-black cursor-pointer transition-colors"
+              >
+                Tải lại
+              </button>
+              <button
+                type="button"
+                onClick={() => setSwUpdateAvailable(false)}
+                className="rounded-lg p-1 text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Đóng thông báo cập nhật"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </>
     );
   };
 
@@ -3166,19 +3288,30 @@ export default function App() {
 
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-        <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Trình soạn thảo đề thi..." />}>
-          <ExamBuilderView
-            initialTest={editingTest}
-            initialQuestions={editingQuestions}
-            onBack={() => {
-              setEditingTest(null);
-              setEditingQuestions(null);
-              setCurrentScreen('selection');
-            }}
-            onTestSaved={handleTestSaved}
-            onSaveProgress={syncSavedTestIntoState}
-          />
-        </React.Suspense>
+        <ErrorBoundary
+          screenName="builder"
+          resetKey={editingTest?.id || 'new-builder'}
+          onGoHome={() => {
+            setEditingTest(null);
+            setEditingQuestions(null);
+            setCurrentScreen('selection');
+          }}
+        >
+          <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Trình soạn thảo đề thi..." />}>
+            <ExamBuilderView
+              initialTest={editingTest}
+              initialQuestions={editingQuestions}
+              onBack={() => {
+                setEditingTest(null);
+                setEditingQuestions(null);
+                setCurrentScreen('selection');
+              }}
+              onTestSaved={handleTestSaved}
+              onSaveProgress={syncSavedTestIntoState}
+            />
+          </React.Suspense>
+        </ErrorBoundary>
+        {renderFirestoreToast()}
       </div>
     );
   }
@@ -3814,8 +3947,13 @@ export default function App() {
       selectedPartsForSession.includes('S3');
     return (
       <>
-        <React.Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10"><LazySectionSkeleton label="Đang tải trang Kết quả & Phân tích điểm..." /></div>}>
-          <ResultsView
+        <ErrorBoundary
+          screenName="results"
+          resetKey={activeAttemptId || selectedTestId}
+          onGoHome={handleBackToTests}
+        >
+          <React.Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10"><LazySectionSkeleton label="Đang tải trang Kết quả & Phân tích điểm..." /></div>}>
+            <ResultsView
             questions={sessionMcqQuestions}
             answers={answers}
             timeSpentSeconds={elapsedSeconds || Math.max(0, initialTimeSeconds - timeRemainingSeconds)}
@@ -3903,7 +4041,8 @@ export default function App() {
               })
             }
           />
-        </React.Suspense>
+          </React.Suspense>
+        </ErrorBoundary>
         {renderFirestoreToast()}
         <FeedbackModal
           isOpen={isFeedbackModalOpen}
@@ -3916,6 +4055,15 @@ export default function App() {
 
   // EXAM VIEW
   return (
+    <ErrorBoundary
+      screenName="exam"
+      resetKey={selectedTestId}
+      onBeforeFallback={persistExamSnapshotSynchronously}
+      onGoHome={() => {
+        persistExamSnapshotSynchronously();
+        setCurrentScreen('selection');
+      }}
+    >
     <div className="min-h-screen bg-[#F7F9FA] dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-20 select-none relative transition-colors duration-200">
       {/* Main Exam Content (Blurred when Paused — Items 11 & 15) */}
       <div
@@ -4332,5 +4480,6 @@ export default function App() {
         onClose={() => setIsShortcutsModalOpen(false)}
       />
     </div>
+    </ErrorBoundary>
   );
 }

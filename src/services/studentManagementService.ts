@@ -6,6 +6,10 @@ import {
   onSnapshot,
   query,
   orderBy,
+  limit,
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
   setDoc,
 } from 'firebase/firestore';
 import { db, safeSetDoc, canWriteToFirestore } from '../firebase';
@@ -33,6 +37,15 @@ import { generateDefault15TopicDecks } from '../data/b1Official15TopicsData';
 export const SUPER_ADMIN_EMAILS = ['damtanthanh23@gmail.com'];
 
 export const USER_DIRECTORY_BACKUP_KEY = 'langcert_user_directory_backup';
+
+export const STUDENTS_PAGE_SIZE = 50;
+export const STUDENT_ATTEMPTS_LIMIT = 30;
+
+export interface StudentsPageResult {
+  students: UserProfile[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
 
 /**
  * Recursively removes undefined fields from an object to prevent Firestore errors
@@ -409,35 +422,48 @@ export async function enrichStudentsFromSubcollections(
 }
 
 /**
- * Deep scan and force-refresh all students from Cloud Firestore,
- * actively counting real attempts in users/{uid}/attempts and healing root summary stats.
+ * Fetch a bounded page of users (default 50) using only root summary fields
+ * (mockAttemptCount, mockBestBand, practiceAttemptCount, vocabStats, etc.)
+ * WITHOUT scanning subcollections (attempts/inProgress/vocab) per student.
  */
-export async function forceRefreshAllStudentsFromCloud(): Promise<UserProfile[]> {
-  enrichedStudentUids.clear();
-  enrichedCacheByUid.clear();
-
+export async function fetchStudentsPage(
+  pageSize: number = STUDENTS_PAGE_SIZE,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<StudentsPageResult> {
   const usersCol = collection(db, 'users');
-  const snap = await getDocs(usersCol);
-  const list: UserProfile[] = [];
+  const q = cursor
+    ? query(usersCol, startAfter(cursor), limit(pageSize + 1))
+    : query(usersCol, limit(pageSize + 1));
 
-  snap.forEach((d) => {
-    list.push({ ...(d.data() as UserProfile), uid: d.id });
-  });
+  const snap = await getDocs(q);
+  const docs = snap.docs;
+  const hasMore = docs.length > pageSize;
+  const pageDocs = hasMore ? docs.slice(0, pageSize) : docs;
+  const lastDoc = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
 
-  // Deep enrich every real user
-  await new Promise<void>((resolve) => {
-    enrichStudentsFromSubcollections(
-      list,
-      (updated) => {
-        list.length = 0;
-        list.push(...updated);
-        resolve();
-      },
-      true
-    ).then(() => resolve());
-  });
+  const students: UserProfile[] = pageDocs.map((d) =>
+    normalizeStudentProfile(d.id, d.data() as UserProfile, {})
+  );
 
-  const sorted = list.sort((a, b) => {
+  if (!cursor && students.length > 0) {
+    try {
+      localStorage.setItem(USER_DIRECTORY_BACKUP_KEY, JSON.stringify(students));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  return { students, lastDoc, hasMore };
+}
+
+/**
+ * Refresh the first page of students (limit 50) from Cloud Firestore using root summary fields only.
+ */
+export async function forceRefreshAllStudentsFromCloud(
+  pageSize: number = STUDENTS_PAGE_SIZE
+): Promise<StudentsPageResult> {
+  const page = await fetchStudentsPage(pageSize);
+  const sorted = [...page.students].sort((a, b) => {
     if (a.email && SUPER_ADMIN_EMAILS.includes(a.email.toLowerCase())) return -1;
     if (b.email && SUPER_ADMIN_EMAILS.includes(b.email.toLowerCase())) return 1;
     return (b.lastActiveAt || b.createdAt || 0) - (a.lastActiveAt || a.createdAt || 0);
@@ -449,7 +475,11 @@ export async function forceRefreshAllStudentsFromCloud(): Promise<UserProfile[]>
     // Ignore
   }
 
-  return sorted;
+  return {
+    students: sorted,
+    lastDoc: page.lastDoc,
+    hasMore: page.hasMore,
+  };
 }
 
 /**
@@ -532,118 +562,41 @@ function normalizeStudentProfile(
 }
 
 /**
- * Real-time subscription to users, user_target_scores, and user_vocab_stats collections
- * with local storage backup & live subcollection enrichment
+ * Bounded subscription to the first page of users (limit 50) using root summary fields only.
+ * Never scans subcollections per student to keep Firestore read costs minimal.
  */
 export function subscribeToStudentDirectory(
   onUpdate: (students: UserProfile[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  pageSize: number = STUDENTS_PAGE_SIZE
 ): () => void {
-  const usersCol = collection(db, 'users');
-  const targetScoresCol = collection(db, 'user_target_scores');
-  const vocabStatsCol = collection(db, 'user_vocab_stats');
-
-  let latestRawUsers = new Map<string, UserProfile>();
-  const latestGoalsMap = new Map<string, UserTargetScores>();
-  const latestVocabMap = new Map<string, UserVocabStats>();
-
-  const emitMergedDirectory = (triggerEnrichment: boolean = false) => {
-    if (latestRawUsers.size === 0) return;
-    const list: UserProfile[] = [];
-    latestRawUsers.forEach((data, uid) => {
-      const cachedEnrichment = enrichedCacheByUid.get(uid) || {};
-      const externalGoals = latestGoalsMap.get(uid);
-      const externalVocab = latestVocabMap.get(uid);
-      list.push(normalizeStudentProfile(uid, data, cachedEnrichment, externalGoals, externalVocab));
-    });
-
-    try {
-      localStorage.setItem(USER_DIRECTORY_BACKUP_KEY, JSON.stringify(list));
-    } catch {
-      // ignore storage errors
-    }
-
-    onUpdate(list);
-
-    if (triggerEnrichment) {
-      enrichStudentsFromSubcollections(list, (enrichedList) => {
-        try {
-          localStorage.setItem(USER_DIRECTORY_BACKUP_KEY, JSON.stringify(enrichedList));
-        } catch {
-          // ignore
-        }
-        onUpdate(enrichedList);
-      }).catch(() => {});
-    }
-  };
-
-  const unsubGoals = onSnapshot(
-    targetScoresCol,
-    (snap) => {
-      snap.forEach((d) => {
-        const data = d.data() as any;
-        const scores: UserTargetScores = data.targetScores || {
-          overall: Number(data.overall) || 6.5,
-          listening: Number(data.listening) || 6.5,
-          reading: Number(data.reading) || 6.5,
-          writing: Number(data.writing) || 6.5,
-          speaking: Number(data.speaking) || 6.5,
-          updatedAt: data.updatedAt || Date.now(),
-        };
-        latestGoalsMap.set(d.id, scores);
-      });
-      emitMergedDirectory(false);
-    },
-    () => {
-      // Ignore optional collection notice
-    }
-  );
-
-  const unsubVocab = onSnapshot(
-    vocabStatsCol,
-    (snap) => {
-      snap.forEach((d) => {
-        const data = d.data() as any;
-        const stats: UserVocabStats = data.vocabStats || (data as UserVocabStats);
-        if (stats && typeof stats.masteredCount === 'number') {
-          latestVocabMap.set(d.id, stats);
-        }
-      });
-      emitMergedDirectory(false);
-    },
-    () => {
-      // Ignore optional collection notice
-    }
-  );
+  const usersQuery = query(collection(db, 'users'), limit(pageSize));
 
   const unsubUsers = onSnapshot(
-    usersCol,
+    usersQuery,
     (snap) => {
-      const nextMap = new Map<string, UserProfile>();
-      snap.forEach((d) => {
-        nextMap.set(d.id, d.data() as UserProfile);
-      });
-      latestRawUsers = nextMap;
-      emitMergedDirectory(true);
+      const list: UserProfile[] = snap.docs.map((d) =>
+        normalizeStudentProfile(d.id, d.data() as UserProfile, {})
+      );
+      try {
+        localStorage.setItem(USER_DIRECTORY_BACKUP_KEY, JSON.stringify(list));
+      } catch {
+        // ignore storage errors
+      }
+      onUpdate(list);
     },
     async (err) => {
-      console.warn('Real-time student snapshot listener error, trying fallback:', err);
+      console.warn('Real-time student snapshot listener error, trying bounded fallback:', err);
       if (onError) onError(err);
 
-      // Attempt single fetch fallback
       try {
-        const snap = await getDocs(usersCol);
-        const nextMap = new Map<string, UserProfile>();
-        snap.forEach((d) => {
-          nextMap.set(d.id, d.data() as UserProfile);
-        });
-        if (nextMap.size > 0) {
-          latestRawUsers = nextMap;
-          emitMergedDirectory(true);
+        const page = await fetchStudentsPage(pageSize);
+        if (page.students.length > 0) {
+          onUpdate(page.students);
           return;
         }
       } catch (fetchErr) {
-        console.warn('Direct getDocs fallback failed:', fetchErr);
+        console.warn('Direct bounded getDocs fallback failed:', fetchErr);
       }
 
       // Read local cache if offline
@@ -663,18 +616,18 @@ export function subscribeToStudentDirectory(
 
   return () => {
     unsubUsers();
-    unsubGoals();
-    unsubVocab();
   };
 }
 
 /**
- * Real-time subscription to student attempts subcollection
+ * Lazy real-time subscription to a single student's most recent attempts (default limit 30).
+ * Only invoked when an admin opens "Chi tiết & Bài làm" for that student.
  */
 export function subscribeToStudentAttempts(
   uid: string,
   onUpdate: (attempts: UserExamAttempt[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  maxLimit: number = STUDENT_ATTEMPTS_LIMIT
 ): () => void {
   // Read local backup first for snappy load
   const localCacheKey = `langcert_attempts_${uid}`;
@@ -683,7 +636,7 @@ export function subscribeToStudentAttempts(
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        onUpdate(parsed);
+        onUpdate(parsed.slice(0, maxLimit));
       }
     }
   } catch {
@@ -713,48 +666,18 @@ export function subscribeToStudentAttempts(
     });
 
     list.sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+    const bounded = list.slice(0, maxLimit);
 
     try {
-      localStorage.setItem(localCacheKey, JSON.stringify(list.slice(0, 100)));
+      localStorage.setItem(localCacheKey, JSON.stringify(bounded));
     } catch {
       // Ignore
     }
 
-    onUpdate(list);
-
-    // Auto-heal root document in Firestore if attempts exist (only count full exams in best scores)
-    if (list.length > 0 && canWriteToFirestore()) {
-      let bestBand = 0;
-      let bestRaw = 0;
-      list.forEach((att) => {
-        if (att.mode === 'practice') return;
-        const raw = Number(att.score) || 0;
-        const tot = Number(att.totalQuestions) || 75;
-        const band =
-          typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-            ? att.vstepBandScore
-            : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-        if (band > bestBand) bestBand = band;
-        if (raw > bestRaw) bestRaw = raw;
-      });
-
-      safeSetDoc(
-        doc(db, 'users', uid),
-        {
-          totalExamAttempts: list.length,
-          bestVstepBandScore: bestBand,
-          bestRawScore: bestRaw,
-          lastAttemptAt: list[0]?.completedAt || Date.now(),
-          lastTestTitle: resolveTestTitle(list[0]?.testId, list[0]?.testTitle),
-        },
-        { merge: true },
-        25000,
-        true
-      ).catch(() => {});
-    }
+    onUpdate(bounded);
   };
 
-  const attemptsQuery = query(attemptsCol, orderBy('completedAt', 'desc'));
+  const attemptsQuery = query(attemptsCol, orderBy('completedAt', 'desc'), limit(maxLimit));
 
   const unsub = onSnapshot(
     attemptsQuery,
@@ -762,9 +685,9 @@ export function subscribeToStudentAttempts(
       processAttemptsSnap(snap);
     },
     async (err) => {
-      console.warn(`Real-time attempts listener error for ${uid}, falling back to direct getDocs:`, err);
+      console.warn(`Real-time attempts listener error for ${uid}, falling back to bounded getDocs:`, err);
       try {
-        const snap = await getDocs(attemptsCol);
+        const snap = await getDocs(query(attemptsCol, limit(maxLimit)));
         processAttemptsSnap(snap);
       } catch (fallbackErr) {
         if (onError) onError(fallbackErr);

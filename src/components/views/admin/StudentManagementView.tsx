@@ -46,8 +46,9 @@ import {
   isEligibleFullMockExamAttempt,
   computeAttemptVstepBand,
 } from '../../../services/examService';
+import { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import {
-  subscribeToStudentDirectory,
+  fetchStudentsPage,
   subscribeToGuestSubmissions,
   isUserOnline,
   formatRelativeActiveTime,
@@ -55,13 +56,15 @@ import {
   resolveTestTitle,
   updateStudentRole,
   forceRefreshAllStudentsFromCloud,
-  fetchAllAttemptsForClassAnalytics,
+  USER_DIRECTORY_BACKUP_KEY,
+  STUDENTS_PAGE_SIZE,
   DEMO_STUDENTS,
   SUPER_ADMIN_EMAILS,
 } from '../../../services/studentManagementService';
 import { LazyModalSkeleton } from '../../LazyLoadFallback';
+import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 
-const StudentDetail360Modal = React.lazy(() =>
+const StudentDetail360Modal = lazyWithRetry(() =>
   import('./StudentDetail360Modal').then((m) => ({ default: m.StudentDetail360Modal }))
 );
 import { getZodiacFromBirthDate } from '../ZodiacPixelMascot';
@@ -104,7 +107,9 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
   const [roleFilter, setRoleFilter] = useState<RoleFilterType>('all');
   const [activityFilter, setActivityFilter] = useState<ActivityFilterType>('all');
   const [selectedStudent, setSelectedStudent] = useState<UserProfile | null>(null);
-  const [classAnalyticsAttempts, setClassAnalyticsAttempts] = useState<any[]>([]);
+  const [usersCursor, setUsersCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreUsers, setHasMoreUsers] = useState<boolean>(false);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
@@ -114,47 +119,63 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
     }, 4000);
   }, []);
 
-  // Real-time synchronization with Cloud Firestore users collection
+  const sortStudentRoster = useCallback((list: UserProfile[]): UserProfile[] => {
+    return [...list].sort((a, b) => {
+      if (a.email && SUPER_ADMIN_EMAILS.includes(a.email.toLowerCase())) return -1;
+      if (b.email && SUPER_ADMIN_EMAILS.includes(b.email.toLowerCase())) return 1;
+      const aTime = a.lastActiveAt || a.createdAt || 0;
+      const bTime = b.lastActiveAt || b.createdAt || 0;
+      return bTime - aTime;
+    });
+  }, []);
+
+  // Paginated load of Cloud Firestore users collection (limit 50; zero per-student subcollection reads)
   useEffect(() => {
     if (!canManageExams) return;
+    let cancelled = false;
 
     setIsLoading(true);
 
-    const unsubscribe = subscribeToStudentDirectory(
-      (list) => {
-        // Ensure current active admin user is present if network latency delayed sync
+    fetchStudentsPage(STUDENTS_PAGE_SIZE)
+      .then((page) => {
+        if (cancelled) return;
+        const list = [...page.students];
         if (userProfile && !list.some((u) => u.uid === userProfile.uid)) {
           list.unshift(userProfile);
         }
-
-        const sorted = list.sort((a, b) => {
-          if (a.email && SUPER_ADMIN_EMAILS.includes(a.email.toLowerCase())) return -1;
-          if (b.email && SUPER_ADMIN_EMAILS.includes(b.email.toLowerCase())) return 1;
-          const aTime = a.lastActiveAt || a.createdAt || 0;
-          const bTime = b.lastActiveAt || b.createdAt || 0;
-          return bTime - aTime;
-        });
-
-        setRealStudents(sorted);
+        setRealStudents(sortStudentRoster(list));
+        setUsersCursor(page.lastDoc);
+        setHasMoreUsers(page.hasMore);
         setIsRealtimeConnected(true);
         setIsLoading(false);
-      },
-      () => {
+      })
+      .catch(() => {
+        if (cancelled) return;
         setIsRealtimeConnected(false);
+        try {
+          const cached = localStorage.getItem(USER_DIRECTORY_BACKUP_KEY);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setRealStudents(sortStudentRoster(parsed));
+            }
+          }
+        } catch {
+          // Ignore cache read error
+        }
         setIsLoading(false);
-      }
-    );
+      });
 
-    // Also subscribe in real-time to unauthenticated guest submissions (e.g. Uyên or Nam submitting before login)
+    // Subscribe in real-time to unauthenticated guest submissions
     const unsubGuest = subscribeToGuestSubmissions((list) => {
-      setGuestSubmissions(list);
+      if (!cancelled) setGuestSubmissions(list);
     });
 
     return () => {
-      unsubscribe();
+      cancelled = true;
       unsubGuest();
     };
-  }, [canManageExams, userProfile]);
+  }, [canManageExams, userProfile, sortStudentRoster]);
 
   // Combined student list: real Firestore students, plus optional demo students if toggled
   const allStudents = useMemo(() => {
@@ -166,42 +187,55 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
     DEMO_STUDENTS.forEach((s) => {
       if (!mergedMap.has(s.uid)) mergedMap.set(s.uid, s);
     });
-    return Array.from(mergedMap.values()).sort((a, b) => {
-      if (a.email && SUPER_ADMIN_EMAILS.includes(a.email.toLowerCase())) return -1;
-      if (b.email && SUPER_ADMIN_EMAILS.includes(b.email.toLowerCase())) return 1;
-      return (b.lastActiveAt || b.createdAt || 0) - (a.lastActiveAt || a.createdAt || 0);
-    });
-  }, [realStudents, showDemoStudents]);
+    return sortStudentRoster(Array.from(mergedMap.values()));
+  }, [realStudents, showDemoStudents, sortStudentRoster]);
 
-  // Load authoritative attempts from users/{uid}/attempts + guest_submissions for class-wide mistake analytics
-  useEffect(() => {
-    if (!canManageExams || (realStudents.length === 0 && guestSubmissions.length === 0)) return;
-    let cancelled = false;
-    fetchAllAttemptsForClassAnalytics(realStudents, guestSubmissions)
-      .then((list) => {
-        if (!cancelled) setClassAnalyticsAttempts(list);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [canManageExams, realStudents, guestSubmissions]);
+  // Use already-loaded guest submission attempts for lightweight class analytics without scanning users/{uid}/attempts
+  const classAnalyticsAttempts = useMemo(() => {
+    return guestSubmissions
+      .map((sub) => sub.attempt)
+      .filter((att): att is NonNullable<typeof att> => Boolean(att));
+  }, [guestSubmissions]);
 
-  // Manual refresh trigger with deep Firestore subcollection scan
+  // Load next page of 50 users from Firestore
+  const handleLoadMoreUsers = async () => {
+    if (!hasMoreUsers || isLoadingMore || !usersCursor) return;
+    setIsLoadingMore(true);
+    try {
+      const page = await fetchStudentsPage(STUDENTS_PAGE_SIZE, usersCursor);
+      setRealStudents((prev) => {
+        const mergedMap = new Map<string, UserProfile>();
+        prev.forEach((u) => mergedMap.set(u.uid, u));
+        page.students.forEach((u) => mergedMap.set(u.uid, u));
+        return sortStudentRoster(Array.from(mergedMap.values()));
+      });
+      setUsersCursor(page.lastDoc);
+      setHasMoreUsers(page.hasMore);
+    } catch (err) {
+      console.warn('Load more students notice:', err);
+      showToast('Không thể tải thêm học viên lúc này.', 'error');
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Manual refresh trigger (re-fetches first 50 users from root collection without scanning subcollections)
   const handleManualRefresh = async () => {
     setIsLoading(true);
     try {
-      showToast('Đang quét sâu toàn bộ bài nộp & từ vựng từ Cloud Firestore...', 'success');
-      const enriched = await forceRefreshAllStudentsFromCloud();
-      if (userProfile && !enriched.some((u) => u.uid === userProfile.uid)) {
-        enriched.unshift(userProfile);
+      const page = await forceRefreshAllStudentsFromCloud(STUDENTS_PAGE_SIZE);
+      const list = [...page.students];
+      if (userProfile && !list.some((u) => u.uid === userProfile.uid)) {
+        list.unshift(userProfile);
       }
-      setRealStudents(enriched);
+      setRealStudents(sortStudentRoster(list));
+      setUsersCursor(page.lastDoc);
+      setHasMoreUsers(page.hasMore);
       setIsRealtimeConnected(true);
-      showToast(`Đã đồng bộ thành công dữ liệu thật của ${enriched.length} tài khoản!`, 'success');
+      showToast(`Đã làm mới ${list.length} tài khoản từ Cloud Firestore!`, 'success');
     } catch (err) {
       console.warn('Manual refresh notice:', err);
-      showToast('Đã làm mới danh bạ học viên!', 'success');
+      showToast('Không thể làm mới danh sách học viên lúc này.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -1645,6 +1679,25 @@ try {
         </div>
       )
     )}
+
+      {/* Pagination Load More button (50 users per page) */}
+      {activeMainTab === 'registered' && hasMoreUsers && !isLoading && (
+        <div className="flex flex-col items-center justify-center pt-2 gap-1.5">
+          <button
+            type="button"
+            onClick={handleLoadMoreUsers}
+            disabled={isLoadingMore}
+            className="btn-duo-white inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl text-xs font-black cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${isLoadingMore ? 'animate-spin' : ''}`} />
+            <span>
+              {isLoadingMore
+                ? 'Đang tải thêm học viên...'
+                : `Tải thêm học viên (đã hiển thị ${realStudents.length})`}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* STUDENT 360° DETAIL MODAL (Lazy Loaded) */}
       {selectedStudent && (

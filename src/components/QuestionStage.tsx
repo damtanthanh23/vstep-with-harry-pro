@@ -38,8 +38,9 @@ import { StructuredExplanationBox } from './StructuredExplanationBox';
 import type { ScriptSectionItem } from './InteractiveTranscriptModal';
 import { LazySectionSkeleton } from './LazyLoadFallback';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModal';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const InteractiveScriptPanel = React.lazy(() =>
+const InteractiveScriptPanel = lazyWithRetry(() =>
   import('./InteractiveTranscriptModal').then((m) => ({ default: m.InteractiveScriptPanel }))
 );
 import { B1_VOCAB_LIST } from '../data/b1VocabData';

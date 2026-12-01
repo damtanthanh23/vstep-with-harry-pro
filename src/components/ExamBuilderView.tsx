@@ -71,11 +71,12 @@ import { QuestionStage } from './QuestionStage';
 import { WritingSectionStage } from './WritingSectionStage';
 import { SpeakingSectionStage } from './SpeakingSectionStage';
 import { ImageZoomModal } from './ImageZoomModal';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const JsonImportModal = React.lazy(() =>
+const JsonImportModal = lazyWithRetry(() =>
   import('./JsonImportModal').then((m) => ({ default: m.JsonImportModal }))
 );
-const AiPdfUploadModal = React.lazy(() =>
+const AiPdfUploadModal = lazyWithRetry(() =>
   import('./AiPdfUploadModal').then((m) => ({ default: m.AiPdfUploadModal }))
 );
 import {

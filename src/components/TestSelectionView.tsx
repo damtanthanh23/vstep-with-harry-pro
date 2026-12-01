@@ -32,29 +32,31 @@ import { MobileBottomNav } from './navigation/MobileBottomNav';
 import { TopBarHeader } from './navigation/TopBarHeader';
 import { DashboardHomeView } from './views/DashboardHomeView';
 import { LazySectionSkeleton } from './LazyLoadFallback';
+import { ErrorBoundary } from './ErrorBoundary';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useAuth } from '../context/AuthContext';
 
-const ListeningPracticeView = React.lazy(() =>
+const ListeningPracticeView = lazyWithRetry(() =>
   import('./views/ListeningPracticeView').then((m) => ({ default: m.ListeningPracticeView }))
 );
-const ReadingPracticeView = React.lazy(() =>
+const ReadingPracticeView = lazyWithRetry(() =>
   import('./views/ReadingPracticeView').then((m) => ({ default: m.ReadingPracticeView }))
 );
-const WritingSpeakingPracticeView = React.lazy(() =>
+const WritingSpeakingPracticeView = lazyWithRetry(() =>
   import('./views/WritingSpeakingPracticeView').then((m) => ({
     default: m.WritingSpeakingPracticeView,
   }))
 );
-const MistakeNotebookView = React.lazy(() =>
+const MistakeNotebookView = lazyWithRetry(() =>
   import('./views/MistakeNotebookView').then((m) => ({ default: m.MistakeNotebookView }))
 );
-const VocabularyB1View = React.lazy(() =>
+const VocabularyB1View = lazyWithRetry(() =>
   import('./views/VocabularyB1View').then((m) => ({ default: m.VocabularyB1View }))
 );
-const LeaderboardView = React.lazy(() =>
+const LeaderboardView = lazyWithRetry(() =>
   import('./views/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
 );
-const StudentManagementView = React.lazy(() =>
+const StudentManagementView = lazyWithRetry(() =>
   import('./views/admin/StudentManagementView').then((m) => ({
     default: m.StudentManagementView,
   }))
@@ -1096,15 +1098,22 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
 
           {/* TAB 5: Từ vựng B1 */}
           {activeTab === 'vocab' && (
-            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Kho Từ vựng VSTEP..." />}>
-              <VocabularyB1View
-                tests={tests}
-                selectedTestFilterId={selectedVocabTestFilterId}
-                onClearTestFilter={() => setSelectedVocabTestFilterId(undefined)}
-                activeWorkspace={vocabWorkspace}
-                onWorkspaceChange={setVocabWorkspace}
-              />
-            </React.Suspense>
+            <ErrorBoundary
+              screenName="vocab"
+              compact
+              resetKey={activeTab}
+              onGoHome={() => handleTabSelect('home')}
+            >
+              <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Kho Từ vựng VSTEP..." />}>
+                <VocabularyB1View
+                  tests={tests}
+                  selectedTestFilterId={selectedVocabTestFilterId}
+                  onClearTestFilter={() => setSelectedVocabTestFilterId(undefined)}
+                  activeWorkspace={vocabWorkspace}
+                  onWorkspaceChange={setVocabWorkspace}
+                />
+              </React.Suspense>
+            </ErrorBoundary>
           )}
 
           {/* TAB 6: Bảng xếp hạng */}
@@ -1116,9 +1125,16 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
 
           {/* TAB 7: Quản lý học viên (Gated to Admin & Teachers) */}
           {activeTab === 'students' && (
-            <React.Suspense fallback={<LazySectionSkeleton label="Đang tải trang Quản lý học viên..." />}>
-              <StudentManagementView onOpenTest={(testId) => onStartTest(testId)} />
-            </React.Suspense>
+            <ErrorBoundary
+              screenName="students"
+              compact
+              resetKey={activeTab}
+              onGoHome={() => handleTabSelect('home')}
+            >
+              <React.Suspense fallback={<LazySectionSkeleton label="Đang tải trang Quản lý học viên..." />}>
+                <StudentManagementView onOpenTest={(testId) => onStartTest(testId)} />
+              </React.Suspense>
+            </ErrorBoundary>
           )}
         </main>
       </div>

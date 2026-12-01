@@ -63,6 +63,7 @@ import {
   fetchTestQuestionsMapForReview,
   DEMO_ATTEMPTS,
   DEMO_IN_PROGRESS,
+  STUDENT_ATTEMPTS_LIMIT,
   SUPER_ADMIN_EMAILS,
 } from '../../../services/studentManagementService';
 import { computeVocabStatsFromPartition } from '../../../services/vocabCloudService';
@@ -73,7 +74,7 @@ import {
   saveTeacherAttemptFeedback,
   isEligibleFullMockExamAttempt,
 } from '../../../services/examService';
-import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '../../../firebase';
 
 interface StudentDetail360ModalProps {
@@ -331,7 +332,8 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       },
       () => {
         setIsLoadingAttempts(false);
-      }
+      },
+      STUDENT_ATTEMPTS_LIMIT
     );
 
     fetchStudentInProgressMap(student.uid)
@@ -381,7 +383,9 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     setIsLoadingAttempts(true);
     try {
       const attCol = collection(db, 'users', student.uid, 'attempts');
-      const snap = await getDocs(attCol);
+      const snap = await getDocs(
+        query(attCol, orderBy('completedAt', 'desc'), limit(STUDENT_ATTEMPTS_LIMIT))
+      );
       const list: UserExamAttempt[] = [];
       snap.forEach((d) => list.push({ ...(d.data() as UserExamAttempt), attemptId: d.id }));
       list.sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));

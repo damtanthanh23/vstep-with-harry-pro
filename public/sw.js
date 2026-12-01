@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vstep-tutor-pwa-v2';
+const CACHE_NAME = 'vstep-tutor-pwa-v3';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -6,6 +6,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -23,6 +29,12 @@ self.addEventListener('activate', (event) => {
         )
       )
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({ type: 'SW_UPDATED', version: CACHE_NAME });
+        });
+      })
   );
 });
 
@@ -41,6 +53,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never return cached HTML for missing hashed JS/CSS chunks so vite:preloadError can recover cleanly
+  const isHashedAsset = url.pathname.startsWith('/assets/');
+
   event.respondWith(
     fetch(req)
       .then((res) => {
@@ -50,6 +65,13 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html')))
+      .catch(() => {
+        if (isHashedAsset) {
+          return caches.match(req).then((cached) => cached || Response.error());
+        }
+        return caches
+          .match(req)
+          .then((cached) => cached || (req.mode === 'navigate' ? caches.match('/index.html') : Response.error()));
+      })
   );
 });
