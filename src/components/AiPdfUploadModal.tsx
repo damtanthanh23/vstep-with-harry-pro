@@ -14,6 +14,8 @@ import {
   Layers,
   ArrowRight,
 } from 'lucide-react';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { storage } from '../firebase';
 import { Question, TestMetadata } from '../types/exam';
 import { normalizeImportedExamData } from '../services/examService';
 
@@ -70,19 +72,49 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
       setErrorMessage(null);
       setLoadingStep('Đang chuẩn bị và nạp file tài liệu...');
 
+      const LARGE_PDF_THRESHOLD = 2.8 * 1024 * 1024; // ~3.7MB base64 -> stay safely below Vercel 4.5MB body limit
+      const totalRawBytes =
+        (examFile?.size || 0) + (answerKeyFile?.size || 0) + (transcriptFile?.size || 0);
+      const useStorageUpload = totalRawBytes > LARGE_PDF_THRESHOLD;
+
+      const uploadPdfToStorage = async (file: File, tag: string): Promise<string> => {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+        const fileRef = ref(storage, `vstep/ai_uploads/${Date.now()}_${tag}_${safeName}`);
+        await uploadBytes(fileRef, file, { contentType: file.type || 'application/pdf' });
+        return getDownloadURL(fileRef);
+      };
+
       let pdfBase64 = '';
+      let pdfUrl = '';
       if (examFile) {
-        pdfBase64 = await fileToBase64(examFile);
+        if (useStorageUpload) {
+          setLoadingStep('Đang tải file PDF đề thi dung lượng lớn lên Firebase Storage...');
+          pdfUrl = await uploadPdfToStorage(examFile, 'exam');
+        } else {
+          pdfBase64 = await fileToBase64(examFile);
+        }
       }
 
       let answerKeyPdfBase64 = '';
+      let answerKeyPdfUrl = '';
       if (answerKeyFile) {
-        answerKeyPdfBase64 = await fileToBase64(answerKeyFile);
+        if (useStorageUpload) {
+          setLoadingStep('Đang tải file PDF đáp án lên Firebase Storage...');
+          answerKeyPdfUrl = await uploadPdfToStorage(answerKeyFile, 'key');
+        } else {
+          answerKeyPdfBase64 = await fileToBase64(answerKeyFile);
+        }
       }
 
       let transcriptPdfBase64 = '';
+      let transcriptPdfUrl = '';
       if (transcriptFile) {
-        transcriptPdfBase64 = await fileToBase64(transcriptFile);
+        if (useStorageUpload) {
+          setLoadingStep('Đang tải file PDF transcript lên Firebase Storage...');
+          transcriptPdfUrl = await uploadPdfToStorage(transcriptFile, 'transcript');
+        } else {
+          transcriptPdfBase64 = await fileToBase64(transcriptFile);
+        }
       }
 
       setLoadingStep('Gemini AI đang bóc tách câu hỏi, văn bản đọc và audio script...');
@@ -91,18 +123,21 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pdfBase64,
+          pdfBase64: pdfBase64 || undefined,
+          pdfUrl: pdfUrl || undefined,
           answerKeyPdfBase64: answerKeyPdfBase64 || undefined,
+          answerKeyPdfUrl: answerKeyPdfUrl || undefined,
           answerKeyText: answerKeyText.trim() || undefined,
           transcriptPdfBase64: transcriptPdfBase64 || undefined,
+          transcriptPdfUrl: transcriptPdfUrl || undefined,
           transcriptText: transcriptText.trim() || undefined,
           examTitle,
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Lỗi khi trích xuất tài liệu');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Lỗi máy chủ (${response.status}) khi trích xuất tài liệu`);
       }
 
       setLoadingStep('Đang hoàn tất đối chiếu bằng chứng & chuẩn hóa cấu trúc đề thi...');

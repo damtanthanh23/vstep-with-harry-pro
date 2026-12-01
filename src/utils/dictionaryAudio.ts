@@ -17,17 +17,6 @@ let globalVolumePercent = 85; // Default 85% for clear audibility
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let audioContextInstance: AudioContext | null = null;
 
-export function setDictionaryAudioVolume(volumePercent: number): void {
-  globalVolumePercent = Math.max(0, Math.min(100, Math.round(volumePercent)));
-  if (activeAudio) {
-    activeAudio.volume = globalVolumePercent / 100;
-  }
-}
-
-export function getDictionaryAudioVolume(): number {
-  return globalVolumePercent;
-}
-
 export function stopDictionaryAudio(): void {
   if (activeAudio) {
     try {

@@ -35,13 +35,6 @@ export interface SpeakingTask {
   vietnameseTranslation?: string;
 }
 
-export interface SpeakingPartResponse {
-  transcriptText: string;
-  wordCount: number;
-  audioDataUrl?: string; // Recorded microphone audio (base64 or blob URL)
-  durationSeconds?: number;
-}
-
 export interface SpeakingSubmission {
   part1Text: string;
   part2Text: string;

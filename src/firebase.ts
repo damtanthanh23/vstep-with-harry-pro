@@ -43,12 +43,15 @@ export const REAL_DATABASE_ID =
   firebaseConfig.firestoreDatabaseId ||
   'ai-studio-vsteptutor-6c9f7e6d-6d42-4864-9991-780c76d9f4dc';
 
-// Enable persistentLocalCache so offline writes are queued locally by Firestore SDK and synced on reconnect
+// Enable persistentLocalCache + experimentalAutoDetectLongPolling so proxies/iframes
+// automatically fall back from WebChannel streaming to HTTP long-polling instead of hanging offline.
 function initPersistentFirestore(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -74,13 +77,44 @@ try {
   // Ignore
 }
 
-// Startup Firestore connection check
+// Re-enable Firestore network transport immediately whenever browser regains connectivity
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    try {
+      enableNetwork(db).catch(() => {});
+    } catch {
+      // Ignore
+    }
+  });
+}
+
+// Startup Firestore connection check (retries once to allow WebChannel -> long-polling auto-detection)
 async function testConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('[Firestore] Please check your Firebase configuration (client is offline).');
+    const isOfflineErr =
+      error instanceof Error &&
+      (error.message.includes('the client is offline') ||
+        (error as { code?: string })?.code === 'unavailable');
+    if (isOfflineErr) {
+      try {
+        await enableNetwork(db).catch(() => {});
+        await new Promise((r) => setTimeout(r, 2500));
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryErr) {
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.onLine !== false &&
+          retryErr instanceof Error &&
+          retryErr.message.includes('the client is offline')
+        ) {
+          console.warn(
+            '[Firestore] Unable to reach Cloud Firestore backend right now (operating in offline cache mode).'
+          );
+        }
+      }
     }
   }
 }
@@ -193,19 +227,28 @@ export function markFirestoreQuotaExhausted(_error?: unknown): void {
 }
 
 /**
- * Detailed Firestore `setDoc` wrapper that logs exact path + error code via `console.error`,
- * dispatches a UI toast event on failure, and returns structured status instead of swallowing errors.
+ * Detailed Firestore `setDoc` wrapper that logs exact path + error code,
+ * dispatches a UI toast event on critical failures, and returns structured status instead of swallowing errors.
  */
 export async function safeSetDocDetailed<T>(
   reference: DocumentReference<T>,
   data: T,
   options?: SetOptions,
-  timeoutMs: number = 15000,
+  timeoutMs: number = 25000,
   suppressToast: boolean = false
 ): Promise<FirestoreWriteResult> {
   const path = reference.path || 'unknown';
   if (!canWriteToFirestore()) {
     return { ok: false, path, errorCode: 'write-disabled', errorMessage: 'Firestore writes disabled' };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      path,
+      errorCode: 'offline',
+      errorMessage: 'Thiết bị đang ngoại tuyến (offline). Dữ liệu đã lưu tạm trên máy.',
+    };
   }
 
   const approxBytes = estimateJsonBytes(data);
@@ -239,13 +282,16 @@ export async function safeSetDocDetailed<T>(
 
     if (result === 'timeout') {
       const msg = `Firestore write timed out after ${timeoutMs}ms`;
-      console.error('[Firestore Write Timeout]', {
+      const payload = {
         path,
         code: 'deadline-exceeded',
         message: msg,
         uid: auth.currentUser?.uid || null,
-      });
-      if (!suppressToast) {
+      };
+      if (suppressToast) {
+        console.warn('[Firestore Background Write Delayed]', payload);
+      } else {
+        console.error('[Firestore Write Timeout]', payload);
         emitFirestoreErrorEvent({
           path,
           code: 'deadline-exceeded',
@@ -260,13 +306,17 @@ export async function safeSetDocDetailed<T>(
   } catch (err: any) {
     const code = err?.code || 'unknown';
     const message = err instanceof Error ? err.message : String(err || 'Unknown Firestore error');
-    console.error('[Firestore Write Failed]', {
-      path,
-      code,
-      message,
-      uid: auth.currentUser?.uid || null,
-      email: auth.currentUser?.email || null,
-    });
+    if (suppressToast && (code === 'unavailable' || message.includes('offline'))) {
+      console.warn('[Firestore Background Write Deferred]', { path, code, message });
+    } else {
+      console.error('[Firestore Write Failed]', {
+        path,
+        code,
+        message,
+        uid: auth.currentUser?.uid || null,
+        email: auth.currentUser?.email || null,
+      });
+    }
 
     if (isQuotaError(err)) {
       markFirestoreQuotaExhausted(err);
@@ -293,9 +343,10 @@ export async function safeSetDoc<T>(
   reference: DocumentReference<T>,
   data: T,
   options?: SetOptions,
-  timeoutMs: number = 15000
+  timeoutMs: number = 25000,
+  suppressToast: boolean = false
 ): Promise<boolean> {
-  const res = await safeSetDocDetailed(reference, data, options, timeoutMs, false);
+  const res = await safeSetDocDetailed(reference, data, options, timeoutMs, suppressToast);
   return res.ok;
 }
 

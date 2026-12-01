@@ -80,9 +80,14 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
         if (data.exampleEn) setExampleEn(data.exampleEn);
         if (data.exampleVi) setExampleVi(data.exampleVi);
         if (data.collocations) setCollocations(data.collocations);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setErrorMsg(
+          errData.error || `Không thể tra từ bằng AI (Mã lỗi ${res.status}). Bạn vẫn có thể nhập thủ công.`
+        );
       }
     } catch {
-      // Keep current manual fields
+      setErrorMsg('Không thể kết nối máy chủ AI. Bạn vẫn có thể nhập nghĩa thủ công.');
     } finally {
       setIsLookingUp(false);
     }

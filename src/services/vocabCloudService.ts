@@ -556,7 +556,9 @@ export async function syncUserVocabStateToCloud(
         },
         lastActiveAt: Date.now(),
       }),
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     );
 
     // Also sync to auxiliary collection user_vocab_stats/{userId}
@@ -568,7 +570,9 @@ export async function syncUserVocabStateToCloud(
         ...fullVocabStats,
         updatedAt: Date.now(),
       }),
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     );
 
     // Save full partition state in users/{userId}/vocab_state/main
@@ -591,7 +595,9 @@ export async function syncUserVocabStateToCloud(
         leaderboardOptIn: Boolean(state.leaderboardOptIn),
         updatedAt: Date.now(),
       }),
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     );
   } catch (err) {
     console.warn('Notice syncing vocab state to cloud:', err);

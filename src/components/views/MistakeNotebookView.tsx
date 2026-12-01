@@ -169,6 +169,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
 
   // AI Distractor Explanation state per mistake key
   const [aiExplanations, setAiExplanations] = useState<Record<string, AiMistakeExplanation>>({});
+  const [aiExplainErrors, setAiExplainErrors] = useState<Record<string, string>>({});
   const [loadingAiExplainKey, setLoadingAiExplainKey] = useState<string | null>(null);
 
   // Quick Save Vocab SRS Modal & Cloud sync state
@@ -361,6 +362,11 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
   const handleRequestAiMistakeExplanation = async (record: MistakeRecord) => {
     if (loadingAiExplainKey === record.key) return;
     setLoadingAiExplainKey(record.key);
+    setAiExplainErrors((prev) => {
+      const next = { ...prev };
+      delete next[record.key];
+      return next;
+    });
     const q = record.questionSnapshot;
     const contextText =
       q.audioScript ||
@@ -386,9 +392,18 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
       if (res.ok) {
         const data: AiMistakeExplanation = await res.json();
         setAiExplanations((prev) => ({ ...prev, [record.key]: data }));
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setAiExplainErrors((prev) => ({
+          ...prev,
+          [record.key]: errData.error || `Không thể gọi AI giải thích câu sai (Mã lỗi ${res.status}).`,
+        }));
       }
     } catch {
-      // Ignore network error
+      setAiExplainErrors((prev) => ({
+        ...prev,
+        [record.key]: 'Không thể kết nối máy chủ AI. Vui lòng thử lại.',
+      }));
     } finally {
       setLoadingAiExplainKey(null);
     }
@@ -465,7 +480,11 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
             <span className="font-bold text-rose-600 dark:text-rose-400">
-              Đã sai {record.wrongCount} lần (Chọn nhầm: {record.userWrongAnswer})
+              Đã sai {record.wrongCount} lần (
+              {record.userWrongAnswer?.trim()
+                ? `Chọn nhầm: ${record.userWrongAnswer}`
+                : 'Bỏ trống'}
+              )
             </span>
             {(() => {
               const trapCat = classifyVstepQuestionTrap(q);
@@ -699,6 +718,13 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
               onChange={(e) => handleSelectRedoOption(record, e.target.value)}
               className="flex-1 min-w-[220px] rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-900 dark:text-white focus:border-[#58CC02] focus:outline-none"
             />
+          </div>
+        )}
+
+        {/* AI Distractor Trap Error Notice */}
+        {aiExplainErrors[record.key] && (
+          <div className="mt-4 rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-200">
+            {aiExplainErrors[record.key]}
           </div>
         )}
 

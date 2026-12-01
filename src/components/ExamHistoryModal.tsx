@@ -24,7 +24,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchUserAttempts } from '../services/examService';
-import { InProgressAttempt, TestMetadata, UserExamAttempt } from '../types/exam';
+import {
+  InProgressAttempt,
+  TestMetadata,
+  UserExamAttempt,
+  formatSelectedPartsLabel,
+} from '../types/exam';
 
 interface ExamHistoryModalProps {
   isOpen: boolean;
@@ -196,8 +201,8 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
     return Number(rawPct.toFixed(1));
   };
 
-  // Compute SVG chart points for activeChartGroup on VSTEP 10.0 scale
-  const chartAttempts = activeChartGroup?.list || [];
+  // Compute SVG chart points for activeChartGroup on VSTEP 10.0 scale (full exams only)
+  const chartAttempts = (activeChartGroup?.list || []).filter((a) => a.mode !== 'practice');
   const svgWidth = 680;
   const svgHeight = 220;
   const padLeft = 46;
@@ -670,7 +675,15 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                 {displayedAttempts.map((attempt) => {
                   const attemptNum = getAttemptNumber(attempt);
                   const totalForTest = attemptsByTest[attempt.testId]?.list.length || 1;
-                  const delta = getPreviousAttemptDelta(attempt);
+                  const isPractice = attempt.mode === 'practice';
+                  const practicePartsLabel = isPractice
+                    ? formatSelectedPartsLabel(attempt.selectedParts)
+                    : '';
+                  const practicePct =
+                    attempt.totalQuestions > 0
+                      ? Number(((attempt.score / attempt.totalQuestions) * 100).toFixed(1))
+                      : Number((attempt.percentage || 0).toFixed(1));
+                  const delta = isPractice ? null : getPreviousAttemptDelta(attempt);
                   const passed = attempt.grade !== 'Fail' && attempt.percentage >= 50;
                   const hasDetailedAnswers =
                     attempt.answers && Object.keys(attempt.answers).length > 0;
@@ -689,20 +702,33 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             <h4 className="font-black text-slate-900 dark:text-white text-base">
                               {attempt.testTitle}
                             </h4>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${
-                                passed
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                              }`}
-                            >
-                              {passed ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              ) : (
-                                <XCircle className="w-3.5 h-3.5" />
-                              )}
-                              {passed ? `PASS (${attempt.grade})` : 'FAIL (Chưa đạt)'}
-                            </span>
+                            {isPractice ? (
+                              <>
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-lime-100 dark:bg-emerald-950/60 text-[#2B6601] dark:text-lime-300 border border-[#58CC02]/50 uppercase">
+                                  LUYỆN TẬP
+                                </span>
+                                {practicePartsLabel && (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                                    {practicePartsLabel}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${
+                                  passed
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                                }`}
+                              >
+                                {passed ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                ) : (
+                                  <XCircle className="w-3.5 h-3.5" />
+                                )}
+                                {passed ? `PASS (${attempt.grade})` : 'FAIL (Chưa đạt)'}
+                              </span>
+                            )}
 
                             {delta !== null && (
                               <span
@@ -757,18 +783,35 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                         </div>
 
                         <div className="text-left sm:text-right shrink-0">
-                          <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-                            {getAttemptBand10(attempt).toFixed(1)} / 10.0{' '}
-                            <span className="text-sm font-black text-[#58CC02]">
-                              ({Math.round(attempt.percentage)}%)
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                            Điểm VSTEP Thang 10 ({attempt.score}/{attempt.totalQuestions || 75} câu)
-                          </div>
+                          {isPractice ? (
+                            <>
+                              <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                                Đúng {attempt.score}/{attempt.totalQuestions} câu{' '}
+                                <span className="text-sm font-black text-[#58CC02]">
+                                  ({practicePct}%)
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                Luyện tập (Không xét bậc VSTEP)
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+                                {getAttemptBand10(attempt).toFixed(1)} / 10.0{' '}
+                                <span className="text-sm font-black text-[#58CC02]">
+                                  ({Math.round(attempt.percentage)}%)
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                Điểm VSTEP Thang 10 ({attempt.score}/{attempt.totalQuestions || 75} câu)
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
 
+                      {!isPractice && (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
                         <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
                           <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
@@ -830,6 +873,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                           </div>
                         </div>
                       </div>
+                      )}
 
                       {/* Action Footer: Review Attempt & Retake Test */}
                       <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">

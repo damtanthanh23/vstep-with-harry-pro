@@ -276,7 +276,9 @@ export function recordStudyActivity(
           longestStreak: computed.longestStreak,
         },
       },
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     ).catch(() => {});
   }
 
@@ -386,7 +388,9 @@ export async function syncStreakWithCloudAndAttempts(
           longestStreak: computed.longestStreak,
         },
       },
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     );
   }
 

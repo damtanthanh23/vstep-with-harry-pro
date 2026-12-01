@@ -15,6 +15,8 @@ import {
   FileText,
   Highlighter,
 } from 'lucide-react';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { storage } from '../../../firebase';
 import { ExtendedVocabItem, UserVocabDeck } from '../../../types/vocab';
 import { B1_OFFICIAL_15_TOPICS } from '../VocabAiPromptModal';
 import { playDictionaryAudio } from '../../../utils/dictionaryAudio';
@@ -58,6 +60,8 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
   // Tab 3: Image OCR
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string>('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string>('');
   const [imageMime, setImageMime] = useState<string>('image/jpeg');
   const [ocrText, setOcrText] = useState<string>('');
   const [ocrLoading, setOcrLoading] = useState<boolean>(false);
@@ -110,12 +114,14 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
       setError('Chỉ hỗ trợ định dạng ảnh JPG, PNG hoặc WEBP.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Dung lượng ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhỏ hơn.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Dung lượng ảnh vượt quá giới hạn 10MB. Vui lòng chọn ảnh nhỏ hơn.');
       return;
     }
 
     setError(null);
+    setImageFile(file);
+    setUploadedImageUrl('');
     setImageMime(file.type);
     setOcrCompleted(false);
     setOcrText('');
@@ -130,23 +136,36 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const ensureLargeImageUploadedUrl = async (): Promise<string | undefined> => {
+    if (!imageFile || imageFile.size <= 2.8 * 1024 * 1024) return undefined;
+    if (uploadedImageUrl) return uploadedImageUrl;
+    const safeName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const fileRef = ref(storage, `vstep/ai_uploads/${Date.now()}_ocr_${safeName}`);
+    await uploadBytes(fileRef, imageFile, { contentType: imageFile.type || 'image/jpeg' });
+    const url = await getDownloadURL(fileRef);
+    setUploadedImageUrl(url);
+    return url;
+  };
+
   const handleRunOcrPreview = async () => {
-    if (!imageBase64) {
+    if (!imageBase64 && !imageFile) {
       setError('Vui lòng tải ảnh lên trước khi quét văn bản OCR.');
       return;
     }
     setOcrLoading(true);
     setError(null);
     try {
+      const imageUrl = await ensureLargeImageUploadedUrl();
       const res = await fetch('/api/ai/ocr-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageBase64,
+          imageUrl: imageUrl || undefined,
+          imageBase64: imageUrl ? undefined : imageBase64,
           mimeType: imageMime,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || 'Không thể trích xuất văn bản từ ảnh.');
       }
@@ -223,6 +242,10 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
     setLoading(true);
 
     try {
+      const imageUrl =
+        activeTab === 'image' && !ocrText.trim()
+          ? await ensureLargeImageUploadedUrl()
+          : undefined;
       const response = await fetch('/api/ai/generate-vocab', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -234,7 +257,8 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
           topic: customTopic.trim() || topic,
           passage: passage.trim(),
           selectedPhrases,
-          imageBase64: activeTab === 'image' ? imageBase64 : undefined,
+          imageUrl: activeTab === 'image' ? imageUrl : undefined,
+          imageBase64: activeTab === 'image' && !imageUrl && !ocrText.trim() ? imageBase64 : undefined,
           mimeType: activeTab === 'image' ? imageMime : undefined,
           ocrText: activeTab === 'image' ? ocrText.trim() : undefined,
           count: Math.min(50, Math.max(1, wordCount)),
@@ -242,7 +266,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (data.quota) {
           setQuotaRemaining(data.quota.remaining);

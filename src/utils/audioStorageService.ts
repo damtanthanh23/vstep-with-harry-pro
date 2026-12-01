@@ -665,28 +665,32 @@ export async function uploadAudioBlobToFirebaseStorage(
         safeSetDoc(doc(db, 'test_audio_chunks', `${vstepChunkKey}_meta`), metaPayload, undefined, 6000),
       ];
 
-      const legacyChunkKey = toFirestoreChunkKey(legacyKey);
-      if (legacyChunkKey && legacyChunkKey !== vstepChunkKey) {
-        metaWrites.push(
-          safeSetDoc(
-            doc(db, 'test_audio_chunks', `${legacyChunkKey}_meta`),
-            { ...metaPayload, key: legacyChunkKey },
-            undefined,
-            6000
-          )
-        );
-      }
+      // Student speaking recordings must ONLY write to vstep_spk_* keys (matching Firestore rules)
+      const isStudentSpeakingKey = vstepKey.startsWith('vstep_spk_');
+      if (!isStudentSpeakingKey) {
+        const legacyChunkKey = toFirestoreChunkKey(legacyKey);
+        if (legacyChunkKey && legacyChunkKey !== vstepChunkKey) {
+          metaWrites.push(
+            safeSetDoc(
+              doc(db, 'test_audio_chunks', `${legacyChunkKey}_meta`),
+              { ...metaPayload, key: legacyChunkKey },
+              undefined,
+              6000
+            )
+          );
+        }
 
-      if (vstepFileKey) {
-        const fileChunkKey = toFirestoreChunkKey(vstepFileKey);
-        metaWrites.push(
-          safeSetDoc(
-            doc(db, 'test_audio_chunks', `${fileChunkKey}_meta`),
-            { ...metaPayload, key: fileChunkKey },
-            undefined,
-            6000
-          )
-        );
+        if (vstepFileKey) {
+          const fileChunkKey = toFirestoreChunkKey(vstepFileKey);
+          metaWrites.push(
+            safeSetDoc(
+              doc(db, 'test_audio_chunks', `${fileChunkKey}_meta`),
+              { ...metaPayload, key: fileChunkKey },
+              undefined,
+              6000
+            )
+          );
+        }
       }
 
       await Promise.allSettled(metaWrites);
@@ -774,6 +778,9 @@ export async function resolveFirebaseStorageCdnUrl(
   return null;
 }
 
+// Auto-detected flag when running on serverless runtimes (e.g. Vercel) where local Express disk storage is disabled
+let serverDiskStorageDisabled = false;
+
 /**
  * Checks whether the MP3 file already exists on the Express server (`/api/audio/exists/:key`)
  * Supports both `vstep_` prefixed keys and legacy keys.
@@ -783,6 +790,7 @@ export async function checkAudioExistsOnServer(
   expectedByteSize?: number,
   fallbackFileName?: string
 ): Promise<{ exists: boolean; streamUrl?: string }> {
+  if (serverDiskStorageDisabled) return { exists: false };
   try {
     const cleanKey = cleanAudioStorageKey(rawKey);
     const vstepKey = ensureVstepAudioKey(cleanKey);
@@ -805,10 +813,15 @@ export async function checkAudioExistsOnServer(
       const resp = await fetch(`/api/audio/exists/${encodeURIComponent(lookupKey)}${query}`);
       if (!resp.ok) continue;
       const data = (await resp.json()) as {
+        disabled?: boolean;
         exists?: boolean;
         byteSize?: number;
         streamUrl?: string;
       };
+      if (data?.disabled) {
+        serverDiskStorageDisabled = true;
+        return { exists: false };
+      }
       if (!data?.exists) continue;
       if (
         expectedByteSize &&
@@ -839,6 +852,7 @@ export async function uploadAudioBlobToServer(
   fileName = 'audio.mp3',
   onPercent?: (percent: number) => void
 ): Promise<boolean> {
+  if (serverDiskStorageDisabled) return false;
   try {
     const vstepKey = ensureVstepAudioKey(rawKey);
     const fullBuffer = await blob.arrayBuffer();
@@ -873,6 +887,11 @@ export async function uploadAudioBlobToServer(
             }),
           });
           if (resp.ok) {
+            const payload = (await resp.json().catch(() => ({}))) as { disabled?: boolean };
+            if (payload?.disabled) {
+              serverDiskStorageDisabled = true;
+              return false;
+            }
             chunkOk = true;
             break;
           }
@@ -997,15 +1016,23 @@ export async function patchTestAudioMetadataEverywhere(params: {
     }
   }
 
-  // 1. Patch on Express Server `/api/tests/:id/audio-patch`
-  try {
-    await fetch(`/api/tests/${encodeURIComponent(cleanTestId)}/audio-patch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patchBody),
-    });
-  } catch {
-    // Ignore network error
+  // 1. Patch on Express Server `/api/tests/:id/audio-patch` (skipped when running serverless)
+  if (!serverDiskStorageDisabled) {
+    try {
+      const resp = await fetch(`/api/tests/${encodeURIComponent(cleanTestId)}/audio-patch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patchBody),
+      });
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => ({}))) as { disabled?: boolean };
+        if (data?.disabled) {
+          serverDiskStorageDisabled = true;
+        }
+      }
+    } catch {
+      // Ignore network error
+    }
   }
 
   // 2. Patch on Firestore `tests/{testId}` if document exists
@@ -1912,24 +1939,29 @@ export async function resolveStudentExamAudioUrl(params: {
     }
   }
 
-  // 2b. Query Express Server `/api/audio/discover/:testId` (checks both server audio files AND server custom_tests.json)
-  try {
-    const resp = await fetch(`/api/audio/discover/${encodeURIComponent(cleanTestId)}`);
-    if (resp.ok) {
-      const data = (await resp.json()) as {
-        full?: { streamUrl?: string; fileName?: string } | null;
-        parts?: Record<string, { streamUrl?: string; fileName?: string }>;
-        testConfig?: {
-          audioMode?: 'single' | 'per_part';
-          audioUrl?: string;
-          audioFileName?: string;
-          partAudioUrls?: Record<string, string>;
-          partAudioFileNames?: Record<string, string>;
-        } | null;
-      };
+  // 2b. Query Express Server `/api/audio/discover/:testId` (skipped when running serverless)
+  if (!serverDiskStorageDisabled) {
+    try {
+      const resp = await fetch(`/api/audio/discover/${encodeURIComponent(cleanTestId)}`);
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          disabled?: boolean;
+          full?: { streamUrl?: string; fileName?: string } | null;
+          parts?: Record<string, { streamUrl?: string; fileName?: string }>;
+          testConfig?: {
+            audioMode?: 'single' | 'per_part';
+            audioUrl?: string;
+            audioFileName?: string;
+            partAudioUrls?: Record<string, string>;
+            partAudioFileNames?: Record<string, string>;
+          } | null;
+        };
 
-      const cfg = data?.testConfig;
-      const effectiveMode = cfg?.audioMode || params.audioMode || 'single';
+        if (data?.disabled) {
+          serverDiskStorageDisabled = true;
+        } else {
+          const cfg = data?.testConfig;
+          const effectiveMode = cfg?.audioMode || params.audioMode || 'single';
 
       if (effectiveMode === 'per_part') {
         if (data?.parts?.[partField]?.streamUrl) {
@@ -1962,18 +1994,20 @@ export async function resolveStudentExamAudioUrl(params: {
           resolvedLabel: data.parts[partField].fileName || `Audio Part ${partNum}`,
         };
       }
-      if (cfg?.audioUrl) {
-        const r = await resolvePlayableAudioUrl(cfg.audioUrl, cfg.audioFileName);
-        if (r) {
-          return {
-            playableUrl: r,
-            resolvedLabel: cfg.audioFileName || 'Audio toàn bài',
-          };
+          if (cfg?.audioUrl) {
+            const r = await resolvePlayableAudioUrl(cfg.audioUrl, cfg.audioFileName);
+            if (r) {
+              return {
+                playableUrl: r,
+                resolvedLabel: cfg.audioFileName || 'Audio toàn bài',
+              };
+            }
+          }
         }
       }
+    } catch {
+      // Ignore server discovery error and continue to Firebase Storage / Firestore
     }
-  } catch {
-    // Ignore server discovery error and continue to Firebase Storage / Firestore
   }
 
   // 2c. Probe canonical keys via `resolvePlayableAudioUrl('idb-audio://...')` (checks IDB -> Firebase Storage -> Server -> Firestore Chunks)

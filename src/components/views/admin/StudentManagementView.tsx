@@ -1423,7 +1423,7 @@ try {
                           title={resolveTestTitle(activeDraft.testId, activeDraft.testTitle)}
                         >
                           {resolveTestTitle(activeDraft.testId, activeDraft.testTitle)} (
-                          {activeDraft.answeredCount}/75 câu)
+                          {activeDraft.answeredCount}/{activeDraft.totalQuestions || 75} câu)
                         </span>
                       ) : (
                         <span className="text-slate-400 dark:text-slate-500 font-medium text-right">
@@ -1440,7 +1440,9 @@ try {
                       </span>
                       {attemptsCount > 0 ? (
                         <span className="font-extrabold text-[#1899D6] dark:text-sky-400 truncate text-right tabular-nums">
-                          {attemptsCount} đề · Cao nhất: {bestBand.toFixed(1)}/10
+                          {bestBand > 0
+                            ? `${attemptsCount} đề · Cao nhất: ${bestBand.toFixed(1)}/10`
+                            : `${attemptsCount} lượt (Luyện tập)`}
                         </span>
                       ) : (
                         <span className="text-slate-400 dark:text-slate-500 font-medium text-right">

@@ -58,6 +58,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
     y: number;
   } | null>(null);
   const [dictResult, setDictResult] = useState<QuickDictResult | null>(null);
+  const [dictError, setDictError] = useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [quickSavePayload, setQuickSavePayload] = useState<QuickSaveVocabPayload | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -65,6 +66,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
   const handleClose = useCallback(() => {
     setSelectionState(null);
     setDictResult(null);
+    setDictError(null);
     setIsLookingUp(false);
   }, []);
 
@@ -133,9 +135,11 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
           const offline = lookupOfflineQuickMeaning(rawText);
           if (offline) {
             setDictResult(offline);
+            setDictError(null);
             setIsLookingUp(false);
           } else {
             setDictResult(null);
+            setDictError(null);
             setIsLookingUp(true);
             fetch('/api/ai/quick-vocab-lookup', {
               method: 'POST',
@@ -145,7 +149,14 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                 contextSentence,
               }),
             })
-              .then((r) => (r.ok ? r.json() : null))
+              .then(async (r) => {
+                const payload = await r.json().catch(() => ({}));
+                if (!r.ok) {
+                  setDictError(payload.error || `Không thể tra từ bằng AI (Mã lỗi ${r.status}).`);
+                  return null;
+                }
+                return payload;
+              })
               .then((data) => {
                 if (data && data.meaningVi) {
                   const res: QuickDictResult = {
@@ -158,7 +169,9 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                   setDictResult(res);
                 }
               })
-              .catch(() => {})
+              .catch(() => {
+                setDictError('Không thể kết nối máy chủ AI để tra từ.');
+              })
               .finally(() => {
                 setIsLookingUp(false);
               });
@@ -220,6 +233,8 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                   </span>
                 ) : dictResult?.meaningVi ? (
                   <span className="font-semibold text-emerald-300">{dictResult.meaningVi}</span>
+                ) : dictError ? (
+                  <span className="font-semibold text-rose-300">{dictError}</span>
                 ) : (
                   <span className="text-slate-300">
                     Bấm <strong className="text-white">Lưu SRS</strong> để AI phân tích nghĩa & ví dụ.

@@ -92,8 +92,6 @@ export interface PartAudioMap {
   part4?: string;
 }
 
-export type DefaultExamCategoryTag = 'Đề thi minh họa' | 'Đề Nháp' | 'Đề thi thật';
-
 export interface TestMetadata {
   id: string;
   title: string;
@@ -163,20 +161,6 @@ export interface InProgressAttempt {
   cloudSyncedAt?: number;
   practiceAuditLogs?: PracticeAuditEntry[];
   practiceLockedAnswers?: Record<number, boolean>;
-}
-
-export interface ExamSessionState {
-  testId: string;
-  mode: 'exam' | 'practice';
-  activeSection: ExamSection;
-  activeQuestionIndex: number; // 1-indexed (1 to 75)
-  answers: Record<number, string>;
-  flagged: Record<number, boolean>;
-  timeRemainingSeconds: number;
-  isSummaryBoardOpen: boolean;
-  isSubmitted: boolean;
-  customAudioUrl?: string;
-  customAudioName?: string;
 }
 
 export interface UserTargetScores {
@@ -306,3 +290,38 @@ export function getPartRelativeNumber(
   return qId;
 }
 
+const VSTEP_PART_LABELS: Record<string, string> = {
+  L1: 'Listening Part 1',
+  L2: 'Listening Part 2',
+  L3: 'Listening Part 3',
+  R1: 'Reading Passage 1',
+  R2: 'Reading Passage 2',
+  R3: 'Reading Passage 3',
+  R4: 'Reading Passage 4',
+  W1: 'Writing Task 1',
+  W2: 'Writing Task 2',
+  S1: 'Speaking Part 1',
+  S2: 'Speaking Part 2',
+  S3: 'Speaking Part 3',
+};
+
+const VSTEP_PART_MCQ_COUNTS: Record<string, number> = {
+  L1: 8,
+  L2: 12,
+  L3: 15,
+  R1: 10,
+  R2: 10,
+  R3: 10,
+  R4: 10,
+};
+
+export function formatSelectedPartsLabel(selectedParts?: string[]): string {
+  if (!Array.isArray(selectedParts) || selectedParts.length === 0) return '';
+  return selectedParts.map((id) => VSTEP_PART_LABELS[id] || id).join(', ');
+}
+
+export function getExpectedMcqCountForParts(selectedParts?: string[]): number {
+  if (!Array.isArray(selectedParts) || selectedParts.length === 0) return 75;
+  const total = selectedParts.reduce((sum, id) => sum + (VSTEP_PART_MCQ_COUNTS[id] || 0), 0);
+  return total > 0 ? total : 75;
+}

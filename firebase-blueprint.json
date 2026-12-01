@@ -109,6 +109,20 @@
         "completedAt": { "type": "number", "description": "Timestamp in milliseconds" }
       },
       "required": ["submissionId", "studentName", "testId", "testTitle", "score", "totalQuestions", "percentage", "vstepBandScore", "completedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public-safe leaderboard summary with strictly 6 non-PII fields",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Student display name", "maxLength": 120 },
+        "photoURL": { "type": "string", "description": "Student avatar URL", "maxLength": 500 },
+        "bestVstepBandScore": { "type": "number", "description": "Best full-exam VSTEP band score (0-10)" },
+        "totalExamAttempts": { "type": "number", "description": "Total completed full mock exams" },
+        "streakDays": { "type": "number", "description": "Current study streak in days" },
+        "updatedAt": { "type": "number", "description": "Last updated timestamp in milliseconds" }
+      },
+      "required": ["displayName", "photoURL", "bestVstepBandScore", "totalExamAttempts", "streakDays", "updatedAt"]
     }
   },
   "firestore": {
@@ -163,6 +177,10 @@
     "/user_vocab_stats/{userId}": {
       "schema": "UserProfile",
       "description": "Synchronized vocabulary and Anki SRS statistics per student"
+    },
+    "/leaderboard/{uid}": {
+      "schema": "LeaderboardEntry",
+      "description": "Public-safe leaderboard entries readable by signed-in users without exposing private user PII"
     }
   }
 }

@@ -17,7 +17,6 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         (request.auth.token.email == 'damtanthanh23@gmail.com' && request.auth.token.email_verified == true) ||
-        (request.auth.token.email == 'admin@gmail.com' && request.auth.token.email_verified == true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'co_teacher'])
@@ -42,6 +41,40 @@ service cloud.firestore {
         || (resource == null && request.resource.data.role == 'student');
     }
 
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasOnly([
+          'displayName',
+          'photoURL',
+          'bestVstepBandScore',
+          'totalExamAttempts',
+          'streakDays',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'displayName',
+          'photoURL',
+          'bestVstepBandScore',
+          'totalExamAttempts',
+          'streakDays',
+          'updatedAt'
+        ])
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.bestVstepBandScore is number
+        && data.bestVstepBandScore >= 0
+        && data.bestVstepBandScore <= 10
+        && data.totalExamAttempts is number
+        && data.totalExamAttempts >= 0
+        && data.totalExamAttempts <= 10000
+        && data.streakDays is number
+        && data.streakDays >= 0
+        && data.streakDays <= 10000
+        && data.updatedAt is number;
+    }
+
     // Startup connection validation probe
     match /test/connection {
       allow read: if true;
@@ -50,25 +83,29 @@ service cloud.firestore {
 
     // Explicit Admins Registry
     match /admins/{adminId} {
-      allow read: if isSignedIn();
+      allow read: if isOwner(adminId) || isAdmin();
       allow write: if isAdmin();
     }
 
-    // Exam Tests collection (Public read; Authenticated teachers/admins write)
+    // Exam Tests collection (Public read; Admin/Co-teacher only write)
     match /tests/{testId} {
       allow read: if true;
-
-      allow create, update: if isSignedIn()
-        && isValidTestPayload(testId);
-
-      allow delete: if isSignedIn()
-        && isValidId(testId)
-        && (isAdmin() || !('creatorId' in resource.data) || resource.data.creatorId == request.auth.uid);
+      allow create, update: if isAdmin() && isValidTestPayload(testId);
+      allow delete: if isAdmin() && isValidId(testId);
     }
 
-    // User profiles & subcollections
-    match /users/{userId} {
+    // Public-safe Leaderboard collection (strictly 6 non-PII fields)
+    match /leaderboard/{uid} {
       allow read: if isSignedIn();
+      allow create, update: if isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidLeaderboardEntry(request.resource.data);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // User profiles & subcollections (strictly owner or admin read/write)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
       allow create, update: if isAdmin() || (
         isOwner(userId)
         && (!('uid' in request.resource.data) || request.resource.data.uid == userId)
@@ -76,61 +113,62 @@ service cloud.firestore {
       );
       allow delete: if isOwner(userId) || isAdmin();
 
-      // Full exam attempts history (source of truth for Admin & Leaderboard)
+      // Full exam attempts history
       match /attempts/{attemptId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isValidId(attemptId) && (isOwner(userId) || isAdmin());
       }
 
       // In-progress exam & practice state (auto-save, pause timers, answers)
       match /inProgress/{testId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isValidId(testId) && (isOwner(userId) || isAdmin());
       }
 
       // Practice mode audit trail per test (answers, correctness, timestamps)
       match /practiceAudit/{testId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isValidId(testId) && (isOwner(userId) || isAdmin());
       }
 
       // Vocabulary Spaced Repetition (Anki SM-2 & Quizlet progress)
       match /vocabSrs/{docId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isOwner(userId) || isAdmin();
       }
 
       // User personal vocab decks
       match /vocab_decks/{deckId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isOwner(userId) || isAdmin();
       }
 
       // User vocab & mistakes notebook state (main, mistakes_notebook)
       match /vocab_state/{stateId} {
-        allow read: if isSignedIn();
+        allow read: if isOwner(userId) || isAdmin();
         allow write: if isOwner(userId) || isAdmin();
       }
     }
 
-    // Official & Global VSTEP B1 Vocabulary Topics & Decks
+    // Official & Global VSTEP B1 Vocabulary Topics & Decks (Admin-only write)
     match /vocab_b1_topics/{topicId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
 
-    // Global settings (exam_tags, deleted_tests, b1_vocab_database) — requires sign-in to write
+    // Global settings (exam_tags, deleted_tests, b1_vocab_database) — Admin-only write
     match /settings/{docId} {
       allow read: if true;
-      allow create, update, delete: if isSignedIn() && (
-        isAdmin() || docId in ['exam_tags', 'deleted_tests', 'b1_vocab_database']
-      );
+      allow write: if isAdmin();
     }
 
-    // Persistent Audio Chunks for Custom Exam MP3s — requires sign-in to write
+    // Persistent Audio Chunks: Admins can manage all exam audio; signed-in students can ONLY write their own Speaking recordings (vstep_spk_*)
     match /test_audio_chunks/{chunkId} {
       allow read: if true;
-      allow create, update, delete: if isSignedIn() && isValidId(chunkId);
+      allow create, update, delete: if isValidId(chunkId) && (
+        isAdmin() ||
+        (isSignedIn() && chunkId.matches('^vstep_spk_[a-zA-Z0-9_\\-]+$'))
+      );
     }
 
     // Student Bug Reports & Suggestions
@@ -166,13 +204,13 @@ service cloud.firestore {
 
     // Auxiliary real-time synchronized target scores per student
     match /user_target_scores/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isOwner(userId) || isAdmin();
       allow write: if isOwner(userId) || isAdmin();
     }
 
     // Auxiliary real-time synchronized vocabulary stats per student
     match /user_vocab_stats/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isOwner(userId) || isAdmin();
       allow write: if isOwner(userId) || isAdmin();
     }
   }

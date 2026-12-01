@@ -24,15 +24,15 @@ import {
   Database,
   Layers,
 } from 'lucide-react';
-import { collection, doc, getDocs, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db, canWriteToFirestore, safeSetDoc } from '../../firebase';
-import { useAuth, SUPER_ADMIN_EMAILS } from '../../context/AuthContext';
+import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { backfillLeaderboardFromExistingUsers } from '../../services/examService';
 import {
   getStreakStatus,
   STREAK_UPDATED_EVENT,
   ComputedStreakStatus,
 } from '../../services/streakService';
-import { UserExamAttempt } from '../../types/exam';
 
 export type LeaderboardCategory = 'exam_score' | 'vocab_roadmap';
 
@@ -371,8 +371,10 @@ export const LeaderboardView: React.FC = () => {
   const [dataSourceFilter, setDataSourceFilter] = useState<'all' | 'real_only'>('real_only');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Đang đồng bộ...');
   const [realUsersCount, setRealUsersCount] = useState<number>(0);
+  const [isBackfilling, setIsBackfilling] = useState<boolean>(false);
+  const [backfillNotice, setBackfillNotice] = useState<string | null>(null);
 
-  // Raw Firestore students with their real attempts
+  // Public-safe Firestore leaderboard entries
   const [firestoreStudents, setFirestoreStudents] = useState<LeaderboardUser[]>([]);
 
   // Track live user streak updates
@@ -386,173 +388,50 @@ export const LeaderboardView: React.FC = () => {
     return () => window.removeEventListener(STREAK_UPDATED_EVENT, handleStreakUpdate);
   }, []);
 
-  // Fetch real users, their authoritative users/{uid}/attempts subcollection, and guest_submissions directly from Firestore
+  // Fetch leaderboard entries strictly from the public-safe `leaderboard` collection (1 single query, zero PII)
   const fetchRealFirestoreLeaderboard = useCallback(async () => {
     try {
       setIsRefreshing(true);
-      const usersCol = collection(db, 'users');
-      let rawUserDocs: Array<Record<string, any>> = [];
-      try {
-        const usersSnap = await getDocs(usersCol);
-        rawUserDocs = usersSnap.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        }));
-      } catch (usersErr) {
-        console.warn('[Leaderboard] Could not query users collection directly:', usersErr);
-      }
+      const leaderboardQuery = query(
+        collection(db, 'leaderboard'),
+        orderBy('bestVstepBandScore', 'desc'),
+        limit(100)
+      );
+      const snap = await getDocs(leaderboardQuery);
 
-      // Ensure currently signed-in user is always represented even if users doc hasn't propagated yet
-      if (currentUser && !rawUserDocs.some((u) => (u.uid || u.id) === currentUser.uid)) {
-        rawUserDocs.unshift({
-          id: currentUser.uid,
-          uid: currentUser.uid,
-          displayName: userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0] || 'Bạn',
-          email: currentUser.email || '',
-          photoURL: userProfile?.photoURL || currentUser.photoURL || '',
-          bestVstepBandScore: userProfile?.bestVstepBandScore || 0,
-          bestRawScore: userProfile?.bestRawScore || 0,
-          totalExamAttempts: userProfile?.totalExamAttempts || 0,
-          vocabStats: userProfile?.vocabStats,
-        });
-      }
-
-      const loadedList: LeaderboardUser[] = await Promise.all(
-        rawUserDocs
-          .filter((uDoc) => !String(uDoc.uid || uDoc.id || '').startsWith('demo_'))
-          .map(async (uDoc: Record<string, any>) => {
-            const uid = uDoc.uid || uDoc.id;
-            const isMe = !!(currentUser && currentUser.uid === uid);
-
-            let bestBand10 = Number(uDoc.bestVstepBandScore) || 0;
-            let bestRaw = Number(uDoc.bestRawScore) || 0;
-            let totalQs = Number(uDoc.totalQuestions) || 75;
-            let attemptsCount = Number(uDoc.totalExamAttempts) || 0;
-            let lastAttemptAt = Number(uDoc.lastAttemptAt) || undefined;
-
-          // If current user, check local backup cache for instant zero-latency updates
-          if (isMe) {
-            try {
-              const localAttemptsRaw = localStorage.getItem(`langcert_attempts_${uid}`);
-              if (localAttemptsRaw) {
-                const localAttempts: UserExamAttempt[] = JSON.parse(localAttemptsRaw);
-                if (Array.isArray(localAttempts) && localAttempts.length > 0) {
-                  attemptsCount = Math.max(attemptsCount, localAttempts.length);
-                  localAttempts.forEach((att) => {
-                    const raw = Number(att.score) || 0;
-                    const tot = Number(att.totalQuestions) || 75;
-                    const band =
-                      typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-                        ? att.vstepBandScore
-                        : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-
-                    if (band > bestBand10 || (band === bestBand10 && raw > bestRaw)) {
-                      bestBand10 = band;
-                      bestRaw = raw;
-                      totalQs = tot;
-                    }
-                    if (att.completedAt && (!lastAttemptAt || att.completedAt > lastAttemptAt)) {
-                      lastAttemptAt = att.completedAt;
-                    }
-                  });
-                }
-              }
-            } catch {
-              // Ignore local cache read error
-            }
-          }
-
-          // Fetch from Firestore subcollection users/{uid}/attempts
-          try {
-            const attSnap = await getDocs(collection(db, 'users', uid, 'attempts'));
-            if (attSnap.size > 0) {
-              attemptsCount = Math.max(attemptsCount, attSnap.size);
-              attSnap.forEach((docSnap) => {
-                const att = docSnap.data() as UserExamAttempt;
-                const raw = Number(att.score) || 0;
-                const tot = Number(att.totalQuestions) || 75;
-                const band =
-                  typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-                    ? att.vstepBandScore
-                    : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-
-                if (band > bestBand10 || (band === bestBand10 && raw > bestRaw)) {
-                  bestBand10 = band;
-                  bestRaw = raw;
-                  totalQs = tot;
-                }
-                if (att.completedAt && (!lastAttemptAt || att.completedAt > lastAttemptAt)) {
-                  lastAttemptAt = att.completedAt;
-                }
-              });
-            }
-          } catch {
-            // If subcollection read is not permitted or empty, fallback gracefully to parent document summary
-          }
-
-          // Authentic Vocab stats from users/{uid}.vocabStats or users/{uid}/vocab_state/main
-          let realKnownWords = 0;
-          if (typeof uDoc.vocabStats?.masteredCount === 'number') {
-            realKnownWords = Number(uDoc.vocabStats.masteredCount);
-          } else {
-            try {
-              const vSnap = await getDoc(doc(db, 'users', uid, 'vocab_state', 'main'));
-              if (vSnap.exists()) {
-                const vData = vSnap.data();
-                const knownCount = Object.values(vData?.knownMap || {}).filter(
-                  (k: any) => k?.isKnown
-                ).length;
-                const srsMastered = Object.values(vData?.srsMap || {}).filter(
-                  (s: any) => s?.enrolled && !s?.suspended && Number(s?.srsLevel) >= 4
-                ).length;
-                realKnownWords = Math.max(knownCount, srsMastered);
-              }
-            } catch {
-              realKnownWords = 0;
-            }
-          }
-
+      const loadedList: LeaderboardUser[] = snap.docs
+        .filter((d) => !d.id.startsWith('demo_'))
+        .map((d) => {
+          const data = d.data() as {
+            displayName?: string;
+            photoURL?: string;
+            bestVstepBandScore?: number;
+            totalExamAttempts?: number;
+            streakDays?: number;
+            updatedAt?: number;
+          };
+          const uid = d.id;
+          const isMe = Boolean(currentUser && currentUser.uid === uid);
+          const bestBand10 = Number(data.bestVstepBandScore) || 0;
+          const attemptsCount = Number(data.totalExamAttempts) || 0;
           const streak = isMe
-            ? Math.max(Number(uDoc.currentStreak) || 0, userStreak)
-            : Number(uDoc.currentStreak) || Number(uDoc.streak) || 0;
-
-          // Backfill top-level user doc if current user has newer stats
-          if (isMe && canWriteToFirestore() && (bestBand10 > (Number(uDoc.bestVstepBandScore) || 0))) {
-            try {
-              safeSetDoc(
-                doc(db, 'users', uid),
-                {
-                  bestVstepBandScore: bestBand10,
-                  bestRawScore: bestRaw,
-                  totalExamAttempts: attemptsCount,
-                  lastAttemptAt: lastAttemptAt || Date.now(),
-                  lastActiveAt: Date.now(),
-                },
-                { merge: true }
-              );
-            } catch {
-              // Ignore background sync error
-            }
-          }
-
-          const name =
-            uDoc.displayName ||
-            (uDoc.email ? String(uDoc.email).split('@')[0] : 'Học viên VSTEP');
+            ? Math.max(Number(data.streakDays) || 0, userStreak)
+            : Number(data.streakDays) || 0;
+          const name = (data.displayName || 'Học viên VSTEP').trim();
 
           return {
             id: uid,
             name,
-            email: uDoc.email || '',
-            avatarUrl: uDoc.photoURL || '',
+            avatarUrl: data.photoURL || '',
             vstepBandScore: bestBand10,
-            bestRawScore: bestRaw,
-            totalQuestions: totalQs,
+            bestRawScore: Math.round((bestBand10 / 10) * 75),
+            totalQuestions: 75,
             attemptsCount,
             levelLabel: computeVstepLevelLabel(bestBand10),
-            lastAttemptAt,
-            knownCount: realKnownWords,
+            lastAttemptAt: Number(data.updatedAt) || undefined,
+            knownCount: 0,
             totalTarget: 850,
-            percentage: Math.min(100, Math.round((realKnownWords / 850) * 100)),
+            percentage: 0,
             streakDays: streak,
             badge:
               bestBand10 >= 8.5
@@ -568,69 +447,38 @@ export const LeaderboardView: React.FC = () => {
                 : bestBand10 >= 6.0
                 ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
                 : 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300',
-            updatedAt: 'Thời gian thực',
+            updatedAt: data.updatedAt
+              ? new Date(data.updatedAt).toLocaleDateString('vi-VN')
+              : 'Cập nhật mới',
             isCurrentUser: isMe,
             isRealFirestoreUser: true,
           };
-        })
-      );
-
-      // Also include authentic guest submissions from guest_submissions (grouped by student name/email)
-      try {
-        const guestSnap = await getDocs(collection(db, 'guest_submissions'));
-        const guestMap = new Map<string, LeaderboardUser>();
-        guestSnap.forEach((gDoc) => {
-          const g = gDoc.data() as Record<string, any>;
-          const gName = String(g.studentName || 'Học viên tự do').trim();
-          const gKey = (g.studentEmail ? String(g.studentEmail).toLowerCase().trim() : gName.toLowerCase());
-          const att = g.attempt as UserExamAttempt | undefined;
-          const raw = Number(att?.score) || 0;
-          const tot = Number(att?.totalQuestions) || 75;
-          const band =
-            typeof att?.vstepBandScore === 'number' && att.vstepBandScore > 0
-              ? att.vstepBandScore
-              : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-
-          // Skip if this email already belongs to a registered Firestore account
-          if (g.studentEmail && loadedList.some((u) => u.email?.toLowerCase() === String(g.studentEmail).toLowerCase())) {
-            return;
-          }
-
-          const existing = guestMap.get(gKey);
-          if (!existing) {
-            guestMap.set(gKey, {
-              id: `guest_${gDoc.id}`,
-              name: gName,
-              email: g.studentEmail || '',
-              vstepBandScore: band,
-              bestRawScore: raw,
-              totalQuestions: tot,
-              attemptsCount: 1,
-              levelLabel: computeVstepLevelLabel(band),
-              lastAttemptAt: Number(g.submittedAt || att?.completedAt) || Date.now(),
-              knownCount: 0,
-              totalTarget: 850,
-              percentage: 0,
-              streakDays: 1,
-              badge: 'Bài nộp tự do',
-              badgeColor: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300',
-              updatedAt: 'Thời gian thực',
-              isCurrentUser: false,
-              isRealFirestoreUser: true,
-            });
-          } else {
-            existing.attemptsCount += 1;
-            if (band > existing.vstepBandScore || (band === existing.vstepBandScore && raw > existing.bestRawScore)) {
-              existing.vstepBandScore = band;
-              existing.bestRawScore = raw;
-              existing.totalQuestions = tot;
-              existing.levelLabel = computeVstepLevelLabel(band);
-            }
-          }
         });
-        guestMap.forEach((guestEntry) => loadedList.push(guestEntry));
-      } catch {
-        // Ignore if guest_submissions cannot be queried
+
+      // Ensure currently signed-in student sees their own card even before their first full-exam submission
+      if (currentUser && !loadedList.some((u) => u.id === currentUser.uid)) {
+        const myBand = Number(userProfile?.bestVstepBandScore) || 0;
+        const myAttempts = Number(userProfile?.totalExamAttempts) || 0;
+        const myKnown = Number(userProfile?.vocabStats?.masteredCount) || 0;
+        loadedList.push({
+          id: currentUser.uid,
+          name: userProfile?.displayName || currentUser.displayName || 'Bạn',
+          avatarUrl: userProfile?.photoURL || currentUser.photoURL || '',
+          vstepBandScore: myBand,
+          bestRawScore: Number(userProfile?.bestRawScore) || Math.round((myBand / 10) * 75),
+          totalQuestions: 75,
+          attemptsCount: myAttempts,
+          levelLabel: computeVstepLevelLabel(myBand),
+          knownCount: myKnown,
+          totalTarget: 850,
+          percentage: Math.min(100, Math.round((myKnown / 850) * 100)),
+          streakDays: Math.max(Number(userProfile?.currentStreak) || 0, userStreak),
+          badge: myBand >= 8.5 ? 'Cao Thủ C1' : myBand >= 6.0 ? 'Đạt Chuẩn B2' : myBand >= 4.0 ? 'Vượt Chuẩn B1' : 'Đang Tăng Tốc',
+          badgeColor: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300',
+          updatedAt: 'Của bạn',
+          isCurrentUser: true,
+          isRealFirestoreUser: true,
+        });
       }
 
       setFirestoreStudents(loadedList);
@@ -643,28 +491,33 @@ export const LeaderboardView: React.FC = () => {
         })
       );
     } catch (err) {
-      console.warn('Leaderboard real-time sync notice:', err);
+      console.warn('Leaderboard sync notice:', err);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
   }, [currentUser, userProfile, userStreak]);
 
-  // Initial load and real-time onSnapshot listener
+  const handleAdminBackfillLeaderboard = async () => {
+    if (!isAdmin || isBackfilling) return;
+    setIsBackfilling(true);
+    setBackfillNotice(null);
+    try {
+      const res = await backfillLeaderboardFromExistingUsers();
+      setBackfillNotice(
+        `Đã đồng bộ ${res.writtenEntries}/${res.processedUsers} học viên lên bảng xếp hạng công khai.`
+      );
+      await fetchRealFirestoreLeaderboard();
+    } catch (err: any) {
+      setBackfillNotice(err?.message || 'Không thể đồng bộ dữ liệu bảng xếp hạng cũ.');
+    } finally {
+      setIsBackfilling(false);
+    }
+  };
+
+  // Initial load on mount / user change
   useEffect(() => {
     fetchRealFirestoreLeaderboard();
-    const usersCol = collection(db, 'users');
-    const unsub = onSnapshot(
-      usersCol,
-      () => {
-        // Automatically re-sync when Firestore users collection changes
-        fetchRealFirestoreLeaderboard();
-      },
-      (err) => {
-        console.warn('Real-time snapshot error in leaderboard:', err);
-      }
-    );
-    return () => unsub();
   }, [fetchRealFirestoreLeaderboard]);
 
   // Active roadmap object for Vocab mode
@@ -850,15 +703,32 @@ export const LeaderboardView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={fetchRealFirestoreLeaderboard}
-            disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1 shrink-0"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleAdminBackfillLeaderboard}
+              disabled={isBackfilling || isRefreshing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#FFC800] text-slate-900 border-2 border-[#FFC800] border-b-4 border-b-[#E5B400] hover:bg-amber-300 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1 shrink-0"
+              title="Quét dữ liệu học viên hiện có và đồng bộ sang collection leaderboard công khai (chỉ 6 trường không chứa thông tin nhạy cảm)"
+            >
+              <Database className={`h-3.5 w-3.5 ${isBackfilling ? 'animate-spin' : ''}`} />
+              <span>{isBackfilling ? 'Đang tạo BXH...' : 'Tạo BXH học viên cũ'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={fetchRealFirestoreLeaderboard}
+              disabled={isRefreshing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white text-[#46A302] border-2 border-white border-b-4 border-b-[#D7FFB8] hover:bg-lime-50 text-xs font-black transition-all cursor-pointer disabled:opacity-50 active:border-b-0 active:translate-y-1 shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}</span>
+            </button>
+          </div>
+          {backfillNotice && (
+            <div className="w-full rounded-2xl bg-white/15 border border-white/30 px-3 py-2 text-xs font-bold text-white">
+              {backfillNotice}
+            </div>
+          )}
         </div>
       ) : (
         <div className="rounded-3xl bg-gradient-to-r from-[#58CC02] via-[#46A302] to-[#1CB0F6] p-4 sm:p-5 text-white border-2 border-[#46A302] border-b-4 border-b-[#2B6600] shadow-md flex flex-wrap items-center justify-between gap-3">

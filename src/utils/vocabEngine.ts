@@ -58,14 +58,6 @@ export function makeWordKey(deckId: string, wordId: string): string {
   return `${deckId}::${wordId}`;
 }
 
-export function makeWordRef(deckId: string, wordId: string): WordRef {
-  return {
-    deckId,
-    wordId,
-    wordKey: makeWordKey(deckId, wordId),
-  };
-}
-
 /**
  * Unbiased Fisher-Yates shuffle. Never mutates input array.
  */

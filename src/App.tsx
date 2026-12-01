@@ -34,7 +34,6 @@ import { ResultsView } from './components/ResultsView';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { ExamBuilderView } from './components/ExamBuilderView';
 import { AudioCloudSyncBanner } from './components/AudioCloudSyncBanner';
-import { AdminPinModal } from './components/AdminPinModal';
 import { ExamHistoryModal } from './components/ExamHistoryModal';
 import { WritingSectionStage } from './components/WritingSectionStage';
 import { SpeakingSectionStage } from './components/SpeakingSectionStage';
@@ -345,13 +344,8 @@ export default function App() {
   // Editing state for ExamBuilder
   const [editingTest, setEditingTest] = useState<TestMetadata | null>(null);
   const [editingQuestions, setEditingQuestions] = useState<Question[] | null>(null);
-  const [pendingEditTestId, setPendingEditTestId] = useState<string | null>(null);
 
   // Modals
-  const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
-  const [isAdminPinUnlocked, setIsAdminPinUnlocked] = useState<boolean>(
-    () => sessionStorage.getItem('langcert_admin_unlocked') === 'true'
-  );
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [historyFilterTestId, setHistoryFilterTestId] = useState<string | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
@@ -1227,13 +1221,11 @@ export default function App() {
 
   // Role-filtered tests: Only Teachers and Admins can see Draft exams (status === 'draft' or categoryTag === 'Đề Nháp')
   const visibleTests = useMemo(() => {
-    const isUnlocked =
-      isAdminPinUnlocked || sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-    if (canManageExams || isUnlocked) {
+    if (canManageExams) {
       return allTests;
     }
     return allTests.filter((t) => !isDraftTest(t));
-  }, [allTests, canManageExams, isAdminPinUnlocked]);
+  }, [allTests, canManageExams]);
 
   // Current active test questions
   const activeExamQuestions = useMemo(() => {
@@ -2252,7 +2244,6 @@ export default function App() {
       isTabWarningModalOpen ||
       isEquipmentCheckOpen ||
       preStartModalOpen ||
-      isAdminPinModalOpen ||
       isAiPdfModalOpen ||
       isAdminFeedbackModalOpen ||
       Boolean(zoomCard);
@@ -2385,7 +2376,6 @@ export default function App() {
     isTabWarningModalOpen,
     isEquipmentCheckOpen,
     preStartModalOpen,
-    isAdminPinModalOpen,
     isAiPdfModalOpen,
     isAdminFeedbackModalOpen,
     zoomCard,
@@ -2479,13 +2469,20 @@ export default function App() {
       speakingScores
     );
 
-    const percentage = evalResult.overallPercentage;
+    const isPracticeSession = examMode === 'practice';
+    const percentage = isPracticeSession
+      ? questionsToScore.length > 0
+        ? Number(((correctCount / questionsToScore.length) * 100).toFixed(1))
+        : 0
+      : evalResult.overallPercentage;
     const grade = evalResult.grade;
 
-    setCompletedScoresMap((prev) => ({
-      ...prev,
-      [selectedTestId]: Math.max(prev[selectedTestId] || 0, correctCount),
-    }));
+    if (!isPracticeSession) {
+      setCompletedScoresMap((prev) => ({
+        ...prev,
+        [selectedTestId]: Math.max(prev[selectedTestId] || 0, correctCount),
+      }));
+    }
 
     const writingRawScore = writingScores
       ? writingScores.task1Score + writingScores.task2Score
@@ -2534,7 +2531,7 @@ export default function App() {
       totalQuestions: questionsToScore.length,
       percentage,
       grade,
-      vstepBandScore: Number((percentage / 10).toFixed(1)),
+      ...(isPracticeSession ? {} : { vstepBandScore: Number((percentage / 10).toFixed(1)) }),
       listeningScore,
       readingScore,
       writingScore: writingRawScore,
@@ -2674,27 +2671,23 @@ export default function App() {
     );
   };
 
-  // Open Create Exam (100% blank builder — Item 7 & 8)
+  // Open Create Exam (100% blank builder — strictly Firebase Auth canManageExams)
   const handleOpenCreateExam = () => {
-    const isUnlocked = sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-    if (canManageExams || isUnlocked) {
+    if (canManageExams) {
       setEditingTest(null);
       setEditingQuestions(null);
       setCurrentScreen('builder');
-    } else {
-      setPendingEditTestId('NEW_TEST');
-      setIsAdminPinModalOpen(true);
+    } else if (!currentUser) {
+      setIsLoginModalOpen(true);
     }
   };
 
-  // Open Edit Exam for ANY existing test (Item 8)
+  // Open Edit Exam for ANY existing test (strictly Firebase Auth canManageExams)
   const handleOpenEditExam = (testId: string) => {
-    const isUnlocked = sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-    if (canManageExams || isUnlocked) {
+    if (canManageExams) {
       loadAndEditTest(testId);
-    } else {
-      setPendingEditTestId(testId);
-      setIsAdminPinModalOpen(true);
+    } else if (!currentUser) {
+      setIsLoginModalOpen(true);
     }
   };
 
@@ -2712,20 +2705,9 @@ export default function App() {
     setCurrentScreen('builder');
   };
 
-  const handleAdminPinSuccess = () => {
-    setIsAdminPinUnlocked(true);
-    if (pendingEditTestId === 'NEW_TEST' || !pendingEditTestId) {
-      setEditingTest(null);
-      setEditingQuestions(null);
-      setCurrentScreen('builder');
-    } else {
-      loadAndEditTest(pendingEditTestId);
-    }
-    setPendingEditTestId(null);
-  };
-
   // 1-Click Publish Draft Test for Admins
   const handleQuickPublishDraftTest = async (testId: string) => {
+    if (!canManageExams) return;
     const target = allTests.find((t) => t.id === testId);
     if (!target) return;
 
@@ -2754,10 +2736,9 @@ export default function App() {
     await saveTestToFirestore(publishedTest);
   };
 
-  // Delete ANY test from the system (both default and custom tests — Item 9)
+  // Delete ANY test from the system (both default and custom tests)
   const handleDeleteAnyTest = async (testId: string) => {
-    const isUnlocked = sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-    if (!canManageExams && !isUnlocked) {
+    if (!canManageExams) {
       console.warn('Unauthorized delete attempt blocked');
       return;
     }
@@ -3024,8 +3005,7 @@ export default function App() {
 
   // BUILDER VIEW (Protected - only for Super Admin, Admin, and Co-teachers)
   if (currentScreen === 'builder') {
-    const isUnlocked = sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-    if (!canManageExams && !isUnlocked) {
+    if (!canManageExams) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 p-6 select-none font-sans">
           <div className="max-w-md w-full bg-white dark:bg-slate-800 p-8 rounded-3xl shadow-xl text-center border border-slate-200 dark:border-slate-700">
@@ -3085,11 +3065,10 @@ export default function App() {
           customAudioName={customAudioName}
           onOpenCreateExam={handleOpenCreateExam}
           onOpenAiPdfModal={() => {
-            const isUnlocked = sessionStorage.getItem('langcert_admin_unlocked') === 'true';
-            if (canManageExams || isUnlocked) {
+            if (canManageExams) {
               setIsAiPdfModalOpen(true);
-            } else {
-              setIsAdminPinModalOpen(true);
+            } else if (!currentUser) {
+              setIsLoginModalOpen(true);
             }
           }}
           onEditTest={handleOpenEditExam}
@@ -3629,16 +3608,6 @@ export default function App() {
           onClose={() => setIsLoginModalOpen(false)}
         />
 
-        {/* Admin PIN Unlock Modal */}
-        <AdminPinModal
-          isOpen={isAdminPinModalOpen}
-          onClose={() => {
-            setIsAdminPinModalOpen(false);
-            setPendingEditTestId(null);
-          }}
-          onSuccess={handleAdminPinSuccess}
-        />
-
         {/* User Exam History Modal */}
         <ExamHistoryModal
           isOpen={isHistoryModalOpen}
@@ -3696,6 +3665,7 @@ export default function App() {
           answers={answers}
           timeSpentSeconds={elapsedSeconds || Math.max(0, initialTimeSeconds - timeRemainingSeconds)}
           testTitle={activeTestMetadata.title}
+          mode={examMode}
           selectedParts={selectedPartsForSession}
           saveStatus={submissionSaveStatus}
           saveError={submissionSaveError}

@@ -35,14 +35,6 @@ export function getCustomExamTags(): string[] {
   }
 }
 
-export function getAllExamCategoryTags(includeDraftTag = true): string[] {
-  const custom = getCustomExamTags();
-  const base = includeDraftTag
-    ? [...DEFAULT_EXAM_TAGS]
-    : DEFAULT_EXAM_TAGS.filter((t) => t !== 'Đề Nháp');
-  return [...base, ...custom];
-}
-
 export function getAllExamCategories(
   customTags?: string[],
   tests?: TestMetadata[],
@@ -136,17 +128,6 @@ export async function renameCustomExamTag(
     updated.push(cleanNew);
   }
 
-  broadcastTagsUpdate(updated);
-
-  const ref = doc(db, 'settings', 'exam_tags');
-  await safeSetDoc(ref, { customTags: updated, updatedAt: Date.now() }, { merge: true });
-
-  return updated;
-}
-
-export async function removeCustomExamTag(tagName: string): Promise<string[]> {
-  const existing = getCustomExamTags();
-  const updated = existing.filter((t) => t !== tagName);
   broadcastTagsUpdate(updated);
 
   const ref = doc(db, 'settings', 'exam_tags');

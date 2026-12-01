@@ -368,9 +368,11 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         const resp = await fetch(`/api/audio/discover/${encodeURIComponent(testId)}`);
         if (!resp.ok) return;
         const data = (await resp.json()) as {
+          disabled?: boolean;
           full?: { streamUrl?: string; fileName?: string } | null;
           parts?: Record<string, { streamUrl?: string; fileName?: string }>;
         };
+        if (data?.disabled) return;
         if (data?.full?.streamUrl) {
           setAudioUrl((prev) => prev || `idb-audio://${fullKey}`);
           setAudioFileName((prev) => prev || data.full?.fileName || 'Audio toàn bài.mp3');

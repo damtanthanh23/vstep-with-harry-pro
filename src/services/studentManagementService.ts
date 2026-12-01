@@ -21,16 +21,13 @@ import {
 } from '../types/studentManagement';
 import { TESTS_LIST } from '../data/testsList';
 import { TEST_1_QUESTIONS } from '../data/test1Data';
-import { Question } from '../types/exam';
+import { Question, getExpectedMcqCountForParts } from '../types/exam';
 import { hydrateQuestionsFromStorage } from './examService';
 import { computeVocabStatsFromPartition } from './vocabCloudService';
 import { UserVocabDeck, UserVocabFolder } from '../types/vocab';
 import { generateDefault15TopicDecks } from '../data/b1Official15TopicsData';
 
-export const SUPER_ADMIN_EMAILS = [
-  'damtanthanh23@gmail.com',
-  'admin@gmail.com',
-];
+export const SUPER_ADMIN_EMAILS = ['damtanthanh23@gmail.com'];
 
 export const USER_DIRECTORY_BACKUP_KEY = 'langcert_user_directory_backup';
 
@@ -186,14 +183,17 @@ export async function enrichStudentsFromSubcollections(
           let latestTitle = 'Bài thi VSTEP';
           attSnap.forEach((docSnap) => {
             const att = docSnap.data() as UserExamAttempt;
-            const raw = Number(att.score) || 0;
-            const tot = Number(att.totalQuestions) || 75;
-            const band =
-              typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
-                ? att.vstepBandScore
-                : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
-            if (band > bestBand) bestBand = band;
-            if (raw > bestRaw) bestRaw = raw;
+            const isPractice = att.mode === 'practice';
+            if (!isPractice) {
+              const raw = Number(att.score) || 0;
+              const tot = Number(att.totalQuestions) || 75;
+              const band =
+                typeof att.vstepBandScore === 'number' && att.vstepBandScore > 0
+                  ? att.vstepBandScore
+                  : Math.round(((raw / Math.max(1, tot)) * 10) * 2) / 2;
+              if (band > bestBand) bestBand = band;
+              if (raw > bestRaw) bestRaw = raw;
+            }
             if ((att.completedAt || 0) >= latestAt) {
               latestAt = att.completedAt || Date.now();
               latestTitle = resolveTestTitle(att.testId, att.testTitle);
@@ -202,6 +202,7 @@ export async function enrichStudentsFromSubcollections(
           if (
             st.totalExamAttempts !== attSnap.size ||
             st.bestVstepBandScore !== bestBand ||
+            st.bestRawScore !== bestRaw ||
             st.lastAttemptAt !== latestAt ||
             forceRefresh
           ) {
@@ -226,59 +227,69 @@ export async function enrichStudentsFromSubcollections(
         console.warn(`[StudentManagement] Could not read attempts subcollection for ${st.uid}:`, err);
       }
 
-      // 2. Check inProgress subcollection if activeDraftSummary is missing or forced
-      if (st.activeDraftSummary === undefined || forceRefresh) {
-        try {
-          const inProgSnap = await getDocs(collection(db, 'users', st.uid, 'inProgress'));
-          if (inProgSnap.size > 0) {
-            const drafts: InProgressAttempt[] = [];
-            inProgSnap.forEach((d) => {
-              const data = d.data() as InProgressAttempt;
-              if (data) drafts.push({ ...data, testId: data.testId || d.id });
-            });
-            drafts.sort(
-              (a, b) =>
-                (b.savedAt || b.lastUpdatedAt || 0) - (a.savedAt || a.lastUpdatedAt || 0)
-            );
-            const latest = drafts[0];
-            if (latest) {
-              const answeredCount = Object.values(latest.answers || {}).filter(
-                (v) => v && String(v).trim().length > 0
-              ).length;
-              const writingWords =
-                (latest.writingDraft?.task1WordCount || 0) +
-                (latest.writingDraft?.task2WordCount || 0);
-              const speakingWords =
-                (latest.speakingDraft?.part1Text
-                  ? latest.speakingDraft.part1Text.trim().split(/\s+/).filter(Boolean).length
-                  : 0) +
-                (latest.speakingDraft?.part2Text
-                  ? latest.speakingDraft.part2Text.trim().split(/\s+/).filter(Boolean).length
-                  : 0) +
-                (latest.speakingDraft?.part3Text
-                  ? latest.speakingDraft.part3Text.trim().split(/\s+/).filter(Boolean).length
-                  : 0);
-              const summary: UserActiveDraftSummary = {
-                testId: latest.testId,
-                testTitle: resolveTestTitle(latest.testId, latest.testTitle),
-                mode: latest.mode || 'exam',
-                answeredCount,
-                totalQuestions: 75,
-                elapsedSeconds: latest.elapsedSeconds || 0,
-                writingWordCount: writingWords > 0 ? writingWords : undefined,
-                speakingWordCount: speakingWords > 0 ? speakingWords : undefined,
-                updatedAt: latest.savedAt || latest.lastUpdatedAt || Date.now(),
-              };
+      // 2. ALWAYS read users/{uid}/inProgress as the single authoritative source of truth for active drafts
+      try {
+        const inProgSnap = await getDocs(collection(db, 'users', st.uid, 'inProgress'));
+        if (inProgSnap.size > 0) {
+          const drafts: InProgressAttempt[] = [];
+          inProgSnap.forEach((d) => {
+            const data = d.data() as InProgressAttempt;
+            if (data) drafts.push({ ...data, testId: data.testId || d.id });
+          });
+          drafts.sort(
+            (a, b) =>
+              (b.savedAt || b.lastUpdatedAt || 0) - (a.savedAt || a.lastUpdatedAt || 0)
+          );
+          const latest = drafts[0];
+          if (latest) {
+            const answeredCount = Object.values(latest.answers || {}).filter(
+              (v) => v && String(v).trim().length > 0
+            ).length;
+            const writingWords =
+              (latest.writingDraft?.task1WordCount || latest.writingSubmission?.task1WordCount || 0) +
+              (latest.writingDraft?.task2WordCount || latest.writingSubmission?.task2WordCount || 0);
+            const speakingWords =
+              (latest.speakingDraft?.part1Text
+                ? latest.speakingDraft.part1Text.trim().split(/\s+/).filter(Boolean).length
+                : 0) +
+              (latest.speakingDraft?.part2Text
+                ? latest.speakingDraft.part2Text.trim().split(/\s+/).filter(Boolean).length
+                : 0) +
+              (latest.speakingDraft?.part3Text
+                ? latest.speakingDraft.part3Text.trim().split(/\s+/).filter(Boolean).length
+                : 0);
+            const expectedTotal = getExpectedMcqCountForParts(latest.selectedParts);
+            const summary: UserActiveDraftSummary = {
+              testId: latest.testId,
+              testTitle: resolveTestTitle(latest.testId, latest.testTitle),
+              mode: latest.mode || 'exam',
+              answeredCount,
+              totalQuestions: expectedTotal,
+              elapsedSeconds: latest.elapsedSeconds || 0,
+              writingWordCount: writingWords > 0 ? writingWords : undefined,
+              speakingWordCount: speakingWords > 0 ? speakingWords : undefined,
+              updatedAt: latest.savedAt || latest.lastUpdatedAt || Date.now(),
+            };
+            const prevDraft = st.activeDraftSummary;
+            const draftChanged =
+              !prevDraft ||
+              prevDraft.testId !== summary.testId ||
+              prevDraft.answeredCount !== summary.answeredCount ||
+              prevDraft.totalQuestions !== summary.totalQuestions;
+            if (draftChanged || forceRefresh) {
               patch.activeDraftSummary = summary;
               firestorePatch.activeDraftSummary = summary;
               anyChanged = true;
             }
-          } else {
-            patch.activeDraftSummary = null;
           }
-        } catch {
-          // Ignore
+        } else if (st.activeDraftSummary !== null) {
+          patch.activeDraftSummary = null;
+          firestorePatch.activeDraftSummary = null;
+          firestorePatch.inProgressSummary = [];
+          anyChanged = true;
         }
+      } catch {
+        // Ignore
       }
 
       // 3. Check vocab_state/main + vocab_decks if vocabStats is missing or forced
@@ -328,7 +339,9 @@ export async function enrichStudentsFromSubcollections(
           await safeSetDoc(
             doc(db, 'users', st.uid),
             sanitizeFirestoreData(firestorePatch),
-            { merge: true }
+            { merge: true },
+            25000,
+            true
           );
         } catch {
           // Ignore backfill write notice
@@ -430,6 +443,7 @@ function normalizeStudentProfile(
       let bestBand = 0;
       let bestRaw = 0;
       merged.recentAttempts.forEach((att) => {
+        if (att.mode === 'practice') return;
         const raw = Number(att.score) || 0;
         const tot = Number(att.totalQuestions) || 75;
         const band =
@@ -456,7 +470,7 @@ function normalizeStudentProfile(
         testTitle: resolveTestTitle(firstDraft.testId, firstDraft.testTitle),
         mode: firstDraft.mode || 'exam',
         answeredCount,
-        totalQuestions: 75,
+        totalQuestions: getExpectedMcqCountForParts(firstDraft.selectedParts),
         activeQuestionId: firstDraft.activeQuestionId,
         elapsedSeconds: firstDraft.elapsedSeconds || 0,
         timeRemainingSeconds: firstDraft.timeRemainingSeconds ?? firstDraft.remainingSeconds,
@@ -659,11 +673,12 @@ export function subscribeToStudentAttempts(
 
     onUpdate(list);
 
-    // Auto-heal root document in Firestore if attempts exist
+    // Auto-heal root document in Firestore if attempts exist (only count full exams in best scores)
     if (list.length > 0 && canWriteToFirestore()) {
       let bestBand = 0;
       let bestRaw = 0;
       list.forEach((att) => {
+        if (att.mode === 'practice') return;
         const raw = Number(att.score) || 0;
         const tot = Number(att.totalQuestions) || 75;
         const band =
@@ -683,7 +698,9 @@ export function subscribeToStudentAttempts(
           lastAttemptAt: list[0]?.completedAt || Date.now(),
           lastTestTitle: resolveTestTitle(list[0]?.testId, list[0]?.testTitle),
         },
-        { merge: true }
+        { merge: true },
+        25000,
+        true
       ).catch(() => {});
     }
   };
@@ -833,40 +850,6 @@ export async function updateStudentRole(
     updatedAt: Date.now(),
   });
   await safeSetDoc(targetDocRef, payload, { merge: true });
-}
-
-/**
- * Updates target scores for a student in both users/{uid} and user_target_scores/{uid}
- */
-export async function updateStudentTargetScores(
-  uid: string,
-  targetScores: UserTargetScores
-): Promise<void> {
-  const stampedScores: UserTargetScores = {
-    ...targetScores,
-    updatedAt: Date.now(),
-  };
-  const userRef = doc(db, 'users', uid);
-  const targetScoresRef = doc(db, 'user_target_scores', uid);
-
-  await Promise.all([
-    safeSetDoc(
-      userRef,
-      sanitizeFirestoreData({
-        targetScores: stampedScores,
-      }),
-      { merge: true }
-    ),
-    safeSetDoc(
-      targetScoresRef,
-      sanitizeFirestoreData({
-        uid,
-        ...stampedScores,
-        targetScores: stampedScores,
-      }),
-      { merge: true }
-    ),
-  ]);
 }
 
 /**

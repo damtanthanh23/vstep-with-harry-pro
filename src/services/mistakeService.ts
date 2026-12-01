@@ -42,21 +42,35 @@ export function getMistakeRecords(uid?: string | null): MistakeRecord[] {
 async function pushMistakesToCloud(records: MistakeRecord[], uid?: string | null): Promise<void> {
   if (!uid || uid === 'guest' || auth.currentUser?.uid !== uid) return;
   try {
-    const compactRecords = records.slice(0, 150).map((r) => ({
-      key: r.key,
-      testId: r.testId,
-      testTitle: r.testTitle,
-      questionId: r.questionId,
-      section: r.section,
-      partNumber: r.partNumber,
-      userWrongAnswer: r.userWrongAnswer,
-      correctAnswer: r.correctAnswer,
-      wrongCount: r.wrongCount,
-      mastered: Boolean(r.mastered),
-      lastWrongAt: r.lastWrongAt,
-      ...(r.masteredAt ? { masteredAt: r.masteredAt } : {}),
-      questionSnapshot: r.questionSnapshot,
-    }));
+    const compactRecords = records.slice(0, 150).map((r) => {
+      const normalizedWrong = (r.userWrongAnswer ?? '').trim();
+      const rawPrompt = (
+        r.questionSnapshot?.prompt ||
+        r.questionSnapshot?.notesData?.label ||
+        ''
+      )
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 300);
+      return {
+        key: r.key,
+        testId: r.testId,
+        testTitle: r.testTitle,
+        questionId: r.questionId,
+        section: r.section,
+        partNumber: r.partNumber,
+        prompt: rawPrompt,
+        userWrongAnswer: normalizedWrong,
+        userAnswer: normalizedWrong,
+        correctAnswer: r.correctAnswer,
+        wrongCount: r.wrongCount,
+        mastered: Boolean(r.mastered),
+        lastWrongAt: r.lastWrongAt,
+        ...(r.masteredAt ? { masteredAt: r.masteredAt } : {}),
+        questionSnapshot: r.questionSnapshot,
+      };
+    });
     const ref = doc(db, 'users', uid, 'vocab_state', 'mistakes_notebook');
     await setDoc(
       ref,
@@ -278,15 +292,16 @@ export function recordMistakesFromAttempt(params: {
     if (partSet && !partSet.has(partKey)) return;
 
     const userVal = (answers[q.id] || '').trim();
-    if (!userVal) return; // Only record questions where the student selected a wrong answer
 
     const correctStr = Array.isArray(q.correctAnswer)
       ? q.correctAnswer[0] || ''
       : String(q.correctAnswer || '');
 
-    const isCorrect = Array.isArray(q.correctAnswer)
-      ? q.correctAnswer.some((a) => a.trim().toLowerCase() === userVal.toLowerCase())
-      : correctStr.trim().toLowerCase() === userVal.toLowerCase();
+    const isCorrect =
+      userVal.length > 0 &&
+      (Array.isArray(q.correctAnswer)
+        ? q.correctAnswer.some((a) => a.trim().toLowerCase() === userVal.toLowerCase())
+        : correctStr.trim().toLowerCase() === userVal.toLowerCase());
 
     if (!isCorrect) {
       const key = `${testId}_${q.id}`;

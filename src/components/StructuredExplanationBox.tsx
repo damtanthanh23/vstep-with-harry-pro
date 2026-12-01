@@ -33,6 +33,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
 }) => {
   const [liveQuestionTranslation, setLiveQuestionTranslation] = useState<string | null>(null);
   const [isTranslatingQuestion, setIsTranslatingQuestion] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
   const [quickSavePayload, setQuickSavePayload] = useState<QuickSaveVocabPayload | null>(null);
 
   const effectiveQuestionTranslation = vietnameseTranslation || liveQuestionTranslation;
@@ -72,6 +73,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
 
     try {
       setIsTranslatingQuestion(true);
+      setTranslateError(null);
       const res = await fetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -85,9 +87,13 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
         if (data.translation) {
           setLiveQuestionTranslation(data.translation);
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setTranslateError(errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`);
       }
     } catch (err) {
       console.error('Error translating question and options:', err);
+      setTranslateError('Không thể kết nối máy chủ AI để dịch câu hỏi.');
     } finally {
       setIsTranslatingQuestion(false);
     }
@@ -192,6 +198,11 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
               <BookmarkPlus className="h-3.5 w-3.5 text-[#CE82FF]" />
               <span>+ Lưu từ vựng SRS</span>
             </button>
+            {translateError && (
+              <div className="w-full rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-200">
+                {translateError}
+              </div>
+            )}
           </div>
         )
       )}

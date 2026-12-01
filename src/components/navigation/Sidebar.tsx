@@ -68,7 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadFeedbackCount = 0,
   userPoints = 650,
 }) => {
-  const { currentUser, userProfile, isAdmin, isSuperAdmin, isCoTeacher, canManageExams, signOutUser } = useAuth();
+  const { currentUser, userProfile, isAdmin, isSuperAdmin, isCoTeacher, canManageExams, signOutUser, loading: authLoading } = useAuth();
 
   const navItems = [
     {
@@ -344,7 +344,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         {/* User Profile Card & Sign Out Button */}
-        {currentUser ? (
+        {authLoading ? (
+          <div
+            aria-label="Đang kiểm tra đăng nhập"
+            className={`flex items-center gap-2.5 p-2 rounded-2xl bg-slate-100/80 dark:bg-slate-800/60 animate-pulse ${
+              isCollapsed ? 'justify-center p-1.5' : ''
+            }`}
+          >
+            <div className="h-9 w-9 rounded-full bg-slate-200 dark:bg-slate-700 shrink-0" />
+            {!isCollapsed && (
+              <div className="flex-1 space-y-1.5 min-w-0">
+                <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+                <div className="h-2.5 w-32 rounded bg-slate-200/80 dark:bg-slate-700/80" />
+              </div>
+            )}
+          </div>
+        ) : currentUser ? (
           <div className="space-y-2">
             <div
               onClick={onOpenHistory}

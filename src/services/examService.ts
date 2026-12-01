@@ -25,6 +25,7 @@ import {
   PartAudioMap,
   InProgressAttempt,
   PracticeAuditEntry,
+  getExpectedMcqCountForParts,
 } from '../types/exam';
 import { WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import { SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
@@ -335,8 +336,8 @@ export function subscribeToCustomTests(
     try {
       const resp = await fetch('/api/tests');
       if (resp.ok) {
-        const json = (await resp.json()) as { tests?: CustomTestPayload[] };
-        if (Array.isArray(json?.tests)) {
+        const json = (await resp.json()) as { disabled?: boolean; tests?: CustomTestPayload[] };
+        if (!json?.disabled && Array.isArray(json?.tests)) {
           json.tests.forEach((raw) => {
             if (raw && raw.id) {
               serverTestsMap.set(raw.id, payloadToTestMetadata(raw));
@@ -544,7 +545,10 @@ export async function saveTestToFirestore(
       body: JSON.stringify(compactedPayload),
     });
     if (resp.ok) {
-      savedToServer = true;
+      const json = (await resp.json().catch(() => ({}))) as { disabled?: boolean };
+      if (!json?.disabled) {
+        savedToServer = true;
+      }
     }
   } catch {
     // Ignore if offline
@@ -574,13 +578,6 @@ export async function saveTestToFirestore(
     console.warn('Firestore test save notice (saved to server/local backup):', error);
     return { syncedToCloud: savedToServer };
   }
-}
-
-/**
- * Delete a custom test from Firestore
- */
-export async function deleteTestFromFirestore(testId: string): Promise<void> {
-  await deleteAnyTestFromSystem(testId);
 }
 
 export interface RecordAttemptResult {
@@ -617,10 +614,14 @@ export function buildLightweightAttemptSummary(attempt: UserExamAttempt): UserEx
     totalQuestions: Number(attempt.totalQuestions) || 75,
     percentage: Number(attempt.percentage) || 0,
     grade: attempt.grade || 'Fail',
-    vstepBandScore:
-      typeof attempt.vstepBandScore === 'number'
-        ? attempt.vstepBandScore
-        : Number(((Number(attempt.percentage) || 0) / 10).toFixed(1)),
+    ...(attempt.mode !== 'practice'
+      ? {
+          vstepBandScore:
+            typeof attempt.vstepBandScore === 'number'
+              ? attempt.vstepBandScore
+              : Number(((Number(attempt.percentage) || 0) / 10).toFixed(1)),
+        }
+      : {}),
     listeningScore: Number(attempt.listeningScore) || 0,
     readingScore: Number(attempt.readingScore) || 0,
     ...(typeof attempt.writingScore === 'number' ? { writingScore: attempt.writingScore } : {}),
@@ -973,20 +974,27 @@ export async function recordUserAttempt(
   removePendingSubmission(attempt.attemptId);
 
   // 6. Update top-level `users/{userId}` with LIGHTWEIGHT SUMMARY ONLY (guaranteed well under 900 KB)
+  // Also delete submitted test from `users/{userId}/inProgress` and sync `activeDraftSummary` from remaining drafts
   try {
+    await safeDeleteDoc(doc(db, 'users', userId, 'inProgress', attempt.testId)).catch(() => {});
+    const remainingDraftSummary = await syncActiveDraftSummaryFromSubcollection(userId, true);
+
     const userDocRef = doc(db, 'users', userId);
     const userSnap = await getDoc(userDocRef);
     const userData = userSnap.exists() ? userSnap.data() : {};
+    const isPractice = attempt.mode === 'practice';
     const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
     const prevBestRaw = Number(userData?.bestRawScore) || 0;
     const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
     const attemptBand =
-      typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
+      !isPractice && typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
         ? attempt.vstepBandScore
-        : Number((attempt.percentage / 10).toFixed(1));
+        : !isPractice
+        ? Number((attempt.percentage / 10).toFixed(1))
+        : 0;
     const attemptRaw = Number(attempt.score) || 0;
-    const newBestBand = Math.max(prevBestBand, attemptBand);
-    const newBestRaw = Math.max(prevBestRaw, attemptRaw);
+    const newBestBand = isPractice ? prevBestBand : Math.max(prevBestBand, attemptBand);
+    const newBestRaw = isPractice ? prevBestRaw : Math.max(prevBestRaw, attemptRaw);
     const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
 
     // Slim down any legacy bloated recentAttempts entries as well so users/{uid} immediately stays tiny (<10 KB)
@@ -1000,7 +1008,8 @@ export async function recordUserAttempt(
     ].slice(0, 15);
 
     const prevLeaderboard = userData?.leaderboardStats || {};
-    const bestPct = Math.max(Number(prevLeaderboard.bestPercentage) || 0, attempt.percentage || 0);
+    const prevBestPct = Number(prevLeaderboard.bestPercentage) || 0;
+    const bestPct = isPractice ? prevBestPct : Math.max(prevBestPct, attempt.percentage || 0);
 
     const buildUserSummaryPayload = (recentList: UserExamAttempt[]) =>
       sanitizeForFirestore({
@@ -1010,30 +1019,38 @@ export async function recordUserAttempt(
         lastAttemptAt: attempt.completedAt || Date.now(),
         lastTestTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
         recentAttempts: recentList,
-        leaderboardStats: {
-          bestPercentage: bestPct,
-          bestScale100Score: Math.round(bestPct),
-          bestScale10Score: newBestBand,
-          bestVstepBandScore: newBestBand,
-          bestRawScore: newBestRaw,
-          bestTotalQuestions: attempt.totalQuestions || 75,
-          bestGrade:
-            newBestBand >= 8.5
-              ? 'C1 (Bậc 5)'
-              : newBestBand >= 6.0
-              ? 'B2 (Bậc 4)'
-              : newBestBand >= 4.0
-              ? 'B1 (Bậc 3)'
-              : attempt.grade || 'Chưa đạt',
-          bestTestTitle: (attempt.testTitle || userData?.lastTestTitle || 'Bài thi VSTEP').slice(0, 200),
-          totalAttempts: newTotalAttempts,
-          totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
-          xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
-          streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
-          lastCompletedAt: attempt.completedAt || Date.now(),
-        },
-        activeDraftSummary: null,
-        inProgressSummary: [],
+        leaderboardStats: isPractice
+          ? {
+              ...prevLeaderboard,
+              totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
+              xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
+              streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
+              lastCompletedAt: attempt.completedAt || Date.now(),
+            }
+          : {
+              bestPercentage: bestPct,
+              bestScale100Score: Math.round(bestPct),
+              bestScale10Score: newBestBand,
+              bestVstepBandScore: newBestBand,
+              bestRawScore: newBestRaw,
+              bestTotalQuestions: attempt.totalQuestions || 75,
+              bestGrade:
+                newBestBand >= 8.5
+                  ? 'C1 (Bậc 5)'
+                  : newBestBand >= 6.0
+                  ? 'B2 (Bậc 4)'
+                  : newBestBand >= 4.0
+                  ? 'B1 (Bậc 3)'
+                  : attempt.grade || 'Chưa đạt',
+              bestTestTitle: (attempt.testTitle || userData?.lastTestTitle || 'Bài thi VSTEP').slice(0, 200),
+              totalAttempts: (Number(prevLeaderboard.totalAttempts) || 0) + 1,
+              totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
+              xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
+              streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
+              lastCompletedAt: attempt.completedAt || Date.now(),
+            },
+        activeDraftSummary: remainingDraftSummary.summary,
+        inProgressSummary: remainingDraftSummary.list,
         lastActiveAt: Date.now(),
       });
 
@@ -1052,11 +1069,119 @@ export async function recordUserAttempt(
     }
 
     await safeSetDocDetailed(userDocRef, userSummaryPayload, { merge: true }, 15000, true);
+
+    // Update public-safe leaderboard/{uid} ONLY on full mock exam submissions (strict 6-field schema, no PII)
+    if (!isPractice) {
+      const displayNameClean =
+        String(userData?.displayName || guestInfo?.name || 'Học viên')
+          .trim()
+          .slice(0, 100) || 'Học viên';
+      const photoUrlClean = String(userData?.photoURL || '').trim().slice(0, 500);
+      const fullExamCount = Math.max(1, (Number(prevLeaderboard.totalAttempts) || 0) + 1);
+      const streakVal = Math.max(0, Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1);
+      const leaderboardPayload = {
+        displayName: displayNameClean,
+        photoURL: photoUrlClean,
+        bestVstepBandScore: Number(newBestBand) || 0,
+        totalExamAttempts: fullExamCount,
+        streakDays: streakVal,
+        updatedAt: Date.now(),
+      };
+      await safeSetDocDetailed(
+        doc(db, 'leaderboard', userId),
+        leaderboardPayload,
+        undefined,
+        15000,
+        true
+      );
+    }
   } catch (err) {
     console.error(`[Firestore User Summary Error] users/${userId}:`, err);
   }
 
   return { ok: true, savedToCloud: true, path: attemptRes.path };
+}
+
+/**
+ * Admin one-time backfill: generates `leaderboard/{uid}` documents from existing `users` + full-exam `attempts`.
+ * Strictly writes ONLY the 6 non-PII fields allowed by Firestore rules.
+ */
+export async function backfillLeaderboardFromExistingUsers(): Promise<{
+  processedUsers: number;
+  writtenEntries: number;
+}> {
+  if (!canWriteToFirestore()) {
+    throw new Error('Không thể ghi vào Firestore khi đang ngoại tuyến hoặc chưa đăng nhập.');
+  }
+
+  const usersSnap = await getDocs(collection(db, 'users'));
+  let processedUsers = 0;
+  let writtenEntries = 0;
+
+  for (const userDoc of usersSnap.docs) {
+    const uid = userDoc.id;
+    if (!uid || uid.startsWith('demo_')) continue;
+    const u = userDoc.data() as Record<string, any>;
+    if (u?.isDemo) continue;
+    processedUsers++;
+
+    let bestBand = 0;
+    let fullExamCount = 0;
+
+    try {
+      const attSnap = await getDocs(collection(db, 'users', uid, 'attempts'));
+      attSnap.forEach((aDoc) => {
+        const a = aDoc.data() as UserExamAttempt;
+        if (a?.mode === 'practice') return;
+        fullExamCount++;
+        const band =
+          typeof a?.vstepBandScore === 'number' && a.vstepBandScore > 0
+            ? a.vstepBandScore
+            : typeof a?.percentage === 'number'
+            ? Number((a.percentage / 10).toFixed(1))
+            : 0;
+        if (band > bestBand) bestBand = band;
+      });
+    } catch {
+      // Fallback to summary fields on users/{uid}
+    }
+
+    if (fullExamCount === 0) {
+      const summaryFullCount = Number(u?.leaderboardStats?.totalAttempts) || 0;
+      const summaryBestBand = Number(u?.bestVstepBandScore || u?.leaderboardStats?.bestVstepBandScore) || 0;
+      if (summaryFullCount > 0 || summaryBestBand > 0) {
+        fullExamCount = Math.max(1, summaryFullCount);
+        bestBand = summaryBestBand;
+      }
+    }
+
+    if (fullExamCount <= 0 && bestBand <= 0) continue;
+
+    const displayNameClean =
+      String(u?.displayName || 'Học viên')
+        .trim()
+        .slice(0, 100) || 'Học viên';
+    const photoUrlClean = String(u?.photoURL || '').trim().slice(0, 500);
+    const streakVal = Math.max(0, Number(u?.currentStreak || u?.leaderboardStats?.streakDays) || 1);
+
+    const res = await safeSetDocDetailed(
+      doc(db, 'leaderboard', uid),
+      {
+        displayName: displayNameClean,
+        photoURL: photoUrlClean,
+        bestVstepBandScore: Number(bestBand.toFixed(1)),
+        totalExamAttempts: fullExamCount,
+        streakDays: streakVal,
+        updatedAt: Date.now(),
+      },
+      undefined,
+      15000,
+      true
+    );
+    if (res.ok) writtenEntries++;
+  }
+
+  return { processedUsers, writtenEntries };
 }
 
 /**
@@ -1455,7 +1580,7 @@ export async function saveInProgressAttemptToFirestore(
       lastUpdatedAt: trimmed.savedAt || now,
       cloudSyncedAt: now,
     };
-    const ok = await safeSetDoc(docRef, sanitizeForFirestore(enrichedAttempt));
+    const ok = await safeSetDoc(docRef, sanitizeForFirestore(enrichedAttempt), undefined, 25000, true);
 
     const answeredCount = Object.values(trimmed.answers || {}).filter(
       (v) => v && String(v).trim().length > 0
@@ -1469,6 +1594,8 @@ export async function saveInProgressAttemptToFirestore(
       (trimmed.speakingSubmission?.part2WordCount || 0) +
       (trimmed.speakingSubmission?.part3WordCount || 0);
 
+    const expectedTotalQuestions = getExpectedMcqCountForParts(trimmed.selectedParts);
+
     await safeSetDoc(
       doc(db, 'users', userId),
       sanitizeForFirestore({
@@ -1477,7 +1604,7 @@ export async function saveInProgressAttemptToFirestore(
           testTitle: trimmed.testTitle || '',
           mode: trimmed.mode || 'exam',
           answeredCount,
-          totalQuestions: 75,
+          totalQuestions: expectedTotalQuestions,
           writingWordCount: writingWordCount > 0 ? writingWordCount : undefined,
           speakingWordCount: speakingWordCount > 0 ? speakingWordCount : undefined,
           activeQuestionId: trimmed.activeQuestionId,
@@ -1488,7 +1615,9 @@ export async function saveInProgressAttemptToFirestore(
         inProgressSummary: [enrichedAttempt],
         lastActiveAt: now,
       }),
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     );
     return ok;
   } catch {
@@ -1526,7 +1655,85 @@ export async function fetchUserInProgressMap(
 }
 
 /**
- * Clear in-progress attempt from Firestore upon completion or restart
+ * Recompute activeDraftSummary strictly from authoritative `users/{userId}/inProgress` subcollection
+ */
+async function syncActiveDraftSummaryFromSubcollection(
+  userId: string,
+  skipWrite = false
+): Promise<{ summary: Record<string, any> | null; list: InProgressAttempt[] }> {
+  try {
+    const snap = await getDocs(collection(db, 'users', userId, 'inProgress'));
+    const drafts: InProgressAttempt[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as InProgressAttempt;
+      if (data) drafts.push({ ...data, testId: data.testId || d.id });
+    });
+    drafts.sort(
+      (a, b) => (b.savedAt || b.lastUpdatedAt || 0) - (a.savedAt || a.lastUpdatedAt || 0)
+    );
+    const latest = drafts[0];
+    if (!latest) {
+      if (!skipWrite) {
+        await safeSetDoc(
+          doc(db, 'users', userId),
+          {
+            activeDraftSummary: null,
+            inProgressSummary: [],
+            lastActiveAt: Date.now(),
+          },
+          { merge: true },
+          25000,
+          true
+        );
+      }
+      return { summary: null, list: [] };
+    }
+    const answeredCount = Object.values(latest.answers || {}).filter(
+      (v) => v && String(v).trim().length > 0
+    ).length;
+    const writingWordCount =
+      (latest.writingSubmission?.task1WordCount || latest.writingDraft?.task1WordCount || 0) +
+      (latest.writingSubmission?.task2WordCount || latest.writingDraft?.task2WordCount || 0);
+    const speakingWordCount =
+      (latest.speakingSubmission?.part1WordCount || 0) +
+      (latest.speakingSubmission?.part2WordCount || 0) +
+      (latest.speakingSubmission?.part3WordCount || 0);
+    const summary = sanitizeForFirestore({
+      testId: latest.testId,
+      testTitle: latest.testTitle || '',
+      mode: latest.mode || 'exam',
+      answeredCount,
+      totalQuestions: getExpectedMcqCountForParts(latest.selectedParts),
+      writingWordCount: writingWordCount > 0 ? writingWordCount : undefined,
+      speakingWordCount: speakingWordCount > 0 ? speakingWordCount : undefined,
+      activeQuestionId: latest.activeQuestionId,
+      elapsedSeconds: latest.elapsedSeconds || 0,
+      timeRemainingSeconds: latest.timeRemainingSeconds ?? latest.remainingSeconds,
+      updatedAt: latest.savedAt || latest.lastUpdatedAt || Date.now(),
+    });
+    const slimList = [trimInProgressForFirestore(latest)];
+    if (!skipWrite) {
+      await safeSetDoc(
+        doc(db, 'users', userId),
+        sanitizeForFirestore({
+          activeDraftSummary: summary,
+          inProgressSummary: slimList,
+          lastActiveAt: Date.now(),
+        }),
+        { merge: true },
+        25000,
+        true
+      );
+    }
+    return { summary, list: slimList };
+  } catch {
+    return { summary: null, list: [] };
+  }
+}
+
+/**
+ * Clear in-progress attempt from Firestore upon completion or restart,
+ * and resync users/{userId}.activeDraftSummary strictly from remaining users/{userId}/inProgress docs.
  */
 export async function clearInProgressAttemptFromFirestore(
   userId: string,
@@ -1537,15 +1744,7 @@ export async function clearInProgressAttemptFromFirestore(
   try {
     const docRef = doc(db, 'users', userId, 'inProgress', testId);
     await safeDeleteDoc(docRef);
-    await safeSetDoc(
-      doc(db, 'users', userId),
-      {
-        activeDraftSummary: null,
-        inProgressSummary: [],
-        lastActiveAt: Date.now(),
-      },
-      { merge: true }
-    );
+    await syncActiveDraftSummaryFromSubcollection(userId, false);
   } catch {
     // Ignore
   }

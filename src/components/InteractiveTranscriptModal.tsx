@@ -469,8 +469,11 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
 
     setManualOpenTurns((prev) => ({ ...prev, [turn.id]: true }));
 
-    // If this turn already has a static or cached translation, no API call needed
-    if (turn.vietnameseText || liveTurnTranslations[turn.id]) {
+    // If this turn already has a static or cached non-error translation, no API call needed
+    if (
+      turn.vietnameseText ||
+      (liveTurnTranslations[turn.id] && !liveTurnTranslations[turn.id].startsWith('⚠️ '))
+    ) {
       return;
     }
 
@@ -481,7 +484,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: turn.englishText,
-          context: `Lời thoại của ${turn.speakerDisplay} trong bài thi LanguageCert B1`,
+          context: `Lời thoại của ${turn.speakerDisplay} trong bài thi VSTEP`,
         }),
       });
       if (res.ok) {
@@ -492,9 +495,19 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
             [turn.id]: data.translation,
           }));
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setLiveTurnTranslations((prev) => ({
+          ...prev,
+          [turn.id]: `⚠️ ${errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`}`,
+        }));
       }
     } catch (err) {
       console.error('Turn translation error:', err);
+      setLiveTurnTranslations((prev) => ({
+        ...prev,
+        [turn.id]: '⚠️ Không thể kết nối máy chủ AI để dịch lượt thoại này.',
+      }));
     } finally {
       setLoadingTurnId(null);
     }

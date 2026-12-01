@@ -45,7 +45,11 @@ import {
   UserVocabStats,
   InProgressAttempt,
 } from '../../../types/studentManagement';
-import { Question } from '../../../types/exam';
+import {
+  Question,
+  formatSelectedPartsLabel,
+  getExpectedMcqCountForParts,
+} from '../../../types/exam';
 import { UserVocabDeck, UserVocabFolder } from '../../../types/vocab';
 import {
   resolveTestTitle,
@@ -92,6 +96,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
   const [activeTab, setActiveTab] = useState<'analytics' | 'history' | 'vocab'>('analytics');
   const [attempts, setAttempts] = useState<UserExamAttempt[]>([]);
   const [inProgressMap, setInProgressMap] = useState<Record<string, InProgressAttempt>>({});
+  const [hasLoadedInProgress, setHasLoadedInProgress] = useState<boolean>(false);
   const [liveVocabStats, setLiveVocabStats] = useState<UserVocabStats | null>(null);
   const [personalDecks, setPersonalDecks] = useState<UserVocabDeck[]>([]);
   const [personalFolders, setPersonalFolders] = useState<UserVocabFolder[]>([]);
@@ -295,12 +300,15 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     if (!isOpen || !student) return;
 
     setIsLoadingAttempts(true);
+    setHasLoadedInProgress(false);
+    setInProgressMap({});
 
     if (student.uid.startsWith('demo_')) {
       const demoList = DEMO_ATTEMPTS[student.uid] || [];
       setAttempts(demoList);
       const demoInProg = DEMO_IN_PROGRESS[student.uid];
       setInProgressMap(demoInProg ? { [demoInProg.testId]: demoInProg } : {});
+      setHasLoadedInProgress(true);
       setLiveVocabStats(student.vocabStats || null);
       fetchStudentPersonalVocabData(student.uid).then((res) => {
         setPersonalDecks(res.personalDecks);
@@ -325,8 +333,11 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     fetchStudentInProgressMap(student.uid)
       .then((map: Record<string, InProgressAttempt>) => {
         setInProgressMap(map);
+        setHasLoadedInProgress(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        setHasLoadedInProgress(true);
+      });
 
     // Fetch live vocab_state/main + personal vocab_decks so vocabulary tab reflects real-time cloud data
     fetchStudentPersonalVocabData(student.uid)
@@ -409,11 +420,17 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     speaking: 6.5,
   };
 
-  // Compute analytics
+  // Compute analytics strictly from full exam attempts (mode !== 'practice') for averages/max/pass rates
   const analytics = useMemo(() => {
-    if (attempts.length === 0) {
+    const examAttempts = attempts.filter((a) => a.mode !== 'practice');
+    const practiceAttemptsCount = attempts.length - examAttempts.length;
+    const totalStudySeconds = attempts.reduce((sum, a) => sum + (a.timeSpentSeconds || 0), 0);
+
+    if (examAttempts.length === 0) {
       return {
-        totalAttempts: 0,
+        totalAttempts: attempts.length,
+        examAttemptsCount: 0,
+        practiceAttemptsCount,
         avgScore: 0,
         avgPercentage: 0,
         passRate: 0,
@@ -426,7 +443,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
         maxReading: 0,
         maxWriting: 0,
         maxSpeaking: 0,
-        totalStudySeconds: 0,
+        totalStudySeconds,
       };
     }
 
@@ -446,12 +463,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     let totalSpeak = 0;
     let countSpeak = 0;
     let maxSpeak = 0;
-    let totalSec = 0;
 
-    attempts.forEach((a) => {
+    examAttempts.forEach((a) => {
       totalScore += a.score;
       totalPercentage += a.percentage || 0;
-      totalSec += a.timeSpentSeconds || 0;
       if (a.percentage >= 50 || a.grade === 'Pass' || a.grade === 'High Pass') passCount++;
       if (a.percentage >= 75 || a.grade === 'High Pass') highPassCount++;
 
@@ -477,9 +492,11 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       }
     });
 
-    const len = attempts.length;
+    const len = examAttempts.length;
     return {
-      totalAttempts: len,
+      totalAttempts: attempts.length,
+      examAttemptsCount: len,
+      practiceAttemptsCount,
       avgScore: Math.round((totalScore / len) * 10) / 10,
       avgPercentage: Math.round((totalPercentage / len) * 10) / 10,
       passRate: Math.round((passCount / len) * 100),
@@ -492,15 +509,16 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       maxReading: maxRead,
       maxWriting: maxWrite,
       maxSpeaking: maxSpeak,
-      totalStudySeconds: totalSec,
+      totalStudySeconds,
     };
   }, [attempts]);
 
-  // Attempt items sorted chronologically for line chart
+  // Attempt items sorted chronologically for line chart (full exams only)
   const chartAttempts = useMemo(() => {
-    return [...attempts]
+    return attempts
+      .filter((a) => a.mode !== 'practice')
       .sort((a, b) => a.completedAt - b.completedAt)
-      .slice(-10); // recent 10 attempts
+      .slice(-10); // recent 10 full exam attempts
   }, [attempts]);
 
   const activeDraft = useMemo(() => {
@@ -509,6 +527,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       return list.sort(
         (a, b) => (b.savedAt || b.lastUpdatedAt || 0) - (a.savedAt || a.lastUpdatedAt || 0)
       )[0];
+    }
+    // Once users/{uid}/inProgress has loaded, treat it as the single source of truth
+    if (hasLoadedInProgress) {
+      return null;
     }
     if (student.activeDraftSummary && student.activeDraftSummary.testId) {
       return {
@@ -525,7 +547,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       } as InProgressAttempt;
     }
     return null;
-  }, [inProgressMap, student.activeDraftSummary]);
+  }, [inProgressMap, hasLoadedInProgress, student.activeDraftSummary]);
 
   const handleApplyRole = async (newRole: UserRole) => {
     if (!onRoleChange || isUpdatingRole) return;
@@ -783,24 +805,28 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                     {analytics.totalAttempts}
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5 block">
-                    {analytics.totalAttempts > 0 ? `${Math.round(analytics.totalStudySeconds / 60)} phút rèn luyện` : 'Chưa có lượt thi'}
+                    {analytics.totalAttempts > 0
+                      ? `${analytics.examAttemptsCount} thi thử · ${analytics.practiceAttemptsCount} luyện tập (${Math.round(analytics.totalStudySeconds / 60)}p)`
+                      : 'Chưa có lượt thi'}
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Điểm trung bình (Overall)</span>
+                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Điểm trung bình (Thi thử)</span>
                   <div className="text-2xl font-black text-[#2E7D32] dark:text-[#58CC02] mt-1 tabular-nums">
-                    {analytics.avgPercentage}%
+                    {analytics.examAttemptsCount > 0 ? `${analytics.avgPercentage}%` : '—'}
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5 block">
-                    Đúng TB: {analytics.avgScore}/75 câu
+                    {analytics.examAttemptsCount > 0
+                      ? `Đúng TB: ${analytics.avgScore}/75 câu`
+                      : 'Chưa có lượt thi thử đầy đủ'}
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
                   <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Tỷ lệ đạt chuẩn (Pass)</span>
                   <div className="text-2xl font-black text-sky-600 dark:text-sky-400 mt-1 tabular-nums">
-                    {analytics.passRate}%
+                    {analytics.examAttemptsCount > 0 ? `${analytics.passRate}%` : '—'}
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5 block">
                     Chuẩn VSTEP B1 (≥ 50%)
@@ -810,7 +836,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
                   <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Tỷ lệ xuất sắc (High Pass)</span>
                   <div className="text-2xl font-black text-purple-600 dark:text-purple-400 mt-1 tabular-nums">
-                    {analytics.highPassRate}%
+                    {analytics.examAttemptsCount > 0 ? `${analytics.highPassRate}%` : '—'}
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5 block">
                     Chuẩn VSTEP B2-C1 (≥ 75%)
@@ -931,7 +957,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                         <div className="flex justify-between text-[11px] text-slate-500 mb-0.5">
                           <span>Điểm TB đạt:</span>
                           <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                            {analytics.avgListening}/35 câu
+                            {analytics.examAttemptsCount > 0 ? `${analytics.avgListening}/35 câu` : 'Chưa thi thử'}
                           </strong>
                         </div>
                         <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -946,7 +972,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                         <div className="flex justify-between text-[11px] text-slate-500 mb-0.5">
                           <span>Cao nhất:</span>
                           <strong className="text-sky-600 dark:text-sky-400 tabular-nums">
-                            {analytics.maxListening}/35 câu
+                            {analytics.examAttemptsCount > 0 ? `${analytics.maxListening}/35 câu` : 'Chưa có'}
                           </strong>
                         </div>
                         <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -973,7 +999,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                         <div className="flex justify-between text-[11px] text-slate-500 mb-0.5">
                           <span>Điểm TB đạt:</span>
                           <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                            {analytics.avgReading}/40 câu
+                            {analytics.examAttemptsCount > 0 ? `${analytics.avgReading}/40 câu` : 'Chưa thi thử'}
                           </strong>
                         </div>
                         <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -988,7 +1014,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                         <div className="flex justify-between text-[11px] text-slate-500 mb-0.5">
                           <span>Cao nhất:</span>
                           <strong className="text-emerald-600 dark:text-emerald-400 tabular-nums">
-                            {analytics.maxReading}/40 câu
+                            {analytics.examAttemptsCount > 0 ? `${analytics.maxReading}/40 câu` : 'Chưa có'}
                           </strong>
                         </div>
                         <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -1374,7 +1400,18 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                       {resolveTestTitle(activeDraft.testId, activeDraft.testTitle)}
                     </h4>
                     <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-3 flex-wrap">
-                      <span>Đã làm: <strong>{Object.keys(activeDraft.answers || {}).length}/75</strong> câu trắc nghiệm</span>
+                      <span>
+                        Đã làm:{' '}
+                        <strong>
+                          {
+                            Object.values(activeDraft.answers || {}).filter(
+                              (v) => v && String(v).trim().length > 0
+                            ).length
+                          }
+                          /{getExpectedMcqCountForParts(activeDraft.selectedParts)}
+                        </strong>{' '}
+                        câu trắc nghiệm
+                      </span>
                       {activeDraft.activeQuestionId ? (
                         <span className="px-2 py-0.5 rounded-md bg-amber-200/80 dark:bg-amber-900/80 text-amber-950 dark:text-amber-200 font-black">
                           Đang đứng ở câu #{activeDraft.activeQuestionId}
@@ -1432,6 +1469,14 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                   <div className="space-y-3">
                     {attempts.map((att, idx) => {
                       const title = resolveTestTitle(att.testId, att.testTitle);
+                      const isPractice = att.mode === 'practice';
+                      const practicePartsLabel = isPractice
+                        ? formatSelectedPartsLabel(att.selectedParts)
+                        : '';
+                      const practicePct =
+                        att.totalQuestions > 0
+                          ? Number(((att.score / att.totalQuestions) * 100).toFixed(1))
+                          : Number((att.percentage || 0).toFixed(1));
                       return (
                         <div
                           key={att.attemptId || idx}
@@ -1444,24 +1489,31 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                               </h4>
                               <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                                  att.mode === 'exam'
+                                  !isPractice
                                     ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                                     : 'bg-lime-100 text-[#2B6601] dark:bg-emerald-950/70 dark:text-lime-300'
                                 }`}
                               >
-                                {att.mode === 'exam' ? 'Thi thử' : 'Luyện tập'}
+                                {isPractice ? 'LUYỆN TẬP' : 'Thi thử'}
                               </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                                  att.grade === 'High Pass'
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                    : att.grade === 'Pass'
-                                    ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300'
-                                    : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                                }`}
-                              >
-                                {att.grade || 'Pass'}
-                              </span>
+                              {isPractice && practicePartsLabel && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">
+                                  {practicePartsLabel}
+                                </span>
+                              )}
+                              {!isPractice && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                    att.grade === 'High Pass'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                      : att.grade === 'Pass'
+                                      ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300'
+                                      : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {att.grade || 'Pass'}
+                                </span>
+                              )}
                               {att.aiWritingEvaluation && (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300">
                                   AI Writing
@@ -1489,17 +1541,21 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 <span>{Math.round(att.timeSpentSeconds / 60)} phút</span>
                               </span>
                               <span>
-                                Tổng đúng: <strong className="text-[#2E7D32] dark:text-[#58CC02]">{att.score}/{att.totalQuestions}</strong> ({Math.round(att.percentage)}%)
+                                {isPractice ? 'Đúng: ' : 'Tổng đúng: '}
+                                <strong className="text-[#2E7D32] dark:text-[#58CC02]">
+                                  {att.score}/{att.totalQuestions} câu
+                                </strong>{' '}
+                                ({isPractice ? practicePct : Math.round(att.percentage)}%)
                               </span>
-                              {typeof att.vstepBandScore === 'number' && (
+                              {!isPractice && typeof att.vstepBandScore === 'number' && (
                                 <span>
                                   Band: <strong className="text-slate-900 dark:text-white">{att.vstepBandScore.toFixed(1)}/10</strong>
                                 </span>
                               )}
-                              {typeof att.listeningScore === 'number' && (
+                              {!isPractice && typeof att.listeningScore === 'number' && (
                                 <span>Nghe: {att.listeningScore}/35</span>
                               )}
-                              {typeof att.readingScore === 'number' && (
+                              {!isPractice && typeof att.readingScore === 'number' && (
                                 <span>Đọc: {att.readingScore}/40</span>
                               )}
                               {typeof att.speakingScore === 'number' && (
@@ -1561,38 +1617,56 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
-                    {studentMistakes.slice(0, 24).map((m, mIdx) => (
-                      <div
-                        key={m.key || mIdx}
-                        className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-black text-slate-900 dark:text-white truncate">
-                            [{m.section === 'LISTENING' ? 'Nghe' : 'Đọc'} · Part {m.partNumber}] {m.testTitle}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
-                              m.mastered
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                            }`}
-                          >
-                            {m.mastered ? 'Đã thuộc' : `Sai ${m.wrongCount || 1} lần`}
-                          </span>
+                    {studentMistakes.slice(0, 24).map((m, mIdx) => {
+                      const rawChosen = String(m.userWrongAnswer ?? m.userAnswer ?? '').trim();
+                      const chosenDisplay = rawChosen
+                        ? rawChosen.length <= 2
+                          ? rawChosen.toUpperCase()
+                          : rawChosen
+                        : 'Bỏ trống';
+                      const displayPrompt = String(
+                        m.prompt ||
+                          m.questionSnapshot?.prompt ||
+                          m.questionSnapshot?.notesData?.label ||
+                          ''
+                      )
+                        .replace(/<[^>]+>/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                      return (
+                        <div
+                          key={m.key || mIdx}
+                          className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-slate-900 dark:text-white truncate">
+                              [{m.section === 'LISTENING' ? 'Nghe' : 'Đọc'} · Part {m.partNumber}] {m.testTitle}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                                m.mastered
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                              }`}
+                            >
+                              {m.mastered ? 'Đã thuộc' : `Sai ${m.wrongCount || 1} lần`}
+                            </span>
+                          </div>
+                          <p className="text-slate-700 dark:text-slate-300 font-semibold line-clamp-2">
+                            Câu {m.questionNumber || m.questionId}
+                            {displayPrompt ? `: ${displayPrompt}` : ''}
+                          </p>
+                          <div className="flex items-center gap-3 text-[11px] font-mono pt-0.5">
+                            <span className="text-rose-600 dark:text-rose-400 font-bold">
+                              Chọn sai: {chosenDisplay}
+                            </span>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-black">
+                              Đáp án đúng: {m.correctAnswer}
+                            </span>
+                          </div>
                         </div>
-                        <p className="text-slate-700 dark:text-slate-300 font-semibold line-clamp-2">
-                          Câu {m.questionNumber || m.questionId}: {m.prompt}
-                        </p>
-                        <div className="flex items-center gap-3 text-[11px] font-mono pt-0.5">
-                          <span className="text-rose-600 dark:text-rose-400 font-bold">
-                            Chọn sai: {m.userAnswer || '--'}
-                          </span>
-                          <span className="text-emerald-700 dark:text-emerald-400 font-black">
-                            Đáp án đúng: {m.correctAnswer}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -99,6 +99,7 @@ interface ResultsViewProps {
   teacherFeedback?: TeacherAttemptFeedback;
   onAiDiagnosticGenerated?: (report: AIDiagnosticData) => void;
   selectedParts?: string[];
+  mode?: 'exam' | 'practice';
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   saveError?: string | null;
   onRetrySave?: () => void;
@@ -167,6 +168,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   teacherFeedback,
   onAiDiagnosticGenerated,
   selectedParts,
+  mode = 'exam',
   saveStatus = 'idle',
   saveError,
   onRetrySave,
@@ -174,7 +176,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onBackToTests,
   onOpenFeedback,
 }) => {
-  const { currentUser, isAdmin, canManageExams, signInWithGoogle } = useAuth();
+  const { currentUser, isAdmin, canManageExams, signInWithGoogle, loading: authLoading } = useAuth();
 
   // Interactive Result Flashcard & Quick Save Vocab State
   const [activeFlashcardIdx, setActiveFlashcardIdx] = useState<number>(0);
@@ -211,12 +213,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     initialWritingEvaluation || evaluateWritingStrictRubric(writingSubmission, writingTasks)
   );
   const [isGradingWritingAi, setIsGradingWritingAi] = useState(false);
+  const [writingAiError, setWritingAiError] = useState<string | null>(null);
 
   // Strict Speaking Evaluation State (VSTEP 5-criteria rubric on 10-point scale)
   const [speakingEvaluation, setSpeakingEvaluation] = useState<DetailedSpeakingEvaluation>(() =>
     initialSpeakingEvaluation || evaluateSpeakingStrictRubric(speakingSubmission, speakingTasks)
   );
   const [isGradingSpeakingAi, setIsGradingSpeakingAi] = useState(false);
+  const [speakingAiError, setSpeakingAiError] = useState<string | null>(null);
 
   // Band sample tier selector state ('B1' | 'B2' | 'C1') per Writing task & Speaking part
   const [writingSampleTier, setWritingSampleTier] = useState<Record<number, 'B1' | 'B2' | 'C1'>>({
@@ -274,6 +278,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
 
     setIsGradingWritingAi(true);
+    setWritingAiError(null);
     try {
       const response = await fetch('/api/ai/grade-writing', {
         method: 'POST',
@@ -293,6 +298,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         ) {
           setCachedAiEvaluation(cacheHash, aiEval);
           setWritingEvaluation(aiEval);
+          setWritingAiError(null);
           onWritingGraded?.(
             {
               task1Score: aiEval.task1Score,
@@ -301,9 +307,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             aiEval
           );
         }
+      } else {
+        const errData = await response.json().catch(() => ({}));
+        setWritingAiError(
+          errData.error || `Không thể chấm Writing bằng AI (Mã lỗi ${response.status}). Đang hiển thị điểm chấm sơ bộ tự động.`
+        );
       }
     } catch (err) {
       console.warn('AI Writing Examiner fallback to strict deterministic rubric:', err);
+      setWritingAiError('Không thể kết nối máy chủ AI để chấm Writing. Đang hiển thị điểm chấm sơ bộ tự động.');
     } finally {
       setIsGradingWritingAi(false);
     }
@@ -338,6 +350,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
 
     setIsGradingSpeakingAi(true);
+    setSpeakingAiError(null);
     try {
       const response = await fetch('/api/ai/grade-speaking', {
         method: 'POST',
@@ -357,6 +370,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         ) {
           setCachedAiEvaluation(cacheHash, aiSpeakEval);
           setSpeakingEvaluation(aiSpeakEval);
+          setSpeakingAiError(null);
           onSpeakingGraded?.(
             {
               part1Score: aiSpeakEval.part1Score,
@@ -367,9 +381,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             aiSpeakEval
           );
         }
+      } else {
+        const errData = await response.json().catch(() => ({}));
+        setSpeakingAiError(
+          errData.error || `Không thể chấm Speaking bằng AI (Mã lỗi ${response.status}). Đang hiển thị điểm chấm sơ bộ tự động.`
+        );
       }
     } catch (err) {
       console.warn('AI Speaking Examiner fallback to strict deterministic rubric:', err);
+      setSpeakingAiError('Không thể kết nối máy chủ AI để chấm Speaking. Đang hiển thị điểm chấm sơ bộ tự động.');
     } finally {
       setIsGradingSpeakingAi(false);
     }
@@ -471,6 +491,31 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     () => (selectedParts && selectedParts.length > 0 ? new Set(selectedParts) : null),
     [selectedParts]
   );
+
+  const isPracticeMode = mode === 'practice';
+
+  const practiceStats = useMemo(() => {
+    const selectedMcq = selectedPartSet
+      ? questions.filter((q) => {
+          const prefix = q.section === 'LISTENING' ? 'L' : 'R';
+          return selectedPartSet.has(`${prefix}${q.partNumber}`);
+        })
+      : questions;
+    const correctCount = selectedMcq.filter((q) => isQuestionCorrect(q)).length;
+    const totalCount = selectedMcq.length;
+    const accuracyPct =
+      totalCount > 0 ? Number(((correctCount / totalCount) * 100).toFixed(1)) : 0;
+    const partLabels = (
+      selectedPartSet ? REVIEW_PARTS.filter((p) => selectedPartSet.has(p.id)) : REVIEW_PARTS
+    ).map((p) => p.label);
+    return {
+      correctCount,
+      totalCount,
+      accuracyPct,
+      partLabels,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions, answers, selectedPartSet]);
 
   const availableReviewParts = useMemo(() => {
     return REVIEW_PARTS.filter((part) => {
@@ -704,14 +749,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         return;
       }
 
-      const fallbackData = generateSmartDiagnosticReport(diagPayload);
-      setAiData(fallbackData);
-      onAiDiagnosticGenerated?.(fallbackData);
+      const errData = await response.json().catch(() => ({}));
+      setAiError(
+        errData.error || `Không thể gọi AI phân tích năng lực lúc này (Mã lỗi ${response.status}).`
+      );
     } catch (err: unknown) {
-      console.warn('Network issue reaching server AI, falling back to smart diagnostic engine:', err);
-      const fallbackData = generateSmartDiagnosticReport(diagPayload);
-      setAiData(fallbackData);
-      onAiDiagnosticGenerated?.(fallbackData);
+      console.warn('Network issue reaching server AI diagnostic:', err);
+      setAiError('Không thể kết nối máy chủ AI để tạo báo cáo chẩn đoán năng lực.');
     } finally {
       setIsAiLoading(false);
     }
@@ -985,7 +1029,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         )}
 
         {/* Guest result notification banner */}
-        {!currentUser && (
+        {!authLoading && !currentUser && (
           <div className="rounded-3xl bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/50 dark:to-orange-950/40 p-4 sm:p-5 border-2 border-amber-300 dark:border-amber-800 border-b-4 border-b-amber-400 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-3.5">
               <div className="h-11 w-11 rounded-2xl bg-[#FF9600] border-b-4 border-[#E58700] text-white flex items-center justify-center shrink-0 shadow-xs font-black">
@@ -1253,7 +1297,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             }`}
           >
             <FileCheck2 className="h-4 w-4" />
-            <span>Chứng Chỉ & Phiếu Điểm VSTEP (Thang 10)</span>
+            <span>
+              {isPracticeMode ? 'Kết Quả Luyện Tập' : 'Chứng Chỉ & Phiếu Điểm VSTEP (Thang 10)'}
+            </span>
           </button>
 
           <button
@@ -1284,9 +1330,115 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         </div>
 
         {/* =================================================================== */}
-        {/* TAB 1: OFFICIAL CERTIFICATE & TEST REPORT                            */}
+        {/* TAB 1: PRACTICE SUMMARY OR OFFICIAL CERTIFICATE & TEST REPORT        */}
         {/* =================================================================== */}
-        {activeMainTab === 'certificate' && (
+        {activeMainTab === 'certificate' && isPracticeMode && (
+          <div className="mx-auto max-w-4xl rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-md border-2 border-[#58CC02] border-b-4 border-b-[#46A302] p-6 sm:p-10 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5F9D6] dark:bg-emerald-950/70 border border-[#58CC02] px-3 py-1 text-xs font-black uppercase tracking-wider text-[#2B6601] dark:text-[#78E014]">
+                    LUYỆN TẬP THEO PHẦN
+                  </span>
+                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                    {testTitle}
+                  </span>
+                </div>
+                {practiceStats.totalCount > 0 ? (
+                  <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tabular-nums">
+                    Đúng {practiceStats.correctCount}/{practiceStats.totalCount} câu ({practiceStats.accuracyPct}%)
+                  </h2>
+                ) : (
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
+                    Hoàn thành phiên Luyện tập kỹ năng
+                  </h2>
+                )}
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Kết quả được tính riêng cho các phần bạn đã chọn luyện tập — không quy đổi bậc VSTEP và không tính vào điểm trung bình hay bảng xếp hạng thi thử.
+                </p>
+              </div>
+              <div className="shrink-0 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-5 py-3.5 text-center">
+                <div className="text-[11px] font-bold uppercase text-slate-400">Thời gian luyện</div>
+                <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {formatMinutes(timeSpentSeconds)}
+                </div>
+              </div>
+            </div>
+
+            {practiceStats.partLabels.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Các phần đã luyện tập:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {practiceStats.partLabels.map((label) => (
+                    <span
+                      key={label}
+                      className="rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-3 py-1.5 text-xs font-extrabold text-sky-800 dark:text-sky-300"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {partMatrixRows.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {partMatrixRows.map((row) => (
+                  <div
+                    key={row.id}
+                    className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 dark:text-white truncate">
+                        {row.name}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                        {row.section === 'WRITING' || row.section === 'SPEAKING'
+                          ? `Điểm kỹ năng: ${row.correct}/${row.total}`
+                          : `Đúng ${row.correct}/${row.total} câu${row.blank > 0 ? ` · Bỏ trống ${row.blank}` : ''}`}
+                      </div>
+                    </div>
+                    <span className="font-mono text-base font-black text-[#46A302] dark:text-[#58CC02] shrink-0 tabular-nums">
+                      {row.percentage}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setActiveMainTab('review')}
+                className="btn-duo-blue inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
+              >
+                <Eye className="h-4 w-4" />
+                <span>Xem Giải Thích Từng Câu</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onRetake}
+                className="btn-duo-green inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-black cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Luyện Lại Phần Này</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onBackToTests}
+                className="btn-duo-white inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-black text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <span>Quay Lại Kho Đề</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeMainTab === 'certificate' && !isPracticeMode && (
           <div className="space-y-6">
             {/* Certificate Style Selector & Print Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white dark:bg-slate-900 p-3.5 sm:p-4 border-2 border-slate-200 dark:border-slate-800 border-b-4 border-b-slate-300 dark:border-b-slate-950 shadow-sm">
@@ -2357,7 +2509,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             ? 'AI Giám khảo đang chấm...'
                             : writingEvaluation.isAiGraded
                             ? 'Đã chấm bởi AI Giám khảo VSTEP'
-                            : 'Chấm theo Rubrics Chuẩn VSTEP'}
+                            : 'Chấm sơ bộ tự động (chưa qua AI)'}
                         </span>
                       </div>
                       <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">
@@ -2385,6 +2537,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {writingAiError && (
+                  <div className="mx-5 sm:mx-6 mt-4 rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+                    <span>{writingAiError}</span>
+                    <button
+                      type="button"
+                      disabled={isGradingWritingAi}
+                      onClick={() => handleTriggerAiWritingGrader(true)}
+                      className="shrink-0 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-[11px] font-black text-white cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                )}
 
                 <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {[
@@ -2583,7 +2749,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             ? 'AI Giám khảo đang chấm...'
                             : (speakingEvaluation as any).isAiGraded
                             ? 'Đã chấm bởi AI Giám khảo VSTEP'
-                            : 'Chấm Tự Động Theo 5 Tiêu Chí VSTEP'}
+                            : 'Chấm sơ bộ tự động (chưa qua AI)'}
                         </span>
                       </div>
                       <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">
@@ -2607,10 +2773,24 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       className="btn-duo-green inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`h-4 w-4 ${isGradingSpeakingAi ? 'animate-spin' : ''}`} />
-                      <span>{isGradingSpeakingAi ? 'Đang chấm...' : 'Chấm Speaking bằng AI'}</span>
+                      <span>{isGradingSpeakingAi ? 'Đang chấm...' : 'Chấm lại bằng AI'}</span>
                     </button>
                   </div>
                 </div>
+
+                {speakingAiError && (
+                  <div className="mx-5 sm:mx-6 mt-4 rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+                    <span>{speakingAiError}</span>
+                    <button
+                      type="button"
+                      disabled={isGradingSpeakingAi}
+                      onClick={() => handleTriggerAiSpeakingGrader(true)}
+                      className="shrink-0 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-[11px] font-black text-white cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                )}
 
                 <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {[

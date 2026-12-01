@@ -11,7 +11,6 @@ import {
 import {
   doc,
   getDoc,
-  setDoc,
   onSnapshot,
 } from 'firebase/firestore';
 import { auth, googleProvider, db, safeSetDoc, handleFirestoreError, OperationType } from '../firebase';
@@ -19,6 +18,7 @@ import { UserProfile } from '../types/exam';
 import { saveUserNickname as saveStudyQuoteNickname } from '../data/vietnameseStudyQuotes';
 import { fetchUserVocabStateFromCloud } from '../services/vocabCloudService';
 import { syncLocalAttemptsToFirestore } from '../services/examService';
+import { recordStudentHeartbeat } from '../services/studentManagementService';
 
 const LOCAL_PROFILE_CACHE_KEY = 'langcert_user_profile_cache_v1';
 
@@ -41,7 +41,7 @@ interface AuthContextType {
 }
 
 // Master Super Admin account list
-export const SUPER_ADMIN_EMAILS = ['damtanthanh23@gmail.com', 'admin@gmail.com'];
+export const SUPER_ADMIN_EMAILS = ['damtanthanh23@gmail.com'];
 
 const AuthContext = createContext<AuthContextType>({
   currentUser: null,
@@ -107,6 +107,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const localCache = loadLocalProfileCache(user.uid);
         const now = Date.now();
 
+        // Hydrate immediately from local cache + Firebase Auth user so UI never blocks 5-6s waiting for Firestore
+        const cachedRole = userIsSuperAdmin ? 'admin' : (localCache.role || 'student');
+        setUserProfile({
+          ...localCache,
+          uid: user.uid,
+          email: user.email || localCache.email || '',
+          displayName: localCache.displayName || user.displayName || 'Học viên VSTEP',
+          ...(user.photoURL ? { photoURL: user.photoURL } : {}),
+          role: cachedRole,
+          createdAt: localCache.createdAt || now,
+          lastLoginAt: now,
+          lastActiveAt: now,
+        });
+        setIsAdmin(userIsSuperAdmin || cachedRole === 'admin');
+        setIsCoTeacher(cachedRole === 'co_teacher');
+        setLoading(false);
+
         try {
           const userDocRef = doc(db, 'users', user.uid);
           const userSnap = await getDoc(userDocRef);
@@ -154,9 +171,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
 
             try {
-              await setDoc(userDocRef, syncPayload, { merge: true });
+              await safeSetDoc(userDocRef, syncPayload, { merge: true }, 25000, true);
             } catch {
-              await safeSetDoc(userDocRef, syncPayload, { merge: true });
+              // Ignore transient offline sync error; onSnapshot & persistent cache will sync on reconnect
             }
 
             if (updatedProfile.nickname) {
@@ -183,9 +200,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               lastActiveAt: now,
             };
             try {
-              await setDoc(userDocRef, newProfile, { merge: true });
+              await safeSetDoc(userDocRef, newProfile, { merge: true }, 25000, true);
             } catch {
-              await safeSetDoc(userDocRef, newProfile, { merge: true });
+              // Ignore transient offline sync error
             }
             saveLocalProfileCache(user.uid, newProfile);
             setUserProfile(newProfile);
@@ -220,7 +237,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             () => {}
           );
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+          const errCode = (err as { code?: string })?.code || '';
+          const errMsg = err instanceof Error ? err.message : String(err || '');
+          const isTransientOffline =
+            errCode === 'unavailable' ||
+            errMsg.includes('offline') ||
+            errMsg.includes('Could not reach Cloud Firestore');
+          if (!isTransientOffline) {
+            handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+          }
           // Fallback minimal local profile if firestore read has network/permission hitch
           const effectiveRole = userIsSuperAdmin ? 'admin' : 'student';
           setUserProfile({
@@ -254,8 +279,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsAdmin(false);
         setIsSuperAdmin(false);
         setIsCoTeacher(false);
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => {
@@ -266,25 +291,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // 90-second visibility-aware online heartbeat
+  // 3-minute visibility-aware online heartbeat via recordStudentHeartbeat
   useEffect(() => {
     if (!currentUser) return;
 
-    const pingHeartbeat = async () => {
+    const pingHeartbeat = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return;
       }
-      try {
-        const userDocRef = doc(db, 'users', currentUser.uid);
-        await setDoc(userDocRef, { lastActiveAt: Date.now() }, { merge: true });
-      } catch {
-        // Silently ignore ping error
-      }
+      void recordStudentHeartbeat(currentUser.uid);
     };
 
-    pingHeartbeat();
-
-    const intervalId = setInterval(pingHeartbeat, 90 * 1000);
+    const intervalId = setInterval(pingHeartbeat, 3 * 60 * 1000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {

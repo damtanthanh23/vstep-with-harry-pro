@@ -42,16 +42,17 @@ const serverAudioHealthCache = new Map<string, DiscoveredAudioHealth>();
 const pendingBatchIds = new Set<string>();
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
 const batchListeners = new Set<() => void>();
+let serverBatchDiscoverDisabled = false;
 
 function requestBatchAudioHealth(testId: string) {
-  if (!testId || serverAudioHealthCache.has(testId)) return;
+  if (serverBatchDiscoverDisabled || !testId || serverAudioHealthCache.has(testId)) return;
   pendingBatchIds.add(testId);
   if (batchTimer) return;
   batchTimer = setTimeout(async () => {
     const idsToFetch = Array.from(pendingBatchIds);
     pendingBatchIds.clear();
     batchTimer = null;
-    if (idsToFetch.length === 0) return;
+    if (serverBatchDiscoverDisabled || idsToFetch.length === 0) return;
     try {
       const resp = await fetch('/api/audio/discover-batch', {
         method: 'POST',
@@ -60,6 +61,10 @@ function requestBatchAudioHealth(testId: string) {
       });
       if (resp.ok) {
         const data = await resp.json();
+        if (data?.disabled) {
+          serverBatchDiscoverDisabled = true;
+          return;
+        }
         const items = data?.items || {};
         Object.entries(items).forEach(([id, info]) => {
           serverAudioHealthCache.set(id, info as DiscoveredAudioHealth);

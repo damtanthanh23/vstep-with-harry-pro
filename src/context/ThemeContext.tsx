@@ -102,7 +102,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           updatedAt: Date.now(),
         },
       },
-      { merge: true }
+      { merge: true },
+      25000,
+      true
     ).catch(() => {});
   };
 

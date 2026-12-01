@@ -694,7 +694,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   };
 
   const fetchLiveTranslation = async (key: string, text: string, contextLabel: string) => {
-    if (!text.trim() || liveTranslations[key]) return;
+    if (!text.trim() || (liveTranslations[key] && !liveTranslations[key].startsWith('⚠️ '))) return;
     try {
       setLoadingTransKey(key);
       const res = await fetch('/api/ai/translate', {
@@ -710,9 +710,19 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
         if (data.translation) {
           setLiveTranslations((prev) => ({ ...prev, [key]: data.translation }));
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setLiveTranslations((prev) => ({
+          ...prev,
+          [key]: `⚠️ ${errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`}`,
+        }));
       }
     } catch (err) {
       console.error('Translation fetch error:', err);
+      setLiveTranslations((prev) => ({
+        ...prev,
+        [key]: '⚠️ Không thể kết nối máy chủ AI để dịch lúc này.',
+      }));
     } finally {
       setLoadingTransKey(null);
     }
