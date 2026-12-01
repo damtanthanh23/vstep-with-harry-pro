@@ -116,6 +116,7 @@ interface TestSelectionViewProps {
   onPublishDraftTest?: (testId: string) => void;
   inProgressMap?: Record<string, InProgressAttempt>;
   completedScoresMap?: Record<string, number>;
+  testAttemptSummariesMap?: Record<string, import('../types/exam').TestAttemptCardSummary>;
   customQuestionsMap?: Record<string, Question[]>;
 }
 
@@ -144,6 +145,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
   onPublishDraftTest,
   inProgressMap = {},
   completedScoresMap = {},
+  testAttemptSummariesMap = {},
   customQuestionsMap = {},
 }) => {
   const { canManageExams, currentUser, userProfile } = useAuth();
@@ -619,6 +621,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
               }}
               inProgressMap={inProgressMap}
               completedScoresMap={completedScoresMap}
+              testAttemptSummariesMap={testAttemptSummariesMap}
               streakDays={streakDays}
             />
           )}
@@ -990,6 +993,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
                     canManageExams={canManageExams}
                     inProgress={inProgressMap[test.id]}
                     bestScore={completedScoresMap[test.id]}
+                    attemptSummary={testAttemptSummariesMap[test.id]}
                     orderIndex={index}
                     isPinned={examOrderConfig.pinnedTestIds.includes(test.id)}
                     isReorderMode={isReorderMode}

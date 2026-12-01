@@ -876,6 +876,16 @@ export interface AttemptEligibilityLike {
   score?: number;
   percentage?: number;
   vstepBandScore?: number;
+  completedAt?: number;
+}
+
+export interface MockAndPracticeSummary {
+  mockBestBand: number;
+  mockBestCorrect: number;
+  mockAttemptCount: number;
+  lastMockAt: number;
+  practiceAttemptCount: number;
+  lastPracticeAt: number;
 }
 
 /**
@@ -942,6 +952,46 @@ export function isEligibleFullMockExamAttempt(
   const band = computeAttemptVstepBand(attempt);
   if (band <= 0) return false;
   return true;
+}
+
+/**
+ * Computes completely isolated mock-exam metrics (`mock*`) and practice metrics (`practice*`)
+ * strictly from raw attempt records. Legacy summary fields are NEVER consulted.
+ */
+export function summarizeAttemptsForMockAndPractice(
+  attempts: Array<AttemptEligibilityLike | null | undefined>
+): MockAndPracticeSummary {
+  let mockBestBand = 0;
+  let mockBestCorrect = 0;
+  let mockAttemptCount = 0;
+  let lastMockAt = 0;
+  let practiceAttemptCount = 0;
+  let lastPracticeAt = 0;
+
+  for (const att of attempts) {
+    if (!att) continue;
+    const completed = Number(att.completedAt) || 0;
+    if (isEligibleFullMockExamAttempt(att)) {
+      const band = Number(computeAttemptVstepBand(att).toFixed(1));
+      const raw = Number(att.score) || 0;
+      mockAttemptCount++;
+      if (band > mockBestBand) mockBestBand = band;
+      if (raw > mockBestCorrect) mockBestCorrect = raw;
+      if (completed > lastMockAt) lastMockAt = completed;
+    } else {
+      practiceAttemptCount++;
+      if (completed > lastPracticeAt) lastPracticeAt = completed;
+    }
+  }
+
+  return {
+    mockBestBand: Number(mockBestBand.toFixed(1)),
+    mockBestCorrect,
+    mockAttemptCount,
+    lastMockAt,
+    practiceAttemptCount,
+    lastPracticeAt,
+  };
 }
 
 /**
@@ -1074,24 +1124,61 @@ export async function recordUserAttempt(
     const userSnap = await getDoc(userDocRef);
     const userData = userSnap.exists() ? userSnap.data() : {};
     const isFullMockExam = isEligibleFullMockExamAttempt(safePayload);
-    const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
-    const prevBestRaw = Number(userData?.bestRawScore) || 0;
-    const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
-    const prevFullExamCount =
-      typeof userData?.fullExamAttemptsCount === 'number'
-        ? userData.fullExamAttemptsCount
-        : Number(userData?.leaderboardStats?.totalAttempts) || 0;
-    const prevPracticeCount =
-      typeof userData?.practiceAttemptsCount === 'number'
-        ? userData.practiceAttemptsCount
-        : Math.max(0, currentAttemptsCount - prevFullExamCount);
-    const attemptBand = isFullMockExam ? computeAttemptVstepBand(safePayload) : 0;
+    const attemptCompletedAt = attempt.completedAt || Date.now();
+    const attemptBand = isFullMockExam ? Number(computeAttemptVstepBand(safePayload).toFixed(1)) : 0;
     const attemptRaw = Number(attempt.score) || 0;
-    const newBestBand = isFullMockExam ? Math.max(prevBestBand, attemptBand) : prevBestBand;
-    const newBestRaw = isFullMockExam ? Math.max(prevBestRaw, attemptRaw) : prevBestRaw;
-    const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
-    const newFullExamCount = isFullMockExam ? prevFullExamCount + 1 : prevFullExamCount;
-    const newPracticeCount = isFullMockExam ? prevPracticeCount : prevPracticeCount + 1;
+    const currentTotalAttempts = Number(userData?.totalExamAttempts) || 0;
+
+    // Strictly separate mock exam metrics (`mock*`) from practice metrics (`practice*`).
+    // NEVER read legacy `bestVstepBandScore`, `bestRawScore`, `totalExamAttempts`, or `leaderboardStats` for ranking!
+    let mockSummary: MockAndPracticeSummary;
+    if (typeof userData?.mockAttemptCount === 'number') {
+      const prevMockBestBand = Number(userData?.mockBestBand) || 0;
+      const prevMockBestCorrect = Number(userData?.mockBestCorrect) || 0;
+      const prevMockAttemptCount = Math.max(0, Number(userData?.mockAttemptCount) || 0);
+      const prevLastMockAt = Number(userData?.lastMockAt) || 0;
+      const prevPracticeCount = Math.max(0, Number(userData?.practiceAttemptCount) || 0);
+      const prevLastPracticeAt = Number(userData?.lastPracticeAt) || 0;
+
+      mockSummary = isFullMockExam
+        ? {
+            mockBestBand: Number(Math.max(prevMockBestBand, attemptBand).toFixed(1)),
+            mockBestCorrect: Math.max(prevMockBestCorrect, attemptRaw),
+            mockAttemptCount: prevMockAttemptCount + 1,
+            lastMockAt: Math.max(prevLastMockAt, attemptCompletedAt),
+            practiceAttemptCount: prevPracticeCount,
+            lastPracticeAt: prevLastPracticeAt,
+          }
+        : {
+            mockBestBand: Number(prevMockBestBand.toFixed(1)),
+            mockBestCorrect: prevMockBestCorrect,
+            mockAttemptCount: prevMockAttemptCount,
+            lastMockAt: prevLastMockAt,
+            practiceAttemptCount: prevPracticeCount + 1,
+            lastPracticeAt: Math.max(prevLastPracticeAt, attemptCompletedAt),
+          };
+    } else {
+      // First write on a legacy user doc without `mockAttemptCount`: recompute cleanly from `users/{uid}/attempts`
+      // (which already includes the newly saved attempt from step 5) so polluted legacy fields are discarded.
+      try {
+        const allAttemptsSnap = await getDocs(collection(db, 'users', userId, 'attempts'));
+        const allAttempts: UserExamAttempt[] = [];
+        allAttemptsSnap.forEach((d) => allAttempts.push(d.data() as UserExamAttempt));
+        if (!allAttempts.some((a) => a.attemptId === safePayload.attemptId)) {
+          allAttempts.push(safePayload);
+        }
+        mockSummary = summarizeAttemptsForMockAndPractice(allAttempts);
+      } catch {
+        // Offline fallback: initialize strictly from the current attempt only (never from polluted legacy fields)
+        mockSummary = summarizeAttemptsForMockAndPractice([safePayload]);
+      }
+    }
+
+    const newTotalAttempts = Math.max(
+      currentTotalAttempts + 1,
+      mockSummary.mockAttemptCount + mockSummary.practiceAttemptCount,
+      1
+    );
 
     // Slim down any legacy bloated recentAttempts entries as well so users/{uid} immediately stays tiny (<10 KB)
     const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
@@ -1109,43 +1196,56 @@ export async function recordUserAttempt(
 
     const buildUserSummaryPayload = (recentList: UserExamAttempt[]) =>
       sanitizeForFirestore({
-        bestVstepBandScore: newBestBand,
-        bestRawScore: newBestRaw,
+        // Dedicated mock-exam fields (authoritative for ranking & leaderboard)
+        mockBestBand: mockSummary.mockBestBand,
+        mockBestCorrect: mockSummary.mockBestCorrect,
+        mockAttemptCount: mockSummary.mockAttemptCount,
+        ...(mockSummary.lastMockAt > 0 ? { lastMockAt: mockSummary.lastMockAt } : {}),
+        // Dedicated practice fields
+        practiceAttemptCount: mockSummary.practiceAttemptCount,
+        ...(mockSummary.lastPracticeAt > 0 ? { lastPracticeAt: mockSummary.lastPracticeAt } : {}),
+        // Keep legacy / card summary fields aligned strictly with clean counts
+        bestVstepBandScore: mockSummary.mockBestBand,
+        bestRawScore: mockSummary.mockBestCorrect,
         totalExamAttempts: newTotalAttempts,
-        fullExamAttemptsCount: newFullExamCount,
-        practiceAttemptsCount: newPracticeCount,
-        lastAttemptAt: attempt.completedAt || Date.now(),
+        fullExamAttemptsCount: mockSummary.mockAttemptCount,
+        practiceAttemptsCount: mockSummary.practiceAttemptCount,
+        lastAttemptAt: attemptCompletedAt,
         lastTestTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
         recentAttempts: recentList,
         leaderboardStats: !isFullMockExam
           ? {
               ...prevLeaderboard,
+              bestScale10Score: mockSummary.mockBestBand,
+              bestVstepBandScore: mockSummary.mockBestBand,
+              bestRawScore: mockSummary.mockBestCorrect,
+              totalAttempts: mockSummary.mockAttemptCount,
               totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
               xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
               streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
-              lastCompletedAt: attempt.completedAt || Date.now(),
+              lastCompletedAt: attemptCompletedAt,
             }
           : {
               bestPercentage: bestPct,
               bestScale100Score: Math.round(bestPct),
-              bestScale10Score: newBestBand,
-              bestVstepBandScore: newBestBand,
-              bestRawScore: newBestRaw,
+              bestScale10Score: mockSummary.mockBestBand,
+              bestVstepBandScore: mockSummary.mockBestBand,
+              bestRawScore: mockSummary.mockBestCorrect,
               bestTotalQuestions: attempt.totalQuestions || 75,
               bestGrade:
-                newBestBand >= 8.5
+                mockSummary.mockBestBand >= 8.5
                   ? 'C1 (Bậc 5)'
-                  : newBestBand >= 6.0
+                  : mockSummary.mockBestBand >= 6.0
                   ? 'B2 (Bậc 4)'
-                  : newBestBand >= 4.0
+                  : mockSummary.mockBestBand >= 4.0
                   ? 'B1 (Bậc 3)'
                   : attempt.grade || 'Chưa đạt',
               bestTestTitle: (attempt.testTitle || userData?.lastTestTitle || 'Bài thi VSTEP').slice(0, 200),
-              totalAttempts: (Number(prevLeaderboard.totalAttempts) || 0) + 1,
+              totalAttempts: mockSummary.mockAttemptCount,
               totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
               xp: (Number(prevLeaderboard.xp) || 0) + attemptRaw * 10,
               streakDays: Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1,
-              lastCompletedAt: attempt.completedAt || Date.now(),
+              lastCompletedAt: attemptCompletedAt,
             },
         activeDraftSummary: remainingDraftSummary.summary,
         inProgressSummary: remainingDraftSummary.list,
@@ -1168,22 +1268,21 @@ export async function recordUserAttempt(
 
     await safeSetDocDetailed(userDocRef, userSummaryPayload, { merge: true }, 15000, true);
 
-    // Update public-safe leaderboard/{uid} ONLY on eligible full 4-skill mock exams with score > 0 (strict 6-field schema, no PII)
-    if (isFullMockExam && newBestBand > 0) {
+    // Update public-safe leaderboard/{uid} STRICTLY from mock* fields (bestVstepBandScore = mockBestBand, totalExamAttempts = mockAttemptCount)
+    if (isFullMockExam && mockSummary.mockAttemptCount > 0 && mockSummary.mockBestBand > 0) {
       const displayNameClean =
         String(userData?.displayName || guestInfo?.name || 'Học viên')
           .trim()
           .slice(0, 100) || 'Học viên';
       const photoUrlClean = String(userData?.photoURL || '').trim().slice(0, 500);
-      const fullExamCount = Math.max(1, newFullExamCount);
       const streakVal = Math.max(0, Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1);
       const leaderboardPayload = {
         displayName: displayNameClean,
         photoURL: photoUrlClean,
-        bestVstepBandScore: Number(newBestBand.toFixed(1)),
-        totalExamAttempts: fullExamCount,
+        bestVstepBandScore: Number(mockSummary.mockBestBand.toFixed(1)),
+        totalExamAttempts: mockSummary.mockAttemptCount,
         streakDays: streakVal,
-        updatedAt: attempt.completedAt || Date.now(),
+        updatedAt: mockSummary.lastMockAt || attemptCompletedAt,
       };
       await safeSetDocDetailed(
         doc(db, 'leaderboard', userId),
@@ -1233,29 +1332,51 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
     if (u?.isDemo) continue;
     processedUsers++;
 
-    let bestBand = 0;
-    let fullExamCount = 0;
-    let latestFullExamAt = 0;
+    let summary: MockAndPracticeSummary = {
+      mockBestBand: 0,
+      mockBestCorrect: 0,
+      mockAttemptCount: 0,
+      lastMockAt: 0,
+      practiceAttemptCount: 0,
+      lastPracticeAt: 0,
+    };
 
     try {
       const attSnap = await getDocs(collection(db, 'users', uid, 'attempts'));
+      const attemptsList: UserExamAttempt[] = [];
       attSnap.forEach((aDoc) => {
-        const a = aDoc.data() as UserExamAttempt;
-        if (!isEligibleFullMockExamAttempt(a)) return;
-        const band = computeAttemptVstepBand(a);
-        if (band <= 0) return;
-        fullExamCount++;
-        if (band > bestBand) bestBand = band;
-        const completed = Number(a?.completedAt) || 0;
-        if (completed > latestFullExamAt) latestFullExamAt = completed;
+        attemptsList.push(aDoc.data() as UserExamAttempt);
       });
+      summary = summarizeAttemptsForMockAndPractice(attemptsList);
     } catch {
       // If attempts subcollection cannot be read, treat as 0 eligible full exams (never fallback to legacy summary fields)
-      fullExamCount = 0;
-      bestBand = 0;
     }
 
-    if (fullExamCount <= 0 || bestBand <= 0) {
+    // Persist recalculated mock* & practice* fields back to users/{uid} so legacy polluted scores are cleaned up
+    try {
+      await safeSetDocDetailed(
+        doc(db, 'users', uid),
+        sanitizeForFirestore({
+          mockBestBand: summary.mockBestBand,
+          mockBestCorrect: summary.mockBestCorrect,
+          mockAttemptCount: summary.mockAttemptCount,
+          ...(summary.lastMockAt > 0 ? { lastMockAt: summary.lastMockAt } : {}),
+          practiceAttemptCount: summary.practiceAttemptCount,
+          ...(summary.lastPracticeAt > 0 ? { lastPracticeAt: summary.lastPracticeAt } : {}),
+          fullExamAttemptsCount: summary.mockAttemptCount,
+          practiceAttemptsCount: summary.practiceAttemptCount,
+          bestVstepBandScore: summary.mockBestBand,
+          bestRawScore: summary.mockBestCorrect,
+        }),
+        { merge: true },
+        15000,
+        true
+      );
+    } catch {
+      // Non-fatal: continue rebuilding leaderboard collection
+    }
+
+    if (summary.mockAttemptCount <= 0 || summary.mockBestBand <= 0) {
       if (existingLeaderboardIds.has(uid)) {
         const deleted = await safeDeleteDoc(doc(db, 'leaderboard', uid));
         if (deleted) {
@@ -1278,10 +1399,10 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
       {
         displayName: displayNameClean,
         photoURL: photoUrlClean,
-        bestVstepBandScore: Number(bestBand.toFixed(1)),
-        totalExamAttempts: fullExamCount,
+        bestVstepBandScore: Number(summary.mockBestBand.toFixed(1)),
+        totalExamAttempts: summary.mockAttemptCount,
         streakDays: streakVal,
-        updatedAt: latestFullExamAt || Date.now(),
+        updatedAt: summary.lastMockAt || Date.now(),
       },
       undefined,
       15000,

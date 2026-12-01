@@ -49,6 +49,7 @@ import {
   Question,
   formatSelectedPartsLabel,
   getExpectedMcqCountForParts,
+  getEffectiveAttemptTotalQuestions,
 } from '../../../types/exam';
 import { UserVocabDeck, UserVocabFolder } from '../../../types/vocab';
 import {
@@ -68,7 +69,10 @@ import { computeVocabStatsFromPartition } from '../../../services/vocabCloudServ
 import { generateDefault15TopicDecks } from '../../../data/b1Official15TopicsData';
 import { getZodiacFromBirthDate } from '../ZodiacPixelMascot';
 import { resolvePlayableAudioUrl } from '../../../utils/audioStorageService';
-import { saveTeacherAttemptFeedback } from '../../../services/examService';
+import {
+  saveTeacherAttemptFeedback,
+  isEligibleFullMockExamAttempt,
+} from '../../../services/examService';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 
@@ -420,9 +424,9 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     speaking: 6.5,
   };
 
-  // Compute analytics strictly from full exam attempts (mode !== 'practice') for averages/max/pass rates
+  // Compute analytics strictly from eligible full mock exam attempts for averages/max/pass rates
   const analytics = useMemo(() => {
-    const examAttempts = attempts.filter((a) => a.mode !== 'practice');
+    const examAttempts = attempts.filter((a) => isEligibleFullMockExamAttempt(a));
     const practiceAttemptsCount = attempts.length - examAttempts.length;
     const totalStudySeconds = attempts.reduce((sum, a) => sum + (a.timeSpentSeconds || 0), 0);
 
@@ -1472,9 +1476,12 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                       const practicePartsLabel = isPractice
                         ? formatSelectedPartsLabel(att.selectedParts)
                         : '';
+                      const effectiveTotalQ = isPractice
+                        ? getEffectiveAttemptTotalQuestions(att)
+                        : att.totalQuestions || 75;
                       const practicePct =
-                        att.totalQuestions > 0
-                          ? Number(((att.score / att.totalQuestions) * 100).toFixed(1))
+                        effectiveTotalQ > 0
+                          ? Number(((att.score / effectiveTotalQ) * 100).toFixed(1))
                           : Number((att.percentage || 0).toFixed(1));
                       return (
                         <div
@@ -1539,13 +1546,19 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                                 <Clock className="h-3 w-3" />
                                 <span>{Math.round(att.timeSpentSeconds / 60)} phút</span>
                               </span>
-                              <span>
-                                {isPractice ? 'Đúng: ' : 'Tổng đúng: '}
-                                <strong className="text-[#2E7D32] dark:text-[#58CC02]">
-                                  {att.score}/{att.totalQuestions} câu
-                                </strong>{' '}
-                                ({isPractice ? practicePct : Math.round(att.percentage)}%)
-                              </span>
+                              {effectiveTotalQ > 0 ? (
+                                <span>
+                                  {isPractice ? 'Đúng: ' : 'Tổng đúng: '}
+                                  <strong className="text-[#2E7D32] dark:text-[#58CC02]">
+                                    {att.score}/{effectiveTotalQ} câu
+                                  </strong>{' '}
+                                  ({isPractice ? practicePct : Math.round(att.percentage)}%)
+                                </span>
+                              ) : (
+                                <span className="font-bold text-slate-600 dark:text-slate-300">
+                                  Hoàn thành luyện tập
+                                </span>
+                              )}
                               {!isPractice && typeof att.vstepBandScore === 'number' && (
                                 <span>
                                   Band: <strong className="text-slate-900 dark:text-white">{att.vstepBandScore.toFixed(1)}/10</strong>
@@ -2115,9 +2128,24 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
                   Chi tiết bài làm: {resolveTestTitle(selectedAttemptDetail.testId, selectedAttemptDetail.testTitle)}
                 </h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Hoàn thành: {new Date(selectedAttemptDetail.completedAt).toLocaleString('vi-VN')} · Đúng {selectedAttemptDetail.score}/{selectedAttemptDetail.totalQuestions} câu ({Math.round(selectedAttemptDetail.percentage)}%)
-                </span>
+                {(() => {
+                  const isDetailPractice = selectedAttemptDetail.mode === 'practice';
+                  const detailTotalQ = isDetailPractice
+                    ? getEffectiveAttemptTotalQuestions(selectedAttemptDetail)
+                    : selectedAttemptDetail.totalQuestions || 75;
+                  const detailPct =
+                    isDetailPractice && detailTotalQ > 0
+                      ? Number(((selectedAttemptDetail.score / detailTotalQ) * 100).toFixed(1))
+                      : Math.round(selectedAttemptDetail.percentage);
+                  return (
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Hoàn thành: {new Date(selectedAttemptDetail.completedAt).toLocaleString('vi-VN')}
+                      {detailTotalQ > 0
+                        ? ` · Đúng ${selectedAttemptDetail.score}/${detailTotalQ} câu (${detailPct}%)`
+                        : ' · Hoàn thành luyện tập'}
+                    </span>
+                  );
+                })()}
               </div>
               <button
                 type="button"

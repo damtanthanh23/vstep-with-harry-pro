@@ -193,6 +193,7 @@ interface DashboardHomeViewProps {
   onSelectVocabForTest?: (testId: string) => void;
   inProgressMap?: Record<string, InProgressAttempt>;
   completedScoresMap?: Record<string, number>;
+  testAttemptSummariesMap?: Record<string, import('../../types/exam').TestAttemptCardSummary>;
   streakDays?: number;
 }
 
@@ -210,6 +211,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
   onSelectVocabForTest,
   inProgressMap = {},
   completedScoresMap = {},
+  testAttemptSummariesMap = {},
 }) => {
   const { canManageExams, currentUser, userProfile, updateUserProfileData } = useAuth();
   const [filterCategory, setFilterCategory] = useState<string>('all');
@@ -1799,6 +1801,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
               canManageExams={canManageExams}
               inProgress={inProgressMap[test.id]}
               bestScore={completedScoresMap[test.id]}
+              attemptSummary={testAttemptSummariesMap[test.id]}
               orderIndex={index}
               isPinned={examOrderConfig.pinnedTestIds.includes(test.id)}
               isReorderMode={false}

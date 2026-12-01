@@ -24,8 +24,7 @@ import { loadTest1Questions } from '../data/test1Loader';
 import { Question, getExpectedMcqCountForParts } from '../types/exam';
 import {
   hydrateQuestionsFromStorage,
-  isEligibleFullMockExamAttempt,
-  computeAttemptVstepBand,
+  summarizeAttemptsForMockAndPractice,
 } from './examService';
 import { computeVocabStatsFromPartition } from './vocabCloudService';
 import { UserVocabDeck, UserVocabFolder } from '../types/vocab';
@@ -181,50 +180,56 @@ export async function enrichStudentsFromSubcollections(
           attSnap = await getDocs(collection(db, 'users', st.uid, 'attempts'));
         }
         if (attSnap.size > 0) {
-          let bestBand = 0;
-          let bestRaw = 0;
-          let fullExamCount = 0;
-          let practiceCount = 0;
+          const attemptsList: UserExamAttempt[] = [];
           let latestAt = 0;
           let latestTitle = 'Bài thi VSTEP';
           attSnap.forEach((docSnap) => {
             const att = docSnap.data() as UserExamAttempt;
-            if (isEligibleFullMockExamAttempt(att)) {
-              fullExamCount++;
-              const raw = Number(att.score) || 0;
-              const band = computeAttemptVstepBand(att);
-              if (band > bestBand) bestBand = band;
-              if (raw > bestRaw) bestRaw = raw;
-            } else {
-              practiceCount++;
-            }
+            attemptsList.push(att);
             if ((att.completedAt || 0) >= latestAt) {
               latestAt = att.completedAt || Date.now();
               latestTitle = resolveTestTitle(att.testId, att.testTitle);
             }
           });
+          const summary = summarizeAttemptsForMockAndPractice(attemptsList);
           if (
             st.totalExamAttempts !== attSnap.size ||
-            st.fullExamAttemptsCount !== fullExamCount ||
-            st.practiceAttemptsCount !== practiceCount ||
-            st.bestVstepBandScore !== bestBand ||
-            st.bestRawScore !== bestRaw ||
+            st.mockAttemptCount !== summary.mockAttemptCount ||
+            st.mockBestBand !== summary.mockBestBand ||
+            st.mockBestCorrect !== summary.mockBestCorrect ||
+            st.practiceAttemptCount !== summary.practiceAttemptCount ||
+            st.fullExamAttemptsCount !== summary.mockAttemptCount ||
+            st.practiceAttemptsCount !== summary.practiceAttemptCount ||
+            st.bestVstepBandScore !== summary.mockBestBand ||
+            st.bestRawScore !== summary.mockBestCorrect ||
             st.lastAttemptAt !== latestAt ||
             forceRefresh
           ) {
             patch.totalExamAttempts = attSnap.size;
-            patch.fullExamAttemptsCount = fullExamCount;
-            patch.practiceAttemptsCount = practiceCount;
-            patch.bestVstepBandScore = bestBand;
-            patch.bestRawScore = bestRaw;
+            patch.mockAttemptCount = summary.mockAttemptCount;
+            patch.mockBestBand = summary.mockBestBand;
+            patch.mockBestCorrect = summary.mockBestCorrect;
+            if (summary.lastMockAt > 0) patch.lastMockAt = summary.lastMockAt;
+            patch.practiceAttemptCount = summary.practiceAttemptCount;
+            if (summary.lastPracticeAt > 0) patch.lastPracticeAt = summary.lastPracticeAt;
+            patch.fullExamAttemptsCount = summary.mockAttemptCount;
+            patch.practiceAttemptsCount = summary.practiceAttemptCount;
+            patch.bestVstepBandScore = summary.mockBestBand;
+            patch.bestRawScore = summary.mockBestCorrect;
             patch.lastAttemptAt = latestAt;
             patch.lastTestTitle = latestTitle;
             Object.assign(firestorePatch, {
               totalExamAttempts: attSnap.size,
-              fullExamAttemptsCount: fullExamCount,
-              practiceAttemptsCount: practiceCount,
-              bestVstepBandScore: bestBand,
-              bestRawScore: bestRaw,
+              mockAttemptCount: summary.mockAttemptCount,
+              mockBestBand: summary.mockBestBand,
+              mockBestCorrect: summary.mockBestCorrect,
+              ...(summary.lastMockAt > 0 ? { lastMockAt: summary.lastMockAt } : {}),
+              practiceAttemptCount: summary.practiceAttemptCount,
+              ...(summary.lastPracticeAt > 0 ? { lastPracticeAt: summary.lastPracticeAt } : {}),
+              fullExamAttemptsCount: summary.mockAttemptCount,
+              practiceAttemptsCount: summary.practiceAttemptCount,
+              bestVstepBandScore: summary.mockBestBand,
+              bestRawScore: summary.mockBestCorrect,
               lastAttemptAt: latestAt,
               lastTestTitle: latestTitle,
             });
@@ -232,18 +237,33 @@ export async function enrichStudentsFromSubcollections(
           }
         } else if (
           st.totalExamAttempts === undefined ||
+          st.mockAttemptCount === undefined ||
+          st.practiceAttemptCount === undefined ||
           st.fullExamAttemptsCount === undefined ||
           st.practiceAttemptsCount === undefined ||
-          (st.bestVstepBandScore || 0) > 0
+          (st.bestVstepBandScore || 0) > 0 ||
+          (st.mockBestBand || 0) > 0
         ) {
           patch.totalExamAttempts = 0;
+          patch.mockAttemptCount = 0;
+          patch.mockBestBand = 0;
+          patch.mockBestCorrect = 0;
+          patch.practiceAttemptCount = 0;
           patch.fullExamAttemptsCount = 0;
           patch.practiceAttemptsCount = 0;
           patch.bestVstepBandScore = 0;
           patch.bestRawScore = 0;
-          if ((st.bestVstepBandScore || 0) > 0 || (st.totalExamAttempts || 0) > 0) {
+          if (
+            (st.bestVstepBandScore || 0) > 0 ||
+            (st.mockBestBand || 0) > 0 ||
+            (st.totalExamAttempts || 0) > 0
+          ) {
             Object.assign(firestorePatch, {
               totalExamAttempts: 0,
+              mockAttemptCount: 0,
+              mockBestBand: 0,
+              mockBestCorrect: 0,
+              practiceAttemptCount: 0,
               fullExamAttemptsCount: 0,
               practiceAttemptsCount: 0,
               bestVstepBandScore: 0,

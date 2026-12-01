@@ -112,6 +112,12 @@ export interface UserProfile {
   totalExamAttempts?: number;
   fullExamAttemptsCount?: number;
   practiceAttemptsCount?: number;
+  mockBestBand?: number;
+  mockBestCorrect?: number;
+  mockAttemptCount?: number;
+  lastMockAt?: number;
+  practiceAttemptCount?: number;
+  lastPracticeAt?: number;
   bestVstepBandScore?: number;
   bestRawScore?: number;
   lastAttemptAt?: number;

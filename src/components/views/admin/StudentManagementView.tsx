@@ -256,14 +256,31 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
         if (!hasDraft) return false;
       }
       if (activityFilter === 'reached_goal') {
-        const bestScore = s.bestVstepBandScore ?? 0;
+        const bestScore =
+          typeof s.mockBestBand === 'number'
+            ? s.mockBestBand
+            : s.uid.startsWith('demo_')
+            ? s.bestVstepBandScore ?? 0
+            : 0;
         const targetScore = s.targetScores?.overall ?? 6.0;
         if (bestScore <= 0 || bestScore < targetScore) return false;
       }
       if (activityFilter === 'needs_support') {
-        const bestScore = s.bestVstepBandScore ?? 0;
-        const hasAttempts = (s.totalExamAttempts || 0) > 0;
-        if (!hasAttempts || bestScore >= 5.0) return false;
+        const mockCount =
+          typeof s.mockAttemptCount === 'number'
+            ? s.mockAttemptCount
+            : typeof s.fullExamAttemptsCount === 'number'
+            ? s.fullExamAttemptsCount
+            : s.uid.startsWith('demo_')
+            ? s.totalExamAttempts || 0
+            : 0;
+        const bestScore =
+          typeof s.mockBestBand === 'number'
+            ? s.mockBestBand
+            : s.uid.startsWith('demo_')
+            ? s.bestVstepBandScore ?? 0
+            : 0;
+        if (mockCount === 0 || bestScore >= 5.0) return false;
       }
       if (activityFilter === 'active_7d') {
         const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -311,9 +328,24 @@ export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ on
     };
 
     const rows = filteredStudents.map((s, idx) => {
-      const best = typeof s.bestVstepBandScore === 'number' ? s.bestVstepBandScore : 0;
+      const isDemo = s.uid.startsWith('demo_');
+      const attempts =
+        typeof s.mockAttemptCount === 'number'
+          ? s.mockAttemptCount
+          : typeof s.fullExamAttemptsCount === 'number'
+          ? s.fullExamAttemptsCount
+          : isDemo
+          ? s.totalExamAttempts || 0
+          : 0;
+      const best =
+        attempts > 0
+          ? typeof s.mockBestBand === 'number'
+            ? s.mockBestBand
+            : isDemo
+            ? s.bestVstepBandScore || 0
+            : 0
+          : 0;
       const target = s.targetScores?.overall ?? 6.0;
-      const attempts = s.totalExamAttempts || 0;
       const progressStatus =
         attempts === 0
           ? 'Chưa nộp bài'
@@ -1296,25 +1328,33 @@ try {
             const isSuper = Boolean(st.email && SUPER_ADMIN_EMAILS.includes(st.email.toLowerCase()));
             const lastLoginTime = st.lastLoginAt || st.lastActiveAt || st.createdAt;
             const activeDraft = st.activeDraftSummary;
-            const hasEnrichedCounts = typeof st.fullExamAttemptsCount === 'number';
+            const hasDedicatedMockFields = typeof st.mockAttemptCount === 'number';
+            const hasEnrichedCounts =
+              hasDedicatedMockFields || typeof st.fullExamAttemptsCount === 'number';
             const derivedRecentFull =
               !hasEnrichedCounts && Array.isArray(st.recentAttempts)
                 ? st.recentAttempts.filter((a) => isEligibleFullMockExamAttempt(a))
                 : [];
-            const fullExamCount = hasEnrichedCounts
+            const fullExamCount = hasDedicatedMockFields
+              ? st.mockAttemptCount || 0
+              : typeof st.fullExamAttemptsCount === 'number'
               ? st.fullExamAttemptsCount || 0
               : isDemo
               ? st.totalExamAttempts || 0
               : derivedRecentFull.length;
             const practiceCount =
-              typeof st.practiceAttemptsCount === 'number'
+              typeof st.practiceAttemptCount === 'number'
+                ? st.practiceAttemptCount
+                : typeof st.practiceAttemptsCount === 'number'
                 ? st.practiceAttemptsCount
                 : isDemo
                 ? 0
                 : Math.max(0, (st.totalExamAttempts || 0) - fullExamCount);
             const bestBand =
               fullExamCount > 0
-                ? hasEnrichedCounts || isDemo
+                ? typeof st.mockBestBand === 'number'
+                  ? st.mockBestBand
+                  : isDemo
                   ? st.bestVstepBandScore || 0
                   : derivedRecentFull.reduce(
                       (max, a) => Math.max(max, computeAttemptVstepBand(a)),

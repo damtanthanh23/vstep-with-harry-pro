@@ -188,6 +188,12 @@ export interface UserProfile {
   totalExamAttempts?: number;
   fullExamAttemptsCount?: number;
   practiceAttemptsCount?: number;
+  mockBestBand?: number;
+  mockBestCorrect?: number;
+  mockAttemptCount?: number;
+  lastMockAt?: number;
+  practiceAttemptCount?: number;
+  lastPracticeAt?: number;
   bestVstepBandScore?: number;
   bestRawScore?: number;
   lastAttemptAt?: number;
@@ -324,6 +330,45 @@ export function formatSelectedPartsLabel(selectedParts?: string[]): string {
 
 export function getExpectedMcqCountForParts(selectedParts?: string[]): number {
   if (!Array.isArray(selectedParts) || selectedParts.length === 0) return 75;
-  const total = selectedParts.reduce((sum, id) => sum + (VSTEP_PART_MCQ_COUNTS[id] || 0), 0);
+  const total = selectedParts.reduce(
+    (sum, id) => sum + (VSTEP_PART_MCQ_COUNTS[String(id).trim().toUpperCase()] || 0),
+    0
+  );
   return total > 0 ? total : 75;
+}
+
+/**
+ * Recalculates the true MCQ denominator for any attempt (including legacy practice attempts
+ * that were saved with totalQuestions = 75 even when only specific parts like L1 were selected).
+ */
+export function getEffectiveAttemptTotalQuestions(attempt: {
+  mode?: string;
+  selectedParts?: string[];
+  totalQuestions?: number;
+}): number {
+  if (
+    attempt.mode === 'practice' &&
+    Array.isArray(attempt.selectedParts) &&
+    attempt.selectedParts.length > 0
+  ) {
+    const mcqCount = attempt.selectedParts.reduce(
+      (sum, id) => sum + (VSTEP_PART_MCQ_COUNTS[String(id).trim().toUpperCase()] || 0),
+      0
+    );
+    return mcqCount;
+  }
+  return typeof attempt.totalQuestions === 'number' && attempt.totalQuestions > 0
+    ? attempt.totalQuestions
+    : 75;
+}
+
+export interface TestAttemptCardSummary {
+  mockBestBand?: number;
+  mockBestCorrect?: number;
+  mockTotalQuestions?: number;
+  mockAttemptCount: number;
+  latestPracticeScore?: number;
+  latestPracticeTotal?: number;
+  latestPracticeCompletedAt?: number;
+  practiceAttemptCount: number;
 }

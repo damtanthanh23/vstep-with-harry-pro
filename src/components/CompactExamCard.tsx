@@ -22,7 +22,12 @@ import {
   ArrowLeft,
   GripVertical,
 } from 'lucide-react';
-import { TestMetadata, InProgressAttempt, isDraftTest } from '../types/exam';
+import {
+  TestMetadata,
+  InProgressAttempt,
+  TestAttemptCardSummary,
+  isDraftTest,
+} from '../types/exam';
 import { getEffectiveTestCategory } from '../services/categoryTagService';
 import { ExamViewMode } from '../services/examOrderService';
 import {
@@ -83,6 +88,7 @@ interface CompactExamCardProps {
   canManageExams: boolean;
   inProgress?: InProgressAttempt;
   bestScore?: number;
+  attemptSummary?: TestAttemptCardSummary;
   orderIndex?: number;
   isPinned?: boolean;
   isReorderMode?: boolean;
@@ -114,6 +120,7 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
   canManageExams,
   inProgress,
   bestScore,
+  attemptSummary,
   orderIndex,
   isPinned = false,
   isReorderMode = false,
@@ -162,6 +169,19 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
   const effectiveCat = getEffectiveTestCategory(test);
   const totalQ = test.totalQuestions || 75;
   const durationMin = test.durationMinutes || 172;
+
+  const hasMockAttempt = Boolean(
+    attemptSummary &&
+      attemptSummary.mockAttemptCount > 0 &&
+      typeof attemptSummary.mockBestBand === 'number'
+  );
+  const hasPracticeOnly =
+    !hasMockAttempt && Boolean(attemptSummary && attemptSummary.practiceAttemptCount > 0);
+  const mockBandValue = hasMockAttempt ? attemptSummary!.mockBestBand! : 0;
+  const mockCorrectValue = hasMockAttempt ? attemptSummary!.mockBestCorrect ?? 0 : 0;
+  const mockTotalQ = hasMockAttempt ? attemptSummary!.mockTotalQuestions || totalQ : totalQ;
+  const practiceScoreValue = attemptSummary?.latestPracticeScore ?? 0;
+  const practiceTotalValue = attemptSummary?.latestPracticeTotal ?? 0;
 
   // Compute real MP3 Audio Health across metadata, Firebase CDN cache, and Server audio discovery
   const serverHealth = serverAudioHealthCache.get(test.id);
@@ -369,7 +389,33 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                     {answeredInProgressCount}/{totalQ} câu
                   </span>
                 </span>
-              ) : bestScore !== undefined ? (
+              ) : hasMockAttempt ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenHistory && onOpenHistory(test.id)}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#3C8C02] dark:text-[#58CC02] hover:underline cursor-pointer"
+                  title="Xem lịch sử điểm số thi thử của đề này"
+                >
+                  <Award className="h-3.5 w-3.5 text-[#FFC800] shrink-0" />
+                  <span>
+                    {mockBandValue.toFixed(1)}/10 · {mockCorrectValue}/{mockTotalQ} câu
+                  </span>
+                </button>
+              ) : hasPracticeOnly ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenHistory && onOpenHistory(test.id)}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1899D6] dark:text-sky-400 hover:underline cursor-pointer"
+                  title="Xem lịch sử luyện tập của đề này"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-[#1CB0F6] shrink-0" />
+                  <span>
+                    {practiceTotalValue > 0
+                      ? `Luyện tập: ${practiceScoreValue}/${practiceTotalValue} câu`
+                      : `Luyện tập (${attemptSummary!.practiceAttemptCount} lượt)`}
+                  </span>
+                </button>
+              ) : !attemptSummary && bestScore !== undefined ? (
                 <button
                   type="button"
                   onClick={() => onOpenHistory && onOpenHistory(test.id)}
@@ -725,7 +771,23 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
                 Đang làm ({answeredInProgressCount}/{totalQ} câu)
               </span>
             </span>
-          ) : bestScore !== undefined ? (
+          ) : hasMockAttempt ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#3C8C02] dark:text-[#58CC02]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#58CC02] shrink-0" />
+              <span>
+                Đã thi thử ({mockCorrectValue}/{mockTotalQ} câu đúng)
+              </span>
+            </span>
+          ) : hasPracticeOnly ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#1899D6] dark:text-sky-400">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#1CB0F6] shrink-0" />
+              <span>
+                {practiceTotalValue > 0
+                  ? `Luyện tập: ${practiceScoreValue}/${practiceTotalValue} câu`
+                  : `Luyện tập (${attemptSummary!.practiceAttemptCount} lượt)`}
+              </span>
+            </span>
+          ) : !attemptSummary && bestScore !== undefined ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#3C8C02] dark:text-[#58CC02]">
               <span className="h-2.5 w-2.5 rounded-full bg-[#58CC02] shrink-0" />
               <span>
@@ -739,7 +801,27 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
             </span>
           )}
 
-          {(bestScore !== undefined || inProgress) && (
+          {hasMockAttempt ? (
+            <button
+              type="button"
+              onClick={() => onOpenHistory && onOpenHistory(test.id)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#FFF3D6] dark:bg-amber-950/50 border-2 border-[#FFC800] border-b-3 border-b-[#E5B400] text-[#B8860B] dark:text-amber-300 text-xs font-black hover:bg-amber-100/80 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+              title="Xem lịch sử điểm số thi thử của đề này"
+            >
+              <Award className="h-3.5 w-3.5 text-[#FF9600] shrink-0" />
+              <span>Điểm: {mockBandValue.toFixed(1)}/10</span>
+            </button>
+          ) : hasPracticeOnly ? (
+            <button
+              type="button"
+              onClick={() => onOpenHistory && onOpenHistory(test.id)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#DDF4FF] dark:bg-sky-950/50 border-2 border-[#1CB0F6] border-b-3 border-b-[#1899D6] text-[#1899D6] dark:text-sky-300 text-xs font-black hover:bg-sky-100/80 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+              title="Xem lịch sử luyện tập của đề này"
+            >
+              <BarChart2 className="h-3.5 w-3.5 text-[#1CB0F6] shrink-0" />
+              <span>Lịch sử ({attemptSummary!.practiceAttemptCount})</span>
+            </button>
+          ) : !attemptSummary && bestScore !== undefined ? (
             <button
               type="button"
               onClick={() => onOpenHistory && onOpenHistory(test.id)}
@@ -747,11 +829,9 @@ export const CompactExamCard: React.FC<CompactExamCardProps> = ({
               title="Xem lịch sử điểm số của đề này"
             >
               <Award className="h-3.5 w-3.5 text-[#FF9600] shrink-0" />
-              <span>
-                Điểm: {bestScore !== undefined ? ((bestScore / Math.max(1, totalQ)) * 10).toFixed(1) : '0.0'}/10
-              </span>
+              <span>Điểm: {((bestScore / Math.max(1, totalQ)) * 10).toFixed(1)}/10</span>
             </button>
-          )}
+          ) : null}
         </div>
 
         {/* Row 6: Two Equal Duolingo 3D Action Buttons */}

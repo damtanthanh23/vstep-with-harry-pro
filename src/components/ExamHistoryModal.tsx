@@ -23,12 +23,13 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchUserAttempts } from '../services/examService';
+import { fetchUserAttempts, isEligibleFullMockExamAttempt } from '../services/examService';
 import {
   InProgressAttempt,
   TestMetadata,
   UserExamAttempt,
   formatSelectedPartsLabel,
+  getEffectiveAttemptTotalQuestions,
 } from '../types/exam';
 
 interface ExamHistoryModalProps {
@@ -201,8 +202,10 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
     return Number(rawPct.toFixed(1));
   };
 
-  // Compute SVG chart points for activeChartGroup on VSTEP 10.0 scale (full exams only)
-  const chartAttempts = (activeChartGroup?.list || []).filter((a) => a.mode !== 'practice');
+  // Compute SVG chart points for activeChartGroup on VSTEP 10.0 scale (eligible full mock exams only)
+  const chartAttempts = (activeChartGroup?.list || []).filter((a) =>
+    isEligibleFullMockExamAttempt(a)
+  );
   const svgWidth = 680;
   const svgHeight = 220;
   const padLeft = 46;
@@ -510,12 +513,18 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                       <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         Điểm cao nhất / Gần nhất (Thang 10)
                       </div>
-                      <div className="text-base font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                        {bestScore.toFixed(1)}/10{' '}
-                        <span className="text-xs font-bold text-slate-400">
-                          (Gần nhất: {latestScore.toFixed(1)}/10)
-                        </span>
-                      </div>
+                      {chartAttempts.length > 0 ? (
+                        <div className="text-base font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                          {bestScore.toFixed(1)}/10{' '}
+                          <span className="text-xs font-bold text-slate-400">
+                            (Gần nhất: {latestScore.toFixed(1)}/10)
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-sm font-bold text-slate-400 mt-1">
+                          Chưa thi thử
+                        </div>
+                      )}
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
                       <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
@@ -679,9 +688,12 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                   const practicePartsLabel = isPractice
                     ? formatSelectedPartsLabel(attempt.selectedParts)
                     : '';
+                  const effectiveTotalQ = isPractice
+                    ? getEffectiveAttemptTotalQuestions(attempt)
+                    : attempt.totalQuestions || 75;
                   const practicePct =
-                    attempt.totalQuestions > 0
-                      ? Number(((attempt.score / attempt.totalQuestions) * 100).toFixed(1))
+                    effectiveTotalQ > 0
+                      ? Number(((attempt.score / effectiveTotalQ) * 100).toFixed(1))
                       : Number((attempt.percentage || 0).toFixed(1));
                   const delta = isPractice ? null : getPreviousAttemptDelta(attempt);
                   const passed = attempt.grade !== 'Fail' && attempt.percentage >= 50;
@@ -785,12 +797,18 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                         <div className="text-left sm:text-right shrink-0">
                           {isPractice ? (
                             <>
-                              <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
-                                Đúng {attempt.score}/{attempt.totalQuestions} câu{' '}
-                                <span className="text-sm font-black text-[#58CC02]">
-                                  ({practicePct}%)
-                                </span>
-                              </div>
+                              {effectiveTotalQ > 0 ? (
+                                <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                                  Đúng {attempt.score}/{effectiveTotalQ} câu{' '}
+                                  <span className="text-sm font-black text-[#58CC02]">
+                                    ({practicePct}%)
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="text-base font-black text-slate-900 dark:text-white">
+                                  Hoàn thành luyện tập
+                                </div>
+                              )}
                               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                                 Luyện tập (Không xét bậc VSTEP)
                               </div>

@@ -15,6 +15,8 @@ import {
   InProgressAttempt,
   ExamUserHighlight,
   ExamScratchpadNotesMap,
+  TestAttemptCardSummary,
+  getEffectiveAttemptTotalQuestions,
   isDraftTest,
 } from './types/exam';
 import { TestSelectionView, SkillPackageType } from './components/TestSelectionView';
@@ -105,6 +107,8 @@ import {
   flushPendingSubmissionQueue,
   getPendingSubmissionQueue,
   RecordAttemptResult,
+  isEligibleFullMockExamAttempt,
+  computeAttemptVstepBand,
 } from './services/examService';
 import { waitForAuthReady, FIRESTORE_ERROR_EVENT } from './firebase';
 import { getPartRelativeNumber } from './types/exam';
@@ -359,6 +363,9 @@ export default function App() {
   // In-Progress & Completed Maps
   const [inProgressMap, setInProgressMap] = useState<Record<string, InProgressAttempt>>({});
   const [completedScoresMap, setCompletedScoresMap] = useState<Record<string, number>>({});
+  const [testAttemptSummariesMap, setTestAttemptSummariesMap] = useState<
+    Record<string, TestAttemptCardSummary>
+  >({});
 
   // Online / Auto-save status (Empty initially; only displayed when a real backup occurs)
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -663,16 +670,52 @@ export default function App() {
       fetchUserInProgressMap(currentUser.uid).catch(() => ({} as Record<string, InProgressAttempt>)),
     ]).then(([attempts, remoteMap]) => {
       const scores: Record<string, number> = {};
+      const summaries: Record<string, TestAttemptCardSummary> = {};
       const latestCompletedAtByTest: Record<string, number> = {};
       attempts.forEach((a) => {
-        if (scores[a.testId] === undefined || a.score > scores[a.testId]) {
-          scores[a.testId] = a.score;
+        if (!summaries[a.testId]) {
+          summaries[a.testId] = {
+            mockAttemptCount: 0,
+            mockBestBand: 0,
+            mockBestCorrect: 0,
+            mockTotalQuestions: 75,
+            practiceAttemptCount: 0,
+          };
+        }
+        const entry = summaries[a.testId];
+        if (isEligibleFullMockExamAttempt(a)) {
+          const band = computeAttemptVstepBand(a);
+          entry.mockAttemptCount += 1;
+          if (band > (entry.mockBestBand || 0)) {
+            entry.mockBestBand = band;
+          }
+          if ((a.score || 0) >= (entry.mockBestCorrect || 0)) {
+            entry.mockBestCorrect = a.score || 0;
+            entry.mockTotalQuestions = a.totalQuestions || 75;
+          }
+          if (scores[a.testId] === undefined || a.score > scores[a.testId]) {
+            scores[a.testId] = a.score;
+          }
+        } else {
+          entry.practiceAttemptCount += 1;
+          const pTotal = getEffectiveAttemptTotalQuestions(a);
+          const completedAt = a.completedAt || 0;
+          const shouldReplaceLatest =
+            entry.latestPracticeCompletedAt === undefined ||
+            completedAt >= entry.latestPracticeCompletedAt ||
+            ((entry.latestPracticeTotal || 0) === 0 && pTotal > 0);
+          if (shouldReplaceLatest) {
+            entry.latestPracticeScore = a.score || 0;
+            entry.latestPracticeTotal = pTotal;
+            entry.latestPracticeCompletedAt = completedAt;
+          }
         }
         if ((a.completedAt || 0) > (latestCompletedAtByTest[a.testId] || 0)) {
           latestCompletedAtByTest[a.testId] = a.completedAt || 0;
         }
       });
       setCompletedScoresMap(scores);
+      setTestAttemptSummariesMap(summaries);
       syncStreakWithCloudAndAttempts(currentUser.uid, attempts).catch(() => {});
 
       const latestClearedMap = getClearedInProgressTimestamps(currentUser.uid);
@@ -2525,13 +2568,6 @@ export default function App() {
       : evalResult.overallPercentage;
     const grade = evalResult.grade;
 
-    if (!isPracticeSession) {
-      setCompletedScoresMap((prev) => ({
-        ...prev,
-        [selectedTestId]: Math.max(prev[selectedTestId] || 0, correctCount),
-      }));
-    }
-
     const writingRawScore = writingScores
       ? writingScores.task1Score + writingScores.task2Score
       : undefined;
@@ -2595,6 +2631,47 @@ export default function App() {
       practiceAuditLogs: auditLogs.length > 0 ? auditLogs : undefined,
       practicedQuestionsCount: auditLogs.length > 0 ? auditLogs.length : undefined,
     };
+
+    const isEligibleMock = isEligibleFullMockExamAttempt(attempt);
+    if (isEligibleMock) {
+      setCompletedScoresMap((prev) => ({
+        ...prev,
+        [selectedTestId]: Math.max(prev[selectedTestId] || 0, correctCount),
+      }));
+    }
+    setTestAttemptSummariesMap((prev) => {
+      const existing: TestAttemptCardSummary = prev[selectedTestId] || {
+        mockAttemptCount: 0,
+        mockBestBand: 0,
+        mockBestCorrect: 0,
+        mockTotalQuestions: 75,
+        practiceAttemptCount: 0,
+      };
+      if (isEligibleMock) {
+        const band = computeAttemptVstepBand(attempt);
+        return {
+          ...prev,
+          [selectedTestId]: {
+            ...existing,
+            mockAttemptCount: existing.mockAttemptCount + 1,
+            mockBestBand: Math.max(existing.mockBestBand || 0, band),
+            mockBestCorrect: Math.max(existing.mockBestCorrect || 0, attempt.score || 0),
+            mockTotalQuestions: attempt.totalQuestions || 75,
+          },
+        };
+      }
+      const pTotal = getEffectiveAttemptTotalQuestions(attempt);
+      return {
+        ...prev,
+        [selectedTestId]: {
+          ...existing,
+          practiceAttemptCount: existing.practiceAttemptCount + 1,
+          latestPracticeScore: attempt.score || 0,
+          latestPracticeTotal: pTotal,
+          latestPracticeCompletedAt: attempt.completedAt,
+        },
+      };
+    });
 
     lastSubmissionPayloadRef.current = {
       attempt,
@@ -3149,6 +3226,7 @@ export default function App() {
           onDeleteCustomTest={handleDeleteAnyTest}
           inProgressMap={inProgressMap}
           completedScoresMap={completedScoresMap}
+          testAttemptSummariesMap={testAttemptSummariesMap}
           customQuestionsMap={customQuestionsMap}
         />
         {renderFirestoreToast()}

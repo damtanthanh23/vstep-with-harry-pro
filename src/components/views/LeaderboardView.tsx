@@ -414,6 +414,10 @@ export const LeaderboardView: React.FC = () => {
           const isMe = Boolean(currentUser && currentUser.uid === uid);
           const bestBand10 = Number(data.bestVstepBandScore) || 0;
           const attemptsCount = Number(data.totalExamAttempts) || 0;
+          const mockCorrectCount =
+            isMe && typeof userProfile?.mockBestCorrect === 'number'
+              ? userProfile.mockBestCorrect
+              : 0;
           const streak = isMe
             ? Math.max(Number(data.streakDays) || 0, userStreak)
             : Number(data.streakDays) || 0;
@@ -424,7 +428,7 @@ export const LeaderboardView: React.FC = () => {
             name,
             avatarUrl: data.photoURL || '',
             vstepBandScore: bestBand10,
-            bestRawScore: Math.round((bestBand10 / 10) * 75),
+            bestRawScore: mockCorrectCount,
             totalQuestions: 75,
             attemptsCount,
             levelLabel: computeVstepLevelLabel(bestBand10, attemptsCount),
@@ -1075,7 +1079,9 @@ export const LeaderboardView: React.FC = () => {
                         {top2.vstepBandScore.toFixed(1)}/10
                       </div>
                       <div className="text-xs text-slate-400 font-bold">
-                        ({top2.bestRawScore}/{top2.totalQuestions} câu · {top2.attemptsCount} lượt)
+                        {top2.bestRawScore > 0
+                          ? `(${top2.bestRawScore}/${top2.totalQuestions} câu · ${top2.attemptsCount} lượt thi thử)`
+                          : `(${top2.attemptsCount} lượt thi thử)`}
                       </div>
                     </div>
                   ) : (
@@ -1170,7 +1176,9 @@ export const LeaderboardView: React.FC = () => {
                       {top1.vstepBandScore.toFixed(1)}/10
                     </div>
                     <div className="text-xs text-amber-700 dark:text-amber-300 font-bold">
-                      ({top1.bestRawScore}/{top1.totalQuestions} câu · {top1.attemptsCount} lượt)
+                      {top1.bestRawScore > 0
+                        ? `(${top1.bestRawScore}/${top1.totalQuestions} câu · ${top1.attemptsCount} lượt thi thử)`
+                        : `(${top1.attemptsCount} lượt thi thử)`}
                     </div>
                   </div>
                 ) : (
@@ -1256,7 +1264,9 @@ export const LeaderboardView: React.FC = () => {
                         {top3.vstepBandScore.toFixed(1)}/10
                       </div>
                       <div className="text-xs text-slate-400 font-bold">
-                        ({top3.bestRawScore}/{top3.totalQuestions} câu · {top3.attemptsCount} lượt)
+                        {top3.bestRawScore > 0
+                          ? `(${top3.bestRawScore}/${top3.totalQuestions} câu · ${top3.attemptsCount} lượt thi thử)`
+                          : `(${top3.attemptsCount} lượt thi thử)`}
                       </div>
                     </div>
                   ) : (
@@ -1356,9 +1366,9 @@ export const LeaderboardView: React.FC = () => {
                     <strong className="text-slate-900 dark:text-white font-black">
                       {currentUserEntry.attemptsCount > 0
                         ? `${currentUserEntry.vstepBandScore.toFixed(1)}/10`
-                        : 'Chưa nộp bài'}
+                        : 'Chưa thi thử'}
                     </strong>{' '}
-                    ({currentUserEntry.attemptsCount} lượt thi)
+                    ({currentUserEntry.attemptsCount} lượt thi thử)
                   </span>
                 ) : (
                   <span>
@@ -1606,7 +1616,7 @@ export const LeaderboardView: React.FC = () => {
                         ) : null}
                         <span>·</span>
                         {activeCategory === 'exam_score' ? (
-                          <span>Đã nộp {learner.attemptsCount} bài thi</span>
+                          <span>Đã nộp {learner.attemptsCount} bài thi thử</span>
                         ) : (
                           <span>Cập nhật {learner.updatedAt || 'Hôm nay'}</span>
                         )}
