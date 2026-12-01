@@ -8,8 +8,6 @@ import {
   HelpCircle,
   ChevronDown,
   ChevronUp,
-  Headphones,
-  Sparkles,
   BookOpen,
   WifiOff,
   CloudCheck,
@@ -59,7 +57,6 @@ interface ExamHeaderProps {
   isFullscreen?: boolean;
   tabSwitchCount?: number;
   onToggleFullscreen?: () => void;
-  onToggleMode: () => void;
   onPauseClick?: () => void;
   onSaveAndExitPractice?: () => void;
   onSubmitClick: () => void;
@@ -90,7 +87,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
   isFullscreen = false,
   tabSwitchCount = 0,
   onToggleFullscreen,
-  onToggleMode,
   onPauseClick,
   onSaveAndExitPractice,
   onSubmitClick,
@@ -104,7 +100,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
   const { theme, toggleTheme } = useTheme();
   const [isExitMenuOpen, setIsExitMenuOpen] = useState(false);
   const [isInstructionsModalOpen, setIsInstructionsModalOpen] = useState(false);
-  const [isAudioPlayerDrawerOpen, setIsAudioPlayerDrawerOpen] = useState(false);
 
   // Persistence: collapse/expand state for instruction ribbon
   const [isInstructionCollapsed, setIsInstructionCollapsed] = useState<boolean>(() => {
@@ -400,25 +395,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
             </button>
           )}
 
-          {/* Mode Toggle: Strictly restricted to Teachers / Admins ONLY (Desktop >= 768px; moved to ⋯ on mobile) */}
-          {isTeacherOrAdmin && (
-            <button
-              type="button"
-              onClick={onToggleMode}
-              className={`hidden md:flex items-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-black transition-all active:border-b-0 active:translate-y-0.5 cursor-pointer whitespace-nowrap ${
-                mode === 'practice'
-                  ? 'bg-[#FFC800] text-amber-950 border-2 border-[#FF9600] border-b-4 border-b-[#E58700] shadow-sm'
-                  : 'bg-white/20 text-white hover:bg-white/30 border border-white/25 border-b-3 border-b-black/25'
-              }`}
-              title="[Chế độ Giáo viên/Admin] Chuyển đổi linh hoạt giữa Luyện tập & Thi thử"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span className="hidden xs:inline">
-                {mode === 'practice' ? 'Luyện Tập' : 'Thi Thử'}
-              </span>
-            </button>
-          )}
-
           {/* Submit Button (Always visible on mobile & desktop) */}
           <button
             type="button"
@@ -451,20 +427,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                 <div className="absolute right-0 top-12 z-50 w-64 md:w-56 max-h-[75vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-2 shadow-2xl ring-1 ring-black/5 text-slate-800 dark:text-slate-100 border-2 border-lime-400 space-y-1">
                   {/* Mobile-only (< 768px) exam tools & secondary actions */}
                   <div className="md:hidden space-y-1 pb-1.5 mb-1 border-b border-slate-100 dark:border-slate-800">
-                    {showAudioPlayer && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsAudioPlayerDrawerOpen((prev) => !prev);
-                          setIsExitMenuOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-sky-700 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 transition-colors cursor-pointer"
-                      >
-                        <Headphones className="h-4 w-4 text-[#1CB0F6] shrink-0" />
-                        <span>{isAudioPlayerDrawerOpen ? 'Ẩn thanh Nghe Audio' : 'Mở thanh Nghe Audio'}</span>
-                      </button>
-                    )}
-
                     {onPauseClick && (
                       <button
                         type="button"
@@ -576,22 +538,6 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
                       </button>
                     )}
 
-                    {isTeacherOrAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsExitMenuOpen(false);
-                          onToggleMode();
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 transition-colors cursor-pointer"
-                      >
-                        <Sparkles className="h-4 w-4 text-[#FF9600] shrink-0" />
-                        <span>
-                          Chế độ: {mode === 'practice' ? 'Luyện tập (Đổi sang Thi)' : 'Thi thử (Đổi sang Luyện)'}
-                        </span>
-                      </button>
-                    )}
-
                     {(hasRealBackup || !isOnline || cloudSyncStatus !== 'idle') && (
                       <button
                         type="button"
@@ -668,14 +614,15 @@ export const ExamHeader: React.FC<ExamHeaderProps> = React.memo(({
         </div>
       </div>
 
-      {/* Mobile Audio Drawer if open */}
-      {showAudioPlayer && isAudioPlayerDrawerOpen && (
-        <div className="md:hidden bg-white p-3 border-b-2 border-lime-500 shadow-md">
+      {/* Always-visible Sticky 1-Row Mobile Audio Mini-Player (LISTENING only, hidden on R/W/S) */}
+      {showAudioPlayer && (
+        <div className="md:hidden bg-[#46a302] px-2.5 pb-1.5 pt-0.5 border-t border-white/15">
           <InteractiveAudioPlayer
+            variant="mobileMini"
             onUploadFile={onUploadAudioFile}
             customAudioName={customAudioName}
             audioBadgeLabel={audioBadgeLabel}
-            isCompact={false}
+            isCompact={true}
           />
         </div>
       )}

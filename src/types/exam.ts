@@ -140,6 +140,7 @@ export interface InProgressAttempt {
   testId: string;
   testTitle?: string;
   mode: 'exam' | 'practice';
+  sessionModeLocked?: boolean;
   selectedParts?: string[]; // e.g., ['L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'R4', 'W1', 'W2', 'S1', 'S2', 'S3']
   answers: Record<number, string>;
   flagged: Record<number, boolean>;
@@ -230,6 +231,7 @@ export interface UserExamAttempt {
   testId: string;
   testTitle: string;
   mode: 'exam' | 'practice';
+  sessionModeLocked?: boolean;
   score: number;
   totalQuestions: number;
   percentage: number;

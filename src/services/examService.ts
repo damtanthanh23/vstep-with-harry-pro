@@ -870,6 +870,7 @@ const FULL_VSTEP_12_PARTS = [
 
 export interface AttemptEligibilityLike {
   mode?: 'exam' | 'practice' | string;
+  sessionModeLocked?: boolean;
   totalQuestions?: number;
   selectedParts?: string[];
   answers?: Record<number, string> | Record<string, string>;
@@ -931,6 +932,7 @@ function countAnsweredMcqs(attempt: AttemptEligibilityLike | null | undefined): 
 /**
  * Strictly validates whether an attempt qualifies as a FULL 4-skill VSTEP mock exam for the leaderboard:
  * - mode must explicitly be 'exam' (legacy attempts without `mode` are excluded)
+ * - sessionModeLocked must be true for new sessions (legacy attempts without this field remain eligible)
  * - totalQuestions >= 75 (35 Listening + 40 Reading)
  * - selectedParts must either be empty/undefined OR include all 12 parts (L1-3, R1-4, W1-2, S1-3)
  * - at least 1 MCQ must be answered (rejects blank submissions)
@@ -941,6 +943,7 @@ export function isEligibleFullMockExamAttempt(
 ): boolean {
   if (!attempt) return false;
   if (attempt.mode !== 'exam') return false;
+  if (attempt.sessionModeLocked !== undefined && attempt.sessionModeLocked !== true) return false;
   if (typeof attempt.totalQuestions !== 'number' || attempt.totalQuestions < 75) return false;
   const parts = attempt.selectedParts;
   if (Array.isArray(parts) && parts.length > 0) {

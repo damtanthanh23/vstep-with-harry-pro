@@ -20,6 +20,7 @@ interface InteractiveAudioPlayerProps {
   customAudioName?: string;
   audioBadgeLabel?: string;
   isCompact?: boolean;
+  variant?: 'default' | 'mobileMini';
 }
 
 export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
@@ -27,6 +28,7 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
   customAudioName,
   audioBadgeLabel,
   isCompact = false,
+  variant = 'default',
 }) => {
   const [isPlaying, setIsPlaying] = useState(examAudioManager.isPlaying());
   const [isLoadingAudio, setIsLoadingAudio] = useState(examAudioManager.isLoadingAudio());
@@ -104,6 +106,132 @@ export const InteractiveAudioPlayer: React.FC<InteractiveAudioPlayerProps> = ({
 
   // Speed options with 0.1x steps
   const SPEED_OPTIONS = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5];
+
+  if (variant === 'mobileMini') {
+    return (
+      <div
+        className={`relative flex w-full items-center gap-2 rounded-xl bg-white/95 dark:bg-slate-900/95 px-2 py-1 shadow-xs border ${
+          hasMissingAudioError
+            ? 'border-[#FF9600]'
+            : isSpeechFallback
+            ? 'border-[#1CB0F6]'
+            : 'border-lime-200 dark:border-slate-700'
+        } text-slate-800 dark:text-slate-100`}
+      >
+        {/* Play / Pause Button */}
+        <button
+          type="button"
+          data-inline-trigger="true"
+          onClick={() => examAudioManager.togglePlay()}
+          disabled={isLoadingAudio}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white border border-b-2 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer ${
+            isLoadingAudio
+              ? 'bg-[#1CB0F6] border-[#1899D6] opacity-85 cursor-wait'
+              : hasMissingAudioError
+              ? 'bg-[#FF9600] border-[#E58700]'
+              : isSpeechFallback
+              ? 'bg-[#1CB0F6] border-[#1899D6]'
+              : 'bg-[#58CC02] border-[#46A302]'
+          }`}
+          aria-label={isPlaying ? 'Tạm dừng audio' : 'Phát audio'}
+        >
+          {isLoadingAudio ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : isPlaying ? (
+            <Pause className="h-3.5 w-3.5" />
+          ) : (
+            <Play className="h-3.5 w-3.5 ml-0.5" />
+          )}
+        </button>
+
+        {/* Center Track: Current Time / Seek Bar / Total Duration (or compact status) */}
+        {isLoadingAudio ? (
+          <div className="flex flex-1 min-w-0 items-center gap-1.5 text-xs font-bold text-[#1899D6]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+            <span className="truncate">Đang tải MP3...</span>
+          </div>
+        ) : hasMissingAudioError ? (
+          <div className="flex flex-1 min-w-0 items-center justify-between gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+            <span className="inline-flex items-center gap-1 truncate">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FF9600]" />
+              <span className="truncate">Chưa có MP3</span>
+            </span>
+            <button
+              type="button"
+              data-inline-trigger="true"
+              onClick={() => examAudioManager.retryLoadAudio(true)}
+              className="btn-duo-orange inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black cursor-pointer shrink-0"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Tải lại</span>
+            </button>
+          </div>
+        ) : isSpeechFallback ? (
+          <div className="flex flex-1 min-w-0 items-center gap-1.5 text-xs font-bold text-[#0E74A5] dark:text-sky-300">
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#1CB0F6]" />
+            <span className="truncate">Giọng đọc máy (en-US)</span>
+          </div>
+        ) : (
+          <div className="flex flex-1 min-w-0 items-center gap-1.5">
+            <span className="font-mono text-[11px] font-black text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
+              {formatTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min="0"
+              max={duration || 100}
+              value={currentTime}
+              onChange={handleSeek}
+              disabled={!duration}
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 dark:bg-slate-700 accent-[#58CC02] disabled:opacity-50"
+              aria-label="Thanh tiến trình audio"
+            />
+            <span className="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {formatTime(duration)}
+            </span>
+          </div>
+        )}
+
+        {/* Speed Selector */}
+        <div className="relative shrink-0" ref={speedMenuRef}>
+          <button
+            type="button"
+            data-inline-trigger="true"
+            onClick={() => setIsSpeedMenuOpen((prev) => !prev)}
+            className="flex h-8 items-center gap-1 rounded-lg bg-[#D7FFB8]/70 dark:bg-emerald-950/70 px-2 text-[11px] font-black text-[#2B6600] dark:text-lime-300 border border-[#58CC02] cursor-pointer tabular-nums"
+            aria-label="Tốc độ phát audio"
+          >
+            <Gauge className="h-3 w-3 shrink-0" />
+            <span>{playbackRate.toFixed(1)}x</span>
+          </button>
+
+          {isSpeedMenuOpen && (
+            <div className="absolute right-0 top-full mt-1.5 z-[80] w-32 rounded-2xl bg-white dark:bg-slate-900 p-1.5 shadow-2xl border-2 border-[#58CC02] border-b-4 border-b-[#46A302] flex flex-col gap-0.5 max-h-64 overflow-y-auto">
+              <div className="px-2 py-1 text-xs font-black uppercase text-slate-400 border-b border-slate-100 dark:border-slate-800 mb-1">
+                Tốc độ (±0.1)
+              </div>
+              {SPEED_OPTIONS.map((rate) => (
+                <button
+                  key={rate}
+                  type="button"
+                  data-inline-trigger="true"
+                  onClick={() => handleSpeedSelect(rate)}
+                  className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer ${
+                    Math.abs(playbackRate - rate) < 0.01
+                      ? 'bg-[#58CC02] text-white shadow-2xs'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-lime-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{rate.toFixed(1)}x</span>
+                  {rate === 1.0 && <span className="text-xs opacity-85">Chuẩn</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

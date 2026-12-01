@@ -356,6 +356,8 @@ export default function App() {
   const [currentScreen, setCurrentScreen] = useState<'landing' | 'selection' | 'exam' | 'results' | 'builder'>('landing');
   const [selectedTestId, setSelectedTestId] = useState<string>('test-1');
   const [examMode, setExamMode] = useState<'exam' | 'practice'>('exam');
+  const [sessionModeLocked, setSessionModeLocked] = useState<boolean>(true);
+  const initialSessionModeRef = useRef<'exam' | 'practice'>('exam');
 
   // Custom Tests & Deleted Tests from Firestore Realtime
   const [customTests, setCustomTests] = useState<TestMetadata[]>([]);
@@ -890,6 +892,7 @@ export default function App() {
       testId: selectedTestId,
       testTitle: matchedTest?.title || 'Đề thi VSTEP',
       mode: examMode,
+      sessionModeLocked: sessionModeLocked && initialSessionModeRef.current === examMode,
       selectedParts: selectedPartsForSession,
       answers,
       flagged,
@@ -912,6 +915,7 @@ export default function App() {
     selectedTestId,
     customTests,
     examMode,
+    sessionModeLocked,
     selectedPartsForSession,
     answers,
     flagged,
@@ -1763,10 +1767,6 @@ export default function App() {
     });
   }, []);
 
-  const handleToggleExamMode = useCallback(() => {
-    setExamMode((prev) => (prev === 'exam' ? 'practice' : 'exam'));
-  }, []);
-
   const handleOpenSubmitModal = useCallback(() => {
     setIsSubmitModalOpen(true);
   }, []);
@@ -1895,6 +1895,8 @@ export default function App() {
     clearSessionLocalAudioOverrides();
     setSelectedTestId(testId);
     setExamMode(saved.mode);
+    initialSessionModeRef.current = saved.mode;
+    setSessionModeLocked(saved.sessionModeLocked !== false);
     setSelectedPartsForSession(
       saved.selectedParts && saved.selectedParts.length > 0
         ? saved.selectedParts
@@ -2059,6 +2061,8 @@ export default function App() {
     clearSessionLocalAudioOverrides();
     const testId = pendingStartTestId;
     setSelectedTestId(testId);
+    initialSessionModeRef.current = examMode;
+    setSessionModeLocked(true);
     setActiveAttemptId(null);
     setActiveWritingAiEval(undefined);
     setActiveSpeakingAiEval(undefined);
@@ -2692,6 +2696,7 @@ export default function App() {
       testId: selectedTestId,
       testTitle: activeTestMetadata.title,
       mode: examMode,
+      sessionModeLocked: sessionModeLocked && initialSessionModeRef.current === examMode,
       score: correctCount,
       totalQuestions: questionsToScore.length,
       percentage,
@@ -3110,7 +3115,7 @@ export default function App() {
     );
   };
 
-  const renderReloadRecoveryBanner = (hasMobileBottomNav = false) => {
+  const renderReloadRecoveryBanner = (variant: 'landing' | 'selection' = 'selection') => {
     if (!recoverableExamSession || dismissedRecoveryBanner) return null;
 
     const answeredCnt = Object.values(recoverableExamSession.answers || {}).filter(
@@ -3131,90 +3136,135 @@ export default function App() {
         })
       : '';
 
+    const handleResumeFromBanner = () => {
+      if (!inProgressMap[recoverableExamSession.testId]) {
+        setInProgressMap((prev) => ({
+          ...prev,
+          [recoverableExamSession.testId]: recoverableExamSession,
+        }));
+      }
+      handleResumeInProgressTest(recoverableExamSession.testId);
+    };
+
+    const isLanding = variant === 'landing';
+
     return (
-      <div
-        className={`fixed ${
-          hasMobileBottomNav
-            ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-4'
-            : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
-        } right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl`}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
-              <Save className="h-4 w-4" />
-            </span>
-            <div>
-              <span className="block text-xs font-black uppercase tracking-wider text-[#E58700] dark:text-amber-400">
-                Tự động lưu nháp • {savedTimeLabel ? `Lưu lúc ${savedTimeLabel}` : 'Vừa lưu'}
-              </span>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white line-clamp-1">
-                {recoverableExamSession.testTitle || 'Đề thi VSTEP đang làm dở'}
-              </h4>
+      <>
+        {/* Landing mobile (< 768px): slim 1-row bar pinned at bottom so it never covers hero content */}
+        {isLanding && (
+          <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t-2 border-[#FF9600] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-2 shadow-2xl safe-area-pb">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
+                  <Save className="h-3.5 w-3.5" />
+                </span>
+                <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                  Đang làm dở: {recoverableExamSession.testTitle || 'Đề thi VSTEP'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-inline-trigger="true"
+                  onClick={handleResumeFromBanner}
+                  className="btn-duo-orange inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="h-3 w-3 fill-white shrink-0" />
+                  <span>Tiếp tục</span>
+                </button>
+                <button
+                  type="button"
+                  data-inline-trigger="true"
+                  onClick={() => setDismissedRecoveryBanner(true)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
+                  title="Ẩn thông báo này"
+                  aria-label="Ẩn thông báo này"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setDismissedRecoveryBanner(true)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
-            title="Ẩn thông báo này"
-           aria-label="Ẩn thông báo này">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        )}
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
-          <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-0.5">
-            {recoverableExamSession.mode === 'exam' ? 'Chế độ Thi thử' : 'Chế độ Luyện tập'}
-          </span>
-          {answeredCnt > 0 && (
-            <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5">
-              Đã khoanh {answeredCnt} câu
-            </span>
-          )}
-          {wWords > 0 && (
-            <span className="rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-2 py-0.5">
-              Writing: {wWords} từ
-            </span>
-          )}
-          {sWords > 0 && (
-            <span className="rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-2 py-0.5">
-              Speaking: {sWords} từ
-            </span>
-          )}
-          {(recoverableExamSession.timeRemainingSeconds || 0) > 0 && (
-            <span className="rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 px-2 py-0.5">
-              Còn {formatClock(recoverableExamSession.timeRemainingSeconds)}
-            </span>
-          )}
-        </div>
+        {/* Full floating recovery card (Desktop on Landing; All viewports above MobileBottomNav on Selection) */}
+        <div
+          className={`${isLanding ? 'hidden md:block' : 'block'} fixed ${
+            isLanding
+              ? 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
+              : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-4'
+          } right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-3xl border-2 border-[#FF9600] border-b-4 border-b-[#E58700] bg-white dark:bg-slate-900 p-4 shadow-2xl`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF4E5] dark:bg-amber-950 text-[#E58700] border border-[#FF9600]">
+                <Save className="h-4 w-4" />
+              </span>
+              <div>
+                <span className="block text-xs font-black uppercase tracking-wider text-[#E58700] dark:text-amber-400">
+                  Tự động lưu nháp • {savedTimeLabel ? `Lưu lúc ${savedTimeLabel}` : 'Vừa lưu'}
+                </span>
+                <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white line-clamp-1">
+                  {recoverableExamSession.testTitle || 'Đề thi VSTEP đang làm dở'}
+                </h4>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedRecoveryBanner(true)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 cursor-pointer"
+              title="Ẩn thông báo này"
+              aria-label="Ẩn thông báo này"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-        <div className="mt-3 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setDismissedRecoveryBanner(true)}
-            className="btn-duo-white rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer"
-          >
-            Để sau
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!inProgressMap[recoverableExamSession.testId]) {
-                setInProgressMap((prev) => ({
-                  ...prev,
-                  [recoverableExamSession.testId]: recoverableExamSession,
-                }));
-              }
-              handleResumeInProgressTest(recoverableExamSession.testId);
-            }}
-            className="btn-duo-orange inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-[11px] font-black cursor-pointer"
-          >
-            <Play className="h-3.5 w-3.5 fill-white" />
-            <span>Tiếp tục làm bài ngay</span>
-          </button>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+            <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-0.5">
+              {recoverableExamSession.mode === 'exam' ? 'Chế độ Thi thử' : 'Chế độ Luyện tập'}
+            </span>
+            {answeredCnt > 0 && (
+              <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5">
+                Đã khoanh {answeredCnt} câu
+              </span>
+            )}
+            {wWords > 0 && (
+              <span className="rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-2 py-0.5">
+                Writing: {wWords} từ
+              </span>
+            )}
+            {sWords > 0 && (
+              <span className="rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-2 py-0.5">
+                Speaking: {sWords} từ
+              </span>
+            )}
+            {(recoverableExamSession.timeRemainingSeconds || 0) > 0 && (
+              <span className="rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 px-2 py-0.5">
+                Còn {formatClock(recoverableExamSession.timeRemainingSeconds)}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDismissedRecoveryBanner(true)}
+              className="btn-duo-white rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer"
+            >
+              Để sau
+            </button>
+            <button
+              type="button"
+              onClick={handleResumeFromBanner}
+              className="btn-duo-orange inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-[11px] font-black cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5 fill-white" />
+              <span>Tiếp tục làm bài ngay</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </>
     );
   };
 
@@ -3241,7 +3291,7 @@ export default function App() {
           onOpenAdminFeedbackModal={() => setIsAdminFeedbackModalOpen(true)}
         />
         {renderFirestoreToast()}
-        {renderReloadRecoveryBanner()}
+        {renderReloadRecoveryBanner('landing')}
         <LoginModal
           isOpen={isLoginModalOpen}
           onClose={() => setIsLoginModalOpen(false)}
@@ -3373,7 +3423,7 @@ export default function App() {
           customQuestionsMap={customQuestionsMap}
         />
         {renderFirestoreToast()}
-        {renderReloadRecoveryBanner(true)}
+        {renderReloadRecoveryBanner('selection')}
 
         {/* Pre-Start Part & Timer Configuration Modal (Item 15 & 16) */}
         {preStartModalOpen && (
@@ -4094,7 +4144,6 @@ export default function App() {
           tabSwitchCount={tabSwitchCount}
           onToggleFullscreen={handleToggleFullscreen}
           showAudioPlayer={currentGroup.section === 'LISTENING' && currentGroup.type !== 'transition'}
-          onToggleMode={handleToggleExamMode}
           onSubmitClick={handleOpenSubmitModal}
           onExitClick={handleBackToTests}
           onPauseClick={handlePauseExamRoom}

@@ -143,6 +143,7 @@ export interface UserExamAttempt {
   testId: string;
   testTitle: string;
   mode: 'exam' | 'practice';
+  sessionModeLocked?: boolean;
   score: number;
   totalQuestions: number;
   percentage: number;
@@ -201,6 +202,7 @@ export interface InProgressAttempt {
   testId: string;
   testTitle?: string;
   mode?: 'exam' | 'practice';
+  sessionModeLocked?: boolean;
   startedAt?: number;
   lastUpdatedAt?: number;
   savedAt?: number;
