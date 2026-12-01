@@ -853,6 +853,42 @@ export async function flushPendingSubmissionQueue(
   return { synced, remaining };
 }
 
+const FULL_VSTEP_12_PARTS = [
+  'L1',
+  'L2',
+  'L3',
+  'R1',
+  'R2',
+  'R3',
+  'R4',
+  'W1',
+  'W2',
+  'S1',
+  'S2',
+  'S3',
+] as const;
+
+/**
+ * Strictly validates whether an attempt qualifies as a FULL 4-skill VSTEP mock exam for the leaderboard:
+ * - mode must explicitly be 'exam' (legacy attempts without `mode` are excluded)
+ * - totalQuestions >= 75 (35 Listening + 40 Reading)
+ * - selectedParts must either be empty/undefined OR include all 12 parts (L1-3, R1-4, W1-2, S1-3)
+ */
+export function isEligibleFullMockExamAttempt(
+  attempt: Partial<UserExamAttempt> | null | undefined
+): boolean {
+  if (!attempt) return false;
+  if (attempt.mode !== 'exam') return false;
+  if (typeof attempt.totalQuestions !== 'number' || attempt.totalQuestions < 75) return false;
+  const parts = attempt.selectedParts;
+  if (Array.isArray(parts) && parts.length > 0) {
+    const normalized = new Set(parts.map((p) => String(p).trim().toUpperCase()));
+    const hasAll12 = FULL_VSTEP_12_PARTS.every((code) => normalized.has(code));
+    if (!hasAll12) return false;
+  }
+  return true;
+}
+
 /**
  * Save user exam attempt result to Firestore (uploading Speaking audio to Storage first,
  * writing full attempt ONLY to `users/{uid}/attempts/{attemptId}`, and writing lightweight summary ONLY to `users/{uid}`).
@@ -982,19 +1018,19 @@ export async function recordUserAttempt(
     const userDocRef = doc(db, 'users', userId);
     const userSnap = await getDoc(userDocRef);
     const userData = userSnap.exists() ? userSnap.data() : {};
-    const isPractice = attempt.mode === 'practice';
+    const isFullMockExam = isEligibleFullMockExamAttempt(safePayload);
     const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
     const prevBestRaw = Number(userData?.bestRawScore) || 0;
     const currentAttemptsCount = Number(userData?.totalExamAttempts) || 0;
     const attemptBand =
-      !isPractice && typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
+      isFullMockExam && typeof attempt.vstepBandScore === 'number' && attempt.vstepBandScore > 0
         ? attempt.vstepBandScore
-        : !isPractice
+        : isFullMockExam
         ? Number((attempt.percentage / 10).toFixed(1))
         : 0;
     const attemptRaw = Number(attempt.score) || 0;
-    const newBestBand = isPractice ? prevBestBand : Math.max(prevBestBand, attemptBand);
-    const newBestRaw = isPractice ? prevBestRaw : Math.max(prevBestRaw, attemptRaw);
+    const newBestBand = isFullMockExam ? Math.max(prevBestBand, attemptBand) : prevBestBand;
+    const newBestRaw = isFullMockExam ? Math.max(prevBestRaw, attemptRaw) : prevBestRaw;
     const newTotalAttempts = Math.max(currentAttemptsCount + 1, 1);
 
     // Slim down any legacy bloated recentAttempts entries as well so users/{uid} immediately stays tiny (<10 KB)
@@ -1009,7 +1045,7 @@ export async function recordUserAttempt(
 
     const prevLeaderboard = userData?.leaderboardStats || {};
     const prevBestPct = Number(prevLeaderboard.bestPercentage) || 0;
-    const bestPct = isPractice ? prevBestPct : Math.max(prevBestPct, attempt.percentage || 0);
+    const bestPct = isFullMockExam ? Math.max(prevBestPct, attempt.percentage || 0) : prevBestPct;
 
     const buildUserSummaryPayload = (recentList: UserExamAttempt[]) =>
       sanitizeForFirestore({
@@ -1019,7 +1055,7 @@ export async function recordUserAttempt(
         lastAttemptAt: attempt.completedAt || Date.now(),
         lastTestTitle: (attempt.testTitle || 'Bài thi VSTEP').slice(0, 200),
         recentAttempts: recentList,
-        leaderboardStats: isPractice
+        leaderboardStats: !isFullMockExam
           ? {
               ...prevLeaderboard,
               totalCorrectAnswers: (Number(prevLeaderboard.totalCorrectAnswers) || 0) + attemptRaw,
@@ -1070,8 +1106,8 @@ export async function recordUserAttempt(
 
     await safeSetDocDetailed(userDocRef, userSummaryPayload, { merge: true }, 15000, true);
 
-    // Update public-safe leaderboard/{uid} ONLY on full mock exam submissions (strict 6-field schema, no PII)
-    if (!isPractice) {
+    // Update public-safe leaderboard/{uid} ONLY on full 4-skill mock exam submissions (strict 6-field schema, no PII)
+    if (isFullMockExam) {
       const displayNameClean =
         String(userData?.displayName || guestInfo?.name || 'Học viên')
           .trim()
@@ -1082,10 +1118,10 @@ export async function recordUserAttempt(
       const leaderboardPayload = {
         displayName: displayNameClean,
         photoURL: photoUrlClean,
-        bestVstepBandScore: Number(newBestBand) || 0,
+        bestVstepBandScore: Number(newBestBand.toFixed(1)) || 0,
         totalExamAttempts: fullExamCount,
         streakDays: streakVal,
-        updatedAt: Date.now(),
+        updatedAt: attempt.completedAt || Date.now(),
       };
       await safeSetDocDetailed(
         doc(db, 'leaderboard', userId),
@@ -1103,20 +1139,30 @@ export async function recordUserAttempt(
 }
 
 /**
- * Admin one-time backfill: generates `leaderboard/{uid}` documents from existing `users` + full-exam `attempts`.
- * Strictly writes ONLY the 6 non-PII fields allowed by Firestore rules.
+ * Admin rebuild/cleanup: regenerates `leaderboard/{uid}` strictly from eligible full 4-skill mock exam attempts
+ * (`mode === 'exam'`, `totalQuestions >= 75`, and `selectedParts` empty or all 12 parts).
+ * Removes any stale `leaderboard/{uid}` document belonging to users without a valid full mock exam.
  */
 export async function backfillLeaderboardFromExistingUsers(): Promise<{
   processedUsers: number;
   writtenEntries: number;
+  removedEntries: number;
 }> {
   if (!canWriteToFirestore()) {
     throw new Error('Không thể ghi vào Firestore khi đang ngoại tuyến hoặc chưa đăng nhập.');
   }
 
-  const usersSnap = await getDocs(collection(db, 'users'));
+  const [usersSnap, existingLeaderboardSnap] = await Promise.all([
+    getDocs(collection(db, 'users')),
+    getDocs(collection(db, 'leaderboard')),
+  ]);
+
+  const existingLeaderboardIds = new Set<string>(existingLeaderboardSnap.docs.map((d) => d.id));
+  const validLeaderboardIds = new Set<string>();
+
   let processedUsers = 0;
   let writtenEntries = 0;
+  let removedEntries = 0;
 
   for (const userDoc of usersSnap.docs) {
     const uid = userDoc.id;
@@ -1127,12 +1173,13 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
 
     let bestBand = 0;
     let fullExamCount = 0;
+    let latestFullExamAt = 0;
 
     try {
       const attSnap = await getDocs(collection(db, 'users', uid, 'attempts'));
       attSnap.forEach((aDoc) => {
         const a = aDoc.data() as UserExamAttempt;
-        if (a?.mode === 'practice') return;
+        if (!isEligibleFullMockExamAttempt(a)) return;
         fullExamCount++;
         const band =
           typeof a?.vstepBandScore === 'number' && a.vstepBandScore > 0
@@ -1141,21 +1188,25 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
             ? Number((a.percentage / 10).toFixed(1))
             : 0;
         if (band > bestBand) bestBand = band;
+        const completed = Number(a?.completedAt) || 0;
+        if (completed > latestFullExamAt) latestFullExamAt = completed;
       });
     } catch {
-      // Fallback to summary fields on users/{uid}
+      // If attempts subcollection cannot be read, treat as 0 eligible full exams (never fallback to legacy summary fields)
+      fullExamCount = 0;
+      bestBand = 0;
     }
 
-    if (fullExamCount === 0) {
-      const summaryFullCount = Number(u?.leaderboardStats?.totalAttempts) || 0;
-      const summaryBestBand = Number(u?.bestVstepBandScore || u?.leaderboardStats?.bestVstepBandScore) || 0;
-      if (summaryFullCount > 0 || summaryBestBand > 0) {
-        fullExamCount = Math.max(1, summaryFullCount);
-        bestBand = summaryBestBand;
+    if (fullExamCount <= 0) {
+      if (existingLeaderboardIds.has(uid)) {
+        const deleted = await safeDeleteDoc(doc(db, 'leaderboard', uid));
+        if (deleted) {
+          removedEntries++;
+          existingLeaderboardIds.delete(uid);
+        }
       }
+      continue;
     }
-
-    if (fullExamCount <= 0 && bestBand <= 0) continue;
 
     const displayNameClean =
       String(u?.displayName || 'Học viên')
@@ -1172,16 +1223,27 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
         bestVstepBandScore: Number(bestBand.toFixed(1)),
         totalExamAttempts: fullExamCount,
         streakDays: streakVal,
-        updatedAt: Date.now(),
+        updatedAt: latestFullExamAt || Date.now(),
       },
       undefined,
       15000,
       true
     );
-    if (res.ok) writtenEntries++;
+    if (res.ok) {
+      writtenEntries++;
+      validLeaderboardIds.add(uid);
+    }
   }
 
-  return { processedUsers, writtenEntries };
+  // Clean up any remaining orphan / demo / non-eligible leaderboard docs
+  for (const staleId of existingLeaderboardIds) {
+    if (!validLeaderboardIds.has(staleId)) {
+      const deleted = await safeDeleteDoc(doc(db, 'leaderboard', staleId));
+      if (deleted) removedEntries++;
+    }
+  }
+
+  return { processedUsers, writtenEntries, removedEntries };
 }
 
 /**
@@ -1250,6 +1312,7 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
       let bestBand = 0;
       let bestRaw = 0;
       sorted.forEach((att) => {
+        if (!isEligibleFullMockExamAttempt(att)) return;
         const raw = Number(att.score) || 0;
         const tot = Number(att.totalQuestions) || 75;
         const band =

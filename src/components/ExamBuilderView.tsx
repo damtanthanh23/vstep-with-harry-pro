@@ -86,6 +86,7 @@ import {
   compactQuestionsForStorage,
 } from '../services/examService';
 import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface ExamBuilderViewProps {
   initialTest?: TestMetadata | null;
@@ -260,7 +261,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
   onTestSaved,
   onSaveProgress,
 }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const isEditing = !!initialTest;
 
   // Initialize with initialTest if editing, or 100% BLANK template when creating a new exam manually (strictly prefixed with vstep-test-)
@@ -620,8 +621,12 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         }),
       });
       if (!resp.ok) {
-        const errJson = await resp.json().catch(() => ({}));
-        throw new Error(errJson.error || 'Không thể sinh đề tự động lúc này.');
+        const msg = await parseAiResponseError(
+          resp,
+          userProfile?.role,
+          'Không thể sinh đề tự động lúc này.'
+        );
+        throw new Error(msg);
       }
       const result = await resp.json();
       const data = result.data || {};
@@ -792,7 +797,17 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
       setTimeout(() => setQuickFillNotice(null), 4500);
       setIsAiPartGenOpen(false);
     } catch (err: any) {
-      setAiGenError(err?.message || 'Có lỗi xảy ra khi gọi AI sinh đề.');
+      const rawMsg = String(err?.message || '');
+      const isFetchErr = !rawMsg || /Failed to fetch|NetworkError|Load failed/i.test(rawMsg);
+      setAiGenError(
+        isFetchErr
+          ? formatAiErrorMessage({
+              role: userProfile?.role,
+              isNetworkError: true,
+              fallbackAdminMessage: 'Có lỗi xảy ra khi gọi AI sinh đề.',
+            })
+          : rawMsg
+      );
     } finally {
       setIsGeneratingAiPart(false);
     }

@@ -18,9 +18,12 @@ import {
   Volume2,
   Check,
   Copy,
+  AlertTriangle,
 } from 'lucide-react';
 import { WritingTask, WritingSubmission, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import { examAudioManager } from '../utils/audioManager';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface InStageWritingCoachResult {
   overallBand10: number;
@@ -161,6 +164,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
   onChange,
   onProceedToReview,
 }) => {
+  const { userProfile } = useAuth();
   const [internalTaskIndex, setInternalTaskIndex] = useState<0 | 1>(0);
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
   const [showPhraseBank, setShowPhraseBank] = useState(true);
@@ -173,6 +177,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
   >({});
   const [isCoaching, setIsCoaching] = useState<boolean>(false);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [confirmUnderMinWords, setConfirmUnderMinWords] = useState<boolean>(false);
   const [appliedCorrections, setAppliedCorrections] = useState<Record<string, boolean>>({});
   const [copiedUpgradedSample, setCopiedUpgradedSample] = useState<boolean>(false);
 
@@ -319,17 +324,26 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
     updateCurrentTaskText(`${trimmed}${separator}${phraseEn}`, true);
   };
 
-  const handleRunAiCoach = async () => {
+  const handleRunAiCoach = async (forceUnderMinWords: boolean = false) => {
     if (isCoaching) return;
     flushToParent();
     const trimmed = currentText.trim();
-    if (countWords(trimmed) < 10) {
+    const words = countWords(trimmed);
+    const minRequired = task.minWords || (task.partNumber === 1 ? 120 : 250);
+    if (words < 10) {
+      setConfirmUnderMinWords(false);
       setCoachError(
         'Bạn vui lòng viết tối thiểu 10 từ tiếng Anh trước khi bấm Chấm thử & Sửa lỗi AI.'
       );
       return;
     }
+    if (words < minRequired && !forceUnderMinWords) {
+      setCoachError(null);
+      setConfirmUnderMinWords(true);
+      return;
+    }
 
+    setConfirmUnderMinWords(false);
     setIsCoaching(true);
     setCoachError(null);
     coachAbortRef.current?.abort();
@@ -346,21 +360,17 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
           taskNumber: task.partNumber,
           promptText: `${task.instruction || ''}\n${task.stimulusText || ''}`.trim(),
           studentText: trimmed,
-          minWords: task.minWords,
+          minWords: minRequired,
           sampleAnswer: task.sampleAnswer || '',
         }),
       });
       if (!response.ok) {
-        let serverMsg = '';
-        try {
-          const errJson = await response.json();
-          serverMsg = errJson?.error || errJson?.message || '';
-        } catch {
-          // ignore non-json error body
-        }
-        throw new Error(
-          serverMsg || `Máy chủ chấm AI tạm thời bận (mã ${response.status}). Vui lòng thử lại sau vài giây.`
+        const msg = await parseAiResponseError(
+          response,
+          userProfile?.role,
+          'Máy chủ chấm AI Writing tạm thời bận.'
         );
+        throw new Error(msg);
       }
       const data: InStageWritingCoachResult = await response.json();
       setCoachResultByTask((prev) => ({
@@ -369,11 +379,11 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
       }));
     } catch (err: any) {
       if (err?.name === 'AbortError') {
-        setCoachError(
-          'Hết thời gian chờ phản hồi từ Giám khảo AI (quá 45 giây). Vui lòng kiểm tra kết nối mạng và bấm thử lại.'
-        );
+        setCoachError(formatAiErrorMessage({ role: userProfile?.role, isTimeout: true }));
       } else {
-        setCoachError(err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.');
+        setCoachError(
+          err?.message || formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true })
+        );
       }
     } finally {
       window.clearTimeout(timeoutId);
@@ -741,9 +751,9 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                 {!isReviewMode && mode === 'practice' && (
                   <button
                     type="button"
-                    onClick={handleRunAiCoach}
+                    onClick={() => handleRunAiCoach(false)}
                     disabled={isCoaching}
-                    className="btn-duo-purple inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer disabled:opacity-60"
+                    className="btn-duo-purple inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer disabled:opacity-60"
                     title="Chấm thử ngay bài viết Task này theo 4 tiêu chí VSTEP kèm sửa lỗi câu & bài mẫu nâng band"
                    aria-label="Chấm thử ngay bài viết Task này theo 4 tiêu chí VSTEP kèm sửa lỗi câu & bài mẫu nâng band">
                     {isCoaching ? (
@@ -870,7 +880,10 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               rows={15}
               readOnly={isReviewMode}
               value={currentText}
-              onChange={handleTextChange}
+              onChange={(e) => {
+                handleTextChange(e);
+                if (confirmUnderMinWords) setConfirmUnderMinWords(false);
+              }}
               onBlur={flushToParent}
               placeholder={
                 activeTaskIndex === 0
@@ -879,6 +892,33 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               }
               className="w-full rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden transition-all focus:border-[#CE82FF] focus:bg-white dark:focus:bg-slate-900 resize-none"
             />
+
+            {confirmUnderMinWords && !isCoaching && (
+              <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 p-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Bài chưa đủ {task.minWords || (task.partNumber === 1 ? 120 : 250)} từ – VSTEP sẽ trừ điểm Task Fulfilment.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnderMinWords(false)}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black cursor-pointer"
+                  >
+                    Viết thêm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRunAiCoach(true)}
+                    className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                  >
+                    Vẫn chấm
+                  </button>
+                </div>
+              </div>
+            )}
 
             {coachError && (
               <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs font-bold text-amber-900 dark:text-amber-200">

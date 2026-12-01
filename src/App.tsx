@@ -120,7 +120,11 @@ import {
   subscribeToExamOrderConfig,
   sortTestsList,
 } from './services/examOrderService';
-import { EquipmentCheckModal } from './components/EquipmentCheckModal';
+import {
+  EquipmentCheckModal,
+  hasSkippedEquipmentCheckInSession,
+  setSkipEquipmentCheckInSession,
+} from './components/EquipmentCheckModal';
 import {
   recordSingleMistake,
   recordMistakesFromAttempt,
@@ -379,6 +383,9 @@ export default function App() {
   // Pre-Start Setup Modal state (Item 16)
   const [preStartModalOpen, setPreStartModalOpen] = useState<boolean>(false);
   const [isEquipmentCheckOpen, setIsEquipmentCheckOpen] = useState<boolean>(false);
+  const [skipEquipmentCheckSession, setSkipEquipmentCheckSession] = useState<boolean>(() =>
+    hasSkippedEquipmentCheckInSession()
+  );
   const [pendingStartTestId, setPendingStartTestId] = useState<string>('test-1');
   const [selectedPartsForSession, setSelectedPartsForSession] = useState<string[]>(ALL_PRACTICE_PARTS);
   const [practiceTimerType, setPracticeTimerType] = useState<'suggested' | 'custom' | 'untimed'>('suggested');
@@ -2063,7 +2070,7 @@ export default function App() {
         : selectedPartsForSession.some((p) => p.startsWith('L') || p.startsWith('S'));
 
     const alreadyCheckedInSession =
-      sessionStorage.getItem('vstep_equipment_checked') === 'true';
+      skipEquipmentCheckSession || hasSkippedEquipmentCheckInSession();
 
     if (hasAudioOrMicNeed && !alreadyCheckedInSession) {
       setPreStartModalOpen(false);
@@ -3633,14 +3640,13 @@ export default function App() {
             setIsEquipmentCheckOpen(false);
             setPreStartModalOpen(true);
           }}
+          onRememberInSessionChange={(skip) => {
+            setSkipEquipmentCheckInSession(skip);
+            setSkipEquipmentCheckSession(skip);
+          }}
           onConfirmEnterRoom={(skipFutureChecksInSession) => {
-            if (skipFutureChecksInSession) {
-              try {
-                sessionStorage.setItem('vstep_equipment_checked', 'true');
-              } catch {
-                // Ignore
-              }
-            }
+            setSkipEquipmentCheckInSession(skipFutureChecksInSession);
+            setSkipEquipmentCheckSession(skipFutureChecksInSession);
             executeLaunchExamRoom();
           }}
         />

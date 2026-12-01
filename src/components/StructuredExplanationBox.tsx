@@ -3,6 +3,8 @@ import { Sparkles, Volume2, Languages, Check, PanelLeftOpen, BookmarkPlus } from
 import { examAudioManager } from '../utils/audioManager';
 import { parseScriptIntoSpeakerTurns } from './InteractiveTranscriptModal';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModal';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface StructuredExplanationBoxProps {
   explanation?: string; // Deprecated & ignored: explanations are completely removed
@@ -31,6 +33,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
   onOpenEvidence,
   onHighlightQuote,
 }) => {
+  const { userProfile } = useAuth();
   const [liveQuestionTranslation, setLiveQuestionTranslation] = useState<string | null>(null);
   const [isTranslatingQuestion, setIsTranslatingQuestion] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
@@ -88,12 +91,22 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
           setLiveQuestionTranslation(data.translation);
         }
       } else {
-        const errData = await res.json().catch(() => ({}));
-        setTranslateError(errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`);
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể dịch câu hỏi bằng AI.'
+        );
+        setTranslateError(msg);
       }
     } catch (err) {
       console.error('Error translating question and options:', err);
-      setTranslateError('Không thể kết nối máy chủ AI để dịch câu hỏi.');
+      setTranslateError(
+        formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch câu hỏi.',
+        })
+      );
     } finally {
       setIsTranslatingQuestion(false);
     }

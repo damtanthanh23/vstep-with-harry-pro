@@ -54,6 +54,7 @@ import {
   syncUserVocabStateToCloud,
 } from '../services/vocabCloudService';
 import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 type UserPassageHighlight = ExamUserHighlight;
 
@@ -157,7 +158,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   const [liveTranslations, setLiveTranslations] = useState<Record<string, string>>({});
   const [loadingTransKey, setLoadingTransKey] = useState<string | null>(null);
 
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const uid = currentUser?.uid || 'guest';
 
   // Reading Passage & Question Stem User Highlighter & MCQ Option Elimination (Strikethrough)
@@ -716,17 +717,25 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           setLiveTranslations((prev) => ({ ...prev, [key]: data.translation }));
         }
       } else {
-        const errData = await res.json().catch(() => ({}));
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể dịch nội dung bằng AI.'
+        );
         setLiveTranslations((prev) => ({
           ...prev,
-          [key]: `⚠️ ${errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`}`,
+          [key]: `⚠️ ${msg}`,
         }));
       }
     } catch (err) {
       console.error('Translation fetch error:', err);
       setLiveTranslations((prev) => ({
         ...prev,
-        [key]: '⚠️ Không thể kết nối máy chủ AI để dịch lúc này.',
+        [key]: `⚠️ ${formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch lúc này.',
+        })}`,
       }));
     } finally {
       setLoadingTransKey(null);

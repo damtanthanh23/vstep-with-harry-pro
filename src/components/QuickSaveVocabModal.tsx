@@ -19,6 +19,7 @@ import {
   syncUserVocabStateToCloud,
 } from '../services/vocabCloudService';
 import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 import { examAudioManager } from '../utils/audioManager';
 
 export interface QuickSaveVocabPayload {
@@ -40,7 +41,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
   onClose,
   payload,
 }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const uid = currentUser?.uid || 'guest';
 
   const [word, setWord] = useState('');
@@ -81,13 +82,21 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
         if (data.exampleVi) setExampleVi(data.exampleVi);
         if (data.collocations) setCollocations(data.collocations);
       } else {
-        const errData = await res.json().catch(() => ({}));
-        setErrorMsg(
-          errData.error || `Không thể tra từ bằng AI (Mã lỗi ${res.status}). Bạn vẫn có thể nhập thủ công.`
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể tra từ bằng AI. Bạn vẫn có thể nhập thủ công.'
         );
+        setErrorMsg(msg);
       }
     } catch {
-      setErrorMsg('Không thể kết nối máy chủ AI. Bạn vẫn có thể nhập nghĩa thủ công.');
+      setErrorMsg(
+        formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI. Bạn vẫn có thể nhập nghĩa thủ công.',
+        })
+      );
     } finally {
       setIsLookingUp(false);
     }

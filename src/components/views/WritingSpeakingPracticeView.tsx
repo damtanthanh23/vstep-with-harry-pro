@@ -17,6 +17,7 @@ import {
   Square,
   RefreshCw,
   AlertCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import { TestMetadata, ExamSection } from '../../types/exam';
 import { SAMPLE_B1_WRITING_TASKS, WritingTask } from '../../types/writing';
@@ -26,6 +27,7 @@ import { QuickSaveVocabModal, QuickSaveVocabPayload } from '../QuickSaveVocabMod
 import { GlobalSelectionDictionaryPopover } from '../GlobalSelectionDictionaryPopover';
 import { recordStudyActivity } from '../../services/streakService';
 import { useAuth } from '../../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../../utils/aiErrorHelper';
 
 interface WritingSpeakingPracticeViewProps {
   tests: TestMetadata[];
@@ -89,7 +91,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
   onStartTest,
   onSelectMode,
 }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const [activeSkillTab, setActiveSkillTab] = useState<'writing' | 'speaking'>('writing');
   const [selectedTestId, setSelectedTestId] = useState<string>(tests[0]?.id || 'test-1');
   const [selectedSubPart, setSelectedSubPart] = useState<number>(0); // 0 = all
@@ -102,6 +104,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
   const [sandboxLoading, setSandboxLoading] = useState<Record<string, boolean>>({});
   const [sandboxResults, setSandboxResults] = useState<Record<string, any>>({});
   const [sandboxErrors, setSandboxErrors] = useState<Record<string, string>>({});
+  const [sandboxUnderMinConfirm, setSandboxUnderMinConfirm] = useState<Record<string, boolean>>({});
   const [sandboxSampleTab, setSandboxSampleTab] = useState<Record<string, 'B1' | 'B2' | 'C1'>>({});
 
   // Speech recognition & audio recording for Speaking Sandbox
@@ -196,10 +199,19 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     }
   };
 
-  const handleRunWritingAiSandbox = async (task: WritingTask, sandboxKey: string) => {
+  const getSpeakingMinWords = (partNumber: number) =>
+    partNumber === 1 ? 50 : partNumber === 2 ? 80 : 110;
+
+  const handleRunWritingAiSandbox = async (
+    task: WritingTask,
+    sandboxKey: string,
+    forceUnderMinWords: boolean = false
+  ) => {
     const text = (sandboxTexts[sandboxKey] || '').trim();
     const words = countWords(text);
+    const minWords = task.minWords || (task.partNumber === 1 ? 120 : 250);
     if (words < 10) {
+      setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: 'Vui lòng viết tối thiểu 10 từ tiếng Anh để Giám khảo AI phân tích và sửa lỗi chi tiết.',
@@ -207,6 +219,13 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       return;
     }
 
+    if (words < minWords && !forceUnderMinWords) {
+      setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
+      setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: true }));
+      return;
+    }
+
+    setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
@@ -223,15 +242,17 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
           title: task.title,
           stimulusText: task.stimulusText,
           bulletPoints: task.bulletPoints,
-          minWords: task.minWords || (task.partNumber === 1 ? 120 : 250),
+          minWords,
           studentText: text,
         }),
       });
       if (!resp.ok) {
-        const errPayload = await resp.json().catch(() => null);
-        throw new Error(
-          errPayload?.error || 'Máy chủ chấm AI đang bận hoặc chưa sẵn sàng. Vui lòng thử lại sau ít giây.'
+        const msg = await parseAiResponseError(
+          resp,
+          userProfile?.role,
+          'Máy chủ chấm AI Writing chưa sẵn sàng.'
         );
+        throw new Error(msg);
       }
       const data = await resp.json();
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
@@ -241,8 +262,9 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: isTimeout
-          ? 'Quá thời gian chờ 45 giây khi chấm AI. Bài viết của bạn vẫn được giữ nguyên — hãy bấm thử lại.'
-          : err?.message || 'Không thể kết nối Giám khảo AI lúc này. Vui lòng thử lại.',
+          ? formatAiErrorMessage({ role: userProfile?.role, isTimeout: true })
+          : err?.message ||
+            formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true }),
       }));
     } finally {
       clearTimeout(timeoutId);
@@ -250,10 +272,16 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     }
   };
 
-  const handleRunSpeakingAiSandbox = async (task: SpeakingTask, sandboxKey: string) => {
+  const handleRunSpeakingAiSandbox = async (
+    task: SpeakingTask,
+    sandboxKey: string,
+    forceUnderMinWords: boolean = false
+  ) => {
     const text = (sandboxTexts[sandboxKey] || '').trim();
     const words = countWords(text);
+    const minWords = getSpeakingMinWords(task.partNumber);
     if (words < 8) {
+      setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: 'Vui lòng thu âm hoặc nhập tối thiểu 8 từ tiếng Anh để Giám khảo AI chấm điểm và sửa lỗi.',
@@ -261,6 +289,13 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       return;
     }
 
+    if (words < minWords && !forceUnderMinWords) {
+      setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
+      setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: true }));
+      return;
+    }
+
+    setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
@@ -291,10 +326,12 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
         }),
       });
       if (!resp.ok) {
-        const errPayload = await resp.json().catch(() => null);
-        throw new Error(
-          errPayload?.error || 'Máy chủ chấm AI Speaking đang bận. Vui lòng thử lại sau ít giây.'
+        const msg = await parseAiResponseError(
+          resp,
+          userProfile?.role,
+          'Máy chủ chấm AI Speaking chưa sẵn sàng.'
         );
+        throw new Error(msg);
       }
       const data = await resp.json();
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
@@ -304,8 +341,9 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: isTimeout
-          ? 'Quá thời gian chờ 45 giây khi chấm AI Speaking. Nội dung của bạn vẫn được giữ nguyên — hãy bấm thử lại.'
-          : err?.message || 'Không thể kết nối Giám khảo AI Speaking lúc này. Vui lòng thử lại.',
+          ? formatAiErrorMessage({ role: userProfile?.role, isTimeout: true })
+          : err?.message ||
+            formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true }),
       }));
     } finally {
       clearTimeout(timeoutId);
@@ -632,9 +670,13 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                         <textarea
                           rows={6}
                           value={currentText}
-                          onChange={(e) =>
-                            setSandboxTexts((prev) => ({ ...prev, [sandboxKey]: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSandboxTexts((prev) => ({ ...prev, [sandboxKey]: val }));
+                            if (sandboxUnderMinConfirm[sandboxKey]) {
+                              setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
+                            }
+                          }}
                           placeholder={
                             isTask1
                               ? 'Dear ..., \nI am writing this letter to...'
@@ -642,6 +684,40 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           }
                           className="w-full rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-3.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white focus:border-[#A560E8] focus:outline-none leading-relaxed"
                         />
+
+                        {wordCount > 0 && wordCount < minWords && (
+                          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold space-y-2">
+                            <div className="flex items-start gap-2">
+                              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                              <span>
+                                Bài chưa đủ {minWords} từ (hiện tại {wordCount}/{minWords} từ) – VSTEP sẽ trừ điểm Task Fulfilment.
+                              </span>
+                            </div>
+                            {sandboxUnderMinConfirm[sandboxKey] && !isLoadingAi && (
+                              <div className="flex items-center justify-end gap-2 pt-1 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSandboxUnderMinConfirm((prev) => ({
+                                      ...prev,
+                                      [sandboxKey]: false,
+                                    }))
+                                  }
+                                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black cursor-pointer"
+                                >
+                                  Viết thêm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRunWritingAiSandbox(task, sandboxKey, true)}
+                                  className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                                >
+                                  Vẫn chấm
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {errorMsg && (
                           <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
@@ -1067,15 +1143,23 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                     )}
 
                     {/* IN-PLACE AI SPEAKING SANDBOX */}
-                    {isSandboxOpen && (
+                    {isSandboxOpen && (() => {
+                      const minSpeakWords = getSpeakingMinWords(task.partNumber);
+                      return (
                       <div className="mt-3 rounded-2xl bg-rose-50/50 dark:bg-slate-900/90 border-2 border-[#FF4B4B] p-3.5 space-y-3 animate-in fade-in duration-200">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span className="text-xs font-black text-[#EA2B2B] dark:text-rose-400 flex items-center gap-1.5">
                             <Mic className="h-3.5 w-3.5" />
                             <span>Thu Âm / Nhập Bài Nói &amp; Chấm AI Tại Chỗ</span>
                           </span>
-                          <span className="font-mono text-[11px] font-black tabular-nums px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            {wordCount} từ
+                          <span
+                            className={`font-mono text-xs font-black tabular-nums px-2 py-0.5 rounded-lg ${
+                              wordCount >= minSpeakWords
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                            }`}
+                          >
+                            {wordCount}/{minSpeakWords} từ tối thiểu
                           </span>
                         </div>
 
@@ -1106,15 +1190,53 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                         <textarea
                           rows={4}
                           value={currentText}
-                          onChange={(e) =>
-                            setSandboxTexts((prev) => ({ ...prev, [sandboxKey]: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSandboxTexts((prev) => ({ ...prev, [sandboxKey]: val }));
+                            if (sandboxUnderMinConfirm[sandboxKey]) {
+                              setSandboxUnderMinConfirm((prev) => ({ ...prev, [sandboxKey]: false }));
+                            }
+                          }}
                           placeholder="Nội dung bạn nói qua Mic sẽ hiện tại đây, hoặc bạn có thể tự gõ câu trả lời Speaking để AI chấm và nâng cấp câu..."
                           className="w-full rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs font-medium text-slate-900 dark:text-white focus:border-[#FF4B4B] focus:outline-none leading-relaxed"
                         />
 
+                        {wordCount > 0 && wordCount < minSpeakWords && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold space-y-2">
+                            <div className="flex items-start gap-2">
+                              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                              <span>
+                                Bài chưa đủ {minSpeakWords} từ (hiện tại {wordCount}/{minSpeakWords} từ) – VSTEP sẽ trừ điểm Task Fulfilment.
+                              </span>
+                            </div>
+                            {sandboxUnderMinConfirm[sandboxKey] && !isLoadingAi && (
+                              <div className="flex items-center justify-end gap-2 pt-1 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSandboxUnderMinConfirm((prev) => ({
+                                      ...prev,
+                                      [sandboxKey]: false,
+                                    }))
+                                  }
+                                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black cursor-pointer"
+                                >
+                                  Nói thêm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRunSpeakingAiSandbox(task, sandboxKey, true)}
+                                  className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                                >
+                                  Vẫn chấm
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {errorMsg && (
-                          <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-[11px] font-bold flex items-center gap-1.5">
+                          <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5">
                             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                             <span>{errorMsg}</span>
                           </div>
@@ -1124,7 +1246,7 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           <button
                             type="button"
                             onClick={() => toggleSandbox(sandboxKey)}
-                            className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                            className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
                           >
                             Thu gọn
                           </button>
@@ -1227,7 +1349,8 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Launch Buttons */}

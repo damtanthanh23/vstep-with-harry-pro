@@ -3,6 +3,8 @@ import { Volume2, BookmarkPlus, Sparkles, X, Loader2, BookOpen } from 'lucide-re
 import { playDictionaryAudio } from '../utils/dictionaryAudio';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModal';
 import { B1_VOCAB_LIST } from '../data/b1VocabData';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface QuickDictResult {
   word: string;
@@ -51,6 +53,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
   testId,
   testTitle,
 }) => {
+  const { userProfile } = useAuth();
   const [selectionState, setSelectionState] = useState<{
     text: string;
     contextSentence: string;
@@ -150,12 +153,16 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
               }),
             })
               .then(async (r) => {
-                const payload = await r.json().catch(() => ({}));
                 if (!r.ok) {
-                  setDictError(payload.error || `Không thể tra từ bằng AI (Mã lỗi ${r.status}).`);
+                  const msg = await parseAiResponseError(
+                    r,
+                    userProfile?.role,
+                    'Không thể tra từ bằng AI.'
+                  );
+                  setDictError(msg);
                   return null;
                 }
-                return payload;
+                return r.json().catch(() => null);
               })
               .then((data) => {
                 if (data && data.meaningVi) {
@@ -170,7 +177,13 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                 }
               })
               .catch(() => {
-                setDictError('Không thể kết nối máy chủ AI để tra từ.');
+                setDictError(
+                  formatAiErrorMessage({
+                    role: userProfile?.role,
+                    isNetworkError: true,
+                    fallbackAdminMessage: 'Không thể kết nối máy chủ AI để tra từ.',
+                  })
+                );
               })
               .finally(() => {
                 setIsLookingUp(false);

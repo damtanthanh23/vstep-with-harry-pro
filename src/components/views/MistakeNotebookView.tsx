@@ -35,6 +35,7 @@ import {
 } from '../../services/mistakeService';
 import { fetchUserAttempts } from '../../services/examService';
 import { useAuth } from '../../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../../utils/aiErrorHelper';
 import { examAudioManager } from '../../utils/audioManager';
 import { StructuredExplanationBox } from '../StructuredExplanationBox';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from '../QuickSaveVocabModal';
@@ -138,7 +139,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
   customQuestionsMap = {},
   onStartTest,
 }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const uid = currentUser?.uid || 'guest';
 
   const [records, setRecords] = useState<MistakeRecord[]>(() => getMistakeRecords(uid));
@@ -394,16 +395,24 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
         const data: AiMistakeExplanation = await res.json();
         setAiExplanations((prev) => ({ ...prev, [record.key]: data }));
       } else {
-        const errData = await res.json().catch(() => ({}));
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể gọi AI giải thích câu sai.'
+        );
         setAiExplainErrors((prev) => ({
           ...prev,
-          [record.key]: errData.error || `Không thể gọi AI giải thích câu sai (Mã lỗi ${res.status}).`,
+          [record.key]: msg,
         }));
       }
     } catch {
       setAiExplainErrors((prev) => ({
         ...prev,
-        [record.key]: 'Không thể kết nối máy chủ AI. Vui lòng thử lại.',
+        [record.key]: formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI giải thích câu sai.',
+        }),
       }));
     } finally {
       setLoadingAiExplainKey(null);

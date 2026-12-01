@@ -63,6 +63,7 @@ import { GlobalSelectionDictionaryPopover } from './GlobalSelectionDictionaryPop
 import { QuickSaveVocabModal } from './QuickSaveVocabModal';
 import { playDictionaryAudio } from '../utils/dictionaryAudio';
 import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface ResultsViewProps {
   questions: Question[];
@@ -176,7 +177,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onBackToTests,
   onOpenFeedback,
 }) => {
-  const { currentUser, isAdmin, canManageExams, signInWithGoogle, loading: authLoading } = useAuth();
+  const { currentUser, userProfile, isAdmin, canManageExams, signInWithGoogle, loading: authLoading } = useAuth();
 
   // Interactive Result Flashcard & Quick Save Vocab State
   const [activeFlashcardIdx, setActiveFlashcardIdx] = useState<number>(0);
@@ -308,14 +309,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           );
         }
       } else {
-        const errData = await response.json().catch(() => ({}));
-        setWritingAiError(
-          errData.error || `Không thể chấm Writing bằng AI (Mã lỗi ${response.status}). Đang hiển thị điểm chấm sơ bộ tự động.`
+        const msg = await parseAiResponseError(
+          response,
+          userProfile?.role,
+          'Không thể chấm Writing bằng AI. Đang hiển thị điểm chấm sơ bộ tự động.'
         );
+        setWritingAiError(msg);
       }
     } catch (err) {
       console.warn('AI Writing Examiner fallback to strict deterministic rubric:', err);
-      setWritingAiError('Không thể kết nối máy chủ AI để chấm Writing. Đang hiển thị điểm chấm sơ bộ tự động.');
+      setWritingAiError(
+        formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage:
+            'Không thể kết nối máy chủ AI để chấm Writing. Đang hiển thị điểm chấm sơ bộ tự động.',
+        })
+      );
     } finally {
       setIsGradingWritingAi(false);
     }
@@ -382,14 +392,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           );
         }
       } else {
-        const errData = await response.json().catch(() => ({}));
-        setSpeakingAiError(
-          errData.error || `Không thể chấm Speaking bằng AI (Mã lỗi ${response.status}). Đang hiển thị điểm chấm sơ bộ tự động.`
+        const msg = await parseAiResponseError(
+          response,
+          userProfile?.role,
+          'Không thể chấm Speaking bằng AI. Đang hiển thị điểm chấm sơ bộ tự động.'
         );
+        setSpeakingAiError(msg);
       }
     } catch (err) {
       console.warn('AI Speaking Examiner fallback to strict deterministic rubric:', err);
-      setSpeakingAiError('Không thể kết nối máy chủ AI để chấm Speaking. Đang hiển thị điểm chấm sơ bộ tự động.');
+      setSpeakingAiError(
+        formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage:
+            'Không thể kết nối máy chủ AI để chấm Speaking. Đang hiển thị điểm chấm sơ bộ tự động.',
+        })
+      );
     } finally {
       setIsGradingSpeakingAi(false);
     }
@@ -749,13 +768,21 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         return;
       }
 
-      const errData = await response.json().catch(() => ({}));
-      setAiError(
-        errData.error || `Không thể gọi AI phân tích năng lực lúc này (Mã lỗi ${response.status}).`
+      const msg = await parseAiResponseError(
+        response,
+        userProfile?.role,
+        'Không thể gọi AI phân tích năng lực lúc này.'
       );
+      setAiError(msg);
     } catch (err: unknown) {
       console.warn('Network issue reaching server AI diagnostic:', err);
-      setAiError('Không thể kết nối máy chủ AI để tạo báo cáo chẩn đoán năng lực.');
+      setAiError(
+        formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI để tạo báo cáo chẩn đoán năng lực.',
+        })
+      );
     } finally {
       setIsAiLoading(false);
     }

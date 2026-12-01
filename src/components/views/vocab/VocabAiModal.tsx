@@ -21,6 +21,8 @@ import { ExtendedVocabItem, UserVocabDeck } from '../../../types/vocab';
 import { B1_OFFICIAL_15_TOPICS } from '../VocabAiPromptModal';
 import { playDictionaryAudio } from '../../../utils/dictionaryAudio';
 import { adaptVocabItem } from '../../../utils/vocabEngine';
+import { useAuth } from '../../../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../../../utils/aiErrorHelper';
 
 interface VocabAiModalProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
   onAddWordsToDeck,
   onRequestCreateDeck,
 }) => {
+  const { userProfile } = useAuth();
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
     activeDeckId || (decks.length > 0 ? decks[0].id : '')
   );
@@ -165,14 +168,26 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
           mimeType: imageMime,
         }),
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Không thể trích xuất văn bản từ ảnh.');
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể trích xuất văn bản từ ảnh.'
+        );
+        throw new Error(msg);
       }
+      const data = await res.json().catch(() => ({}));
       setOcrText(data.ocrText || '');
       setOcrCompleted(true);
     } catch (err: any) {
-      setError(err.message || 'Lỗi khi quét OCR.');
+      setError(
+        err?.message ||
+          formatAiErrorMessage({
+            role: userProfile?.role,
+            isNetworkError: true,
+            fallbackAdminMessage: 'Lỗi khi quét OCR.',
+          })
+      );
     } finally {
       setOcrLoading(false);
     }
@@ -272,7 +287,14 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
           setQuotaRemaining(data.quota.remaining);
           setQuotaLimit(data.quota.limit);
         }
-        throw new Error(data.error || 'Không thể tạo từ vựng lúc này.');
+        throw new Error(
+          formatAiErrorMessage({
+            rawError: data.error || data.message,
+            status: response.status,
+            role: userProfile?.role,
+            fallbackAdminMessage: 'Không thể tạo từ vựng lúc này.',
+          })
+        );
       }
 
       if (data.quota) {
@@ -308,7 +330,17 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
       if (err.name === 'AbortError') {
         setError('Đã hủy yêu cầu tạo từ vựng.');
       } else {
-        setError(err.message || 'Lỗi kết nối máy chủ khi tạo từ vựng.');
+        const rawMsg = String(err?.message || '');
+        const isFetchErr = !rawMsg || /Failed to fetch|NetworkError|Load failed/i.test(rawMsg);
+        setError(
+          isFetchErr
+            ? formatAiErrorMessage({
+                role: userProfile?.role,
+                isNetworkError: true,
+                fallbackAdminMessage: 'Lỗi kết nối máy chủ khi tạo từ vựng.',
+              })
+            : rawMsg
+        );
       }
     } finally {
       setLoading(false);

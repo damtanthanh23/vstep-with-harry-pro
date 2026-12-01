@@ -16,6 +16,7 @@ import {
   Loader2,
   Check,
   Copy,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   SpeakingTask,
@@ -27,6 +28,8 @@ import {
   resolvePlayableAudioUrl,
 } from '../utils/audioStorageService';
 import { examAudioManager } from '../utils/audioManager';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface InStageSpeakingCoachResult {
   overallBand10: number;
@@ -71,6 +74,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   onProceedToSubmit,
   onProceedToReview,
 }) => {
+  const { userProfile } = useAuth();
   const handleProceed = onProceedToSubmit || onProceedToReview || (() => {});
   const [internalPartIndex, setInternalPartIndex] = useState<0 | 1 | 2>(0);
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
@@ -82,6 +86,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   >({});
   const [isCoaching, setIsCoaching] = useState<boolean>(false);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [confirmUnderMinWords, setConfirmUnderMinWords] = useState<boolean>(false);
   const [appliedCorrections, setAppliedCorrections] = useState<Record<string, boolean>>({});
   const [copiedUpgradedSample, setCopiedUpgradedSample] = useState<boolean>(false);
 
@@ -599,6 +604,85 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   const targetMinWords =
     task.partNumber === 1 ? 50 : task.partNumber === 2 ? 80 : 110;
 
+  const runSpeakingAiCoach = async (forceUnderMinWords: boolean = false) => {
+    if (isCoaching) return;
+    flushTextToParent();
+    const trimmed = currentText.trim();
+    const words = countWords(trimmed);
+    if (words < 6) {
+      setConfirmUnderMinWords(false);
+      setCoachError(
+        'Bạn vui lòng ghi âm hoặc nhập tối thiểu 6 từ tiếng Anh trước khi bấm Chấm thử & Nâng Band AI.'
+      );
+      return;
+    }
+    if (words < targetMinWords && !forceUnderMinWords) {
+      setCoachError(null);
+      setConfirmUnderMinWords(true);
+      return;
+    }
+    setConfirmUnderMinWords(false);
+    setIsCoaching(true);
+    setCoachError(null);
+    coachAbortRef.current?.abort();
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
+    try {
+      let promptSummary = task.title || `Speaking Part ${task.partNumber}`;
+      if (task.partNumber === 1 && task.topicClusters) {
+        promptSummary = task.topicClusters
+          .map((c) => `${c.topicTitle}: ${(c.questions || []).join(' ')}`)
+          .join('\n');
+      } else if (task.partNumber === 2) {
+        promptSummary = `${task.situation || ''}\nOptions: ${(task.options || []).join(', ')}`;
+      } else if (task.partNumber === 3) {
+        promptSummary = `${task.topicStatement || ''}\nMind-map: ${(task.mindMap?.nodes || []).join(', ')}\nFollow-up: ${(task.followUpQuestions || []).join(' ')}`;
+      }
+
+      const response = await fetch('/api/ai/coach-speaking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          partNumber: task.partNumber,
+          promptText: promptSummary,
+          studentText: trimmed,
+          targetMinWords,
+          sampleAnswer: task.sampleAnswer || '',
+        }),
+      });
+      if (!response.ok) {
+        const msg = await parseAiResponseError(
+          response,
+          userProfile?.role,
+          'Máy chủ chấm AI Speaking tạm thời bận.'
+        );
+        throw new Error(msg);
+      }
+      const data: InStageSpeakingCoachResult = await response.json();
+      setCoachResultByPart((prev) => ({
+        ...prev,
+        [activePartIndex]: data,
+      }));
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setCoachError(formatAiErrorMessage({ role: userProfile?.role, isTimeout: true }));
+      } else {
+        setCoachError(
+          err?.message || formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true })
+        );
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+      }
+      setIsCoaching(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8">
       {/* Official VSTEP Speaking Paper Header Banner */}
@@ -1093,84 +1177,9 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 {!isReviewMode && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (isCoaching) return;
-                      flushTextToParent();
-                      const trimmed = currentText.trim();
-                      if (countWords(trimmed) < 6) {
-                        setCoachError(
-                          'Bạn vui lòng ghi âm hoặc nhập tối thiểu 6 từ tiếng Anh trước khi bấm Chấm thử & Nâng Band AI.'
-                        );
-                        return;
-                      }
-                      setIsCoaching(true);
-                      setCoachError(null);
-                      coachAbortRef.current?.abort();
-                      const controller = new AbortController();
-                      coachAbortRef.current = controller;
-                      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
-
-                      try {
-                        let promptSummary = task.title || `Speaking Part ${task.partNumber}`;
-                        if (task.partNumber === 1 && task.topicClusters) {
-                          promptSummary = task.topicClusters
-                            .map((c) => `${c.topicTitle}: ${(c.questions || []).join(' ')}`)
-                            .join('\n');
-                        } else if (task.partNumber === 2) {
-                          promptSummary = `${task.situation || ''}\nOptions: ${(task.options || []).join(', ')}`;
-                        } else if (task.partNumber === 3) {
-                          promptSummary = `${task.topicStatement || ''}\nMind-map: ${(task.mindMap?.nodes || []).join(', ')}\nFollow-up: ${(task.followUpQuestions || []).join(' ')}`;
-                        }
-
-                        const response = await fetch('/api/ai/coach-speaking', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          signal: controller.signal,
-                          body: JSON.stringify({
-                            partNumber: task.partNumber,
-                            promptText: promptSummary,
-                            studentText: trimmed,
-                            targetMinWords,
-                            sampleAnswer: task.sampleAnswer || '',
-                          }),
-                        });
-                        if (!response.ok) {
-                          let serverMsg = '';
-                          try {
-                            const errJson = await response.json();
-                            serverMsg = errJson?.error || errJson?.message || '';
-                          } catch {
-                            // ignore
-                          }
-                          throw new Error(
-                            serverMsg || `Máy chủ chấm AI Speaking tạm thời bận (mã ${response.status}). Vui lòng thử lại sau vài giây.`
-                          );
-                        }
-                        const data: InStageSpeakingCoachResult = await response.json();
-                        setCoachResultByPart((prev) => ({
-                          ...prev,
-                          [activePartIndex]: data,
-                        }));
-                      } catch (err: any) {
-                        if (err?.name === 'AbortError') {
-                          setCoachError(
-                            'Hết thời gian chờ phản hồi từ Giám khảo AI (quá 45 giây). Vui lòng kiểm tra kết nối mạng và bấm thử lại.'
-                          );
-                        } else {
-                          setCoachError(
-                            err?.message || 'Đã xảy ra lỗi khi chấm thử AI. Vui lòng thử lại.'
-                          );
-                        }
-                      } finally {
-                        window.clearTimeout(timeoutId);
-                        if (coachAbortRef.current === controller) {
-                          coachAbortRef.current = null;
-                        }
-                        setIsCoaching(false);
-                      }
-                    }}
+                    onClick={() => runSpeakingAiCoach(false)}
                     disabled={isCoaching}
-                    className="btn-duo-red inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer disabled:opacity-60"
+                    className="btn-duo-red inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer disabled:opacity-60"
                     title="Chấm thử bài nói theo 4 tiêu chí VSTEP kèm sửa lỗi từng câu & bài nói mẫu nâng band"
                    aria-label="Chấm thử bài nói theo 4 tiêu chí VSTEP kèm sửa lỗi từng câu & bài nói mẫu nâng band">
                     {isCoaching ? (
@@ -1192,7 +1201,10 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 rows={11}
                 readOnly={isReviewMode}
                 value={currentText}
-                onChange={(e) => handleLocalTextChange(e.target.value, false)}
+                onChange={(e) => {
+                  handleLocalTextChange(e.target.value, false);
+                  if (confirmUnderMinWords) setConfirmUnderMinWords(false);
+                }}
                 onBlur={flushTextToParent}
                 placeholder={
                   activePartIndex === 0
@@ -1203,6 +1215,33 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
                 }
                 className="w-full rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden transition-all focus:border-[#FF4B4B] focus:bg-white dark:focus:bg-slate-900 resize-none"
               />
+
+              {confirmUnderMinWords && !isCoaching && (
+                <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 p-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      Bài chưa đủ {targetMinWords} từ – VSTEP sẽ trừ điểm Task Fulfilment.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmUnderMinWords(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black cursor-pointer"
+                    >
+                      Nói thêm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runSpeakingAiCoach(true)}
+                      className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                    >
+                      Vẫn chấm
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {coachError && (
                 <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs font-bold text-amber-900 dark:text-amber-200">

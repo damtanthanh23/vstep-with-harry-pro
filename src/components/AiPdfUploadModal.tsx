@@ -18,6 +18,8 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../firebase';
 import { Question, TestMetadata } from '../types/exam';
 import { normalizeImportedExamData } from '../services/examService';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 interface AiPdfUploadModalProps {
   isOpen: boolean;
@@ -30,6 +32,7 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
   onClose,
   onExamExtracted,
 }) => {
+  const { userProfile } = useAuth();
   const [examTitle, setExamTitle] = useState('Đề thi VSTEP B1-B2-C1 mới (AI Extracted)');
   const [examFile, setExamFile] = useState<File | null>(null);
   const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
@@ -136,8 +139,12 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Lỗi máy chủ (${response.status}) khi trích xuất tài liệu`);
+        const msg = await parseAiResponseError(
+          response,
+          userProfile?.role,
+          'Lỗi máy chủ khi trích xuất tài liệu PDF.'
+        );
+        throw new Error(msg);
       }
 
       setLoadingStep('Đang hoàn tất đối chiếu bằng chứng & chuẩn hóa cấu trúc đề thi...');
@@ -169,7 +176,15 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Error parsing exam:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Có lỗi xảy ra khi trích xuất PDF.');
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : formatAiErrorMessage({
+              role: userProfile?.role,
+              isNetworkError: true,
+              fallbackAdminMessage: 'Có lỗi xảy ra khi trích xuất PDF.',
+            })
+      );
     } finally {
       setIsLoading(false);
       setLoadingStep('');

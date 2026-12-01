@@ -429,7 +429,7 @@ export const LeaderboardView: React.FC = () => {
             attemptsCount,
             levelLabel: computeVstepLevelLabel(bestBand10),
             lastAttemptAt: Number(data.updatedAt) || undefined,
-            knownCount: 0,
+            knownCount: isMe ? Number(userProfile?.vocabStats?.masteredCount) || 0 : 0,
             totalTarget: 850,
             percentage: 0,
             streakDays: streak,
@@ -453,33 +453,8 @@ export const LeaderboardView: React.FC = () => {
             isCurrentUser: isMe,
             isRealFirestoreUser: true,
           };
-        });
-
-      // Ensure currently signed-in student sees their own card even before their first full-exam submission
-      if (currentUser && !loadedList.some((u) => u.id === currentUser.uid)) {
-        const myBand = Number(userProfile?.bestVstepBandScore) || 0;
-        const myAttempts = Number(userProfile?.totalExamAttempts) || 0;
-        const myKnown = Number(userProfile?.vocabStats?.masteredCount) || 0;
-        loadedList.push({
-          id: currentUser.uid,
-          name: userProfile?.displayName || currentUser.displayName || 'Bạn',
-          avatarUrl: userProfile?.photoURL || currentUser.photoURL || '',
-          vstepBandScore: myBand,
-          bestRawScore: Number(userProfile?.bestRawScore) || Math.round((myBand / 10) * 75),
-          totalQuestions: 75,
-          attemptsCount: myAttempts,
-          levelLabel: computeVstepLevelLabel(myBand),
-          knownCount: myKnown,
-          totalTarget: 850,
-          percentage: Math.min(100, Math.round((myKnown / 850) * 100)),
-          streakDays: Math.max(Number(userProfile?.currentStreak) || 0, userStreak),
-          badge: myBand >= 8.5 ? 'Cao Thủ C1' : myBand >= 6.0 ? 'Đạt Chuẩn B2' : myBand >= 4.0 ? 'Vượt Chuẩn B1' : 'Đang Tăng Tốc',
-          badgeColor: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300',
-          updatedAt: 'Của bạn',
-          isCurrentUser: true,
-          isRealFirestoreUser: true,
-        });
-      }
+        })
+        .filter((entry) => entry.attemptsCount > 0);
 
       setFirestoreStudents(loadedList);
       setRealUsersCount(loadedList.length);
@@ -505,7 +480,10 @@ export const LeaderboardView: React.FC = () => {
     try {
       const res = await backfillLeaderboardFromExistingUsers();
       setBackfillNotice(
-        `Đã đồng bộ ${res.writtenEntries}/${res.processedUsers} học viên lên bảng xếp hạng công khai.`
+        `Đã đồng bộ ${res.writtenEntries}/${res.processedUsers} học viên đủ điều kiện thi thử 4 kỹ năng` +
+          (res.removedEntries > 0
+            ? ` và làm sạch ${res.removedEntries} mục luyện tập / chưa đủ điều kiện.`
+            : '.')
       );
       await fetchRealFirestoreLeaderboard();
     } catch (err: any) {
@@ -534,19 +512,34 @@ export const LeaderboardView: React.FC = () => {
     return 1.0;
   }, [selectedTimeframe]);
 
-  // Combine Real Firestore Learners + Scaled Mocks
-  const completeLeaderboardPool = useMemo(() => {
+  // Timeframe cutoff in ms for exam_score mode
+  const timeframeCutoffMs = useMemo(() => {
+    const now = Date.now();
+    if (selectedTimeframe === 'this_week') return now - 7 * 24 * 60 * 60 * 1000;
+    if (selectedTimeframe === 'this_month') return now - 30 * 24 * 60 * 60 * 1000;
+    return 0;
+  }, [selectedTimeframe]);
+
+  // Real students matching the active timeframe & category
+  const filteredRealStudents = useMemo(() => {
     const totalTarget = activeRoadmap.totalWords;
 
-    // Scale real firestore students for current mode & timeframe
-    const processedRealStudents: LeaderboardUser[] = firestoreStudents.map((student) => {
+    const baseList =
+      activeCategory === 'exam_score' && timeframeCutoffMs > 0
+        ? firestoreStudents.filter(
+            (student) =>
+              typeof student.lastAttemptAt === 'number' &&
+              student.lastAttemptAt >= timeframeCutoffMs
+          )
+        : firestoreStudents;
+
+    return baseList.map((student) => {
       let known = student.knownCount;
       if (activeCategory === 'vocab_roadmap') {
-        // Adjust for chosen roadmap and timeframe
         const scaledRatio = totalTarget / 850;
         known = Math.min(
           totalTarget,
-          Math.max(10, Math.round(student.knownCount * scaledRatio * timeframeRatio))
+          Math.max(0, Math.round(student.knownCount * scaledRatio * timeframeRatio))
         );
       }
       const pct = Math.min(100, Math.round((known / totalTarget) * 100));
@@ -558,14 +551,12 @@ export const LeaderboardView: React.FC = () => {
         percentage: pct,
       };
     });
+  }, [firestoreStudents, activeCategory, activeRoadmap, timeframeRatio, timeframeCutoffMs]);
 
-    // If user selected "Only Real Firestore Users"
-    if (dataSourceFilter === 'real_only') {
-      return calculateCompetitionRanks(processedRealStudents, activeCategory);
-    }
-
-    // Otherwise merge Real Students with Mock Cohort
-    const scaledMocks: LeaderboardUser[] = BASE_MOCK_LEARNERS.map((mock) => {
+  // Mock learners matching active timeframe & category
+  const filteredMockStudents = useMemo(() => {
+    const totalTarget = activeRoadmap.totalWords;
+    return BASE_MOCK_LEARNERS.map((mock) => {
       const scaledRatio = totalTarget / 850;
       const baseKnown = Math.round(mock.knownCount * scaledRatio * timeframeRatio);
       const known = Math.min(totalTarget, Math.max(10, baseKnown));
@@ -579,23 +570,23 @@ export const LeaderboardView: React.FC = () => {
         isCurrentUser: false,
       };
     });
+  }, [activeRoadmap, timeframeRatio]);
 
-    const combined: LeaderboardUser[] = [...processedRealStudents];
-    // Append mock learners who don't collide with existing IDs
-    scaledMocks.forEach((m) => {
+  // Combine Real Firestore Learners + Scaled Mocks
+  const completeLeaderboardPool = useMemo(() => {
+    if (dataSourceFilter === 'real_only') {
+      return calculateCompetitionRanks(filteredRealStudents, activeCategory);
+    }
+
+    const combined: LeaderboardUser[] = [...filteredRealStudents];
+    filteredMockStudents.forEach((m) => {
       if (!combined.some((ex) => ex.id === m.id || (ex.email && ex.email === m.email))) {
         combined.push(m);
       }
     });
 
     return calculateCompetitionRanks(combined, activeCategory);
-  }, [
-    firestoreStudents,
-    activeCategory,
-    activeRoadmap,
-    timeframeRatio,
-    dataSourceFilter,
-  ]);
+  }, [filteredRealStudents, filteredMockStudents, activeCategory, dataSourceFilter]);
 
   // Current logged in user entry in the ranked pool
   const currentUserEntry = useMemo(() => {
@@ -631,55 +622,64 @@ export const LeaderboardView: React.FC = () => {
     return filteredLearners.filter((u) => !podiumIds.has(u.id));
   }, [filteredLearners, viewScope, top1, top2, top3]);
 
-  // Summary KPI Cards
+  // Summary KPI Cards — strictly computed from the currently displayed list (same data source, timeframe & search filter)
   const summaryKPIs = useMemo(() => {
-    const totalCount = completeLeaderboardPool.length;
-    const realCount = completeLeaderboardPool.filter((u) => u.isRealFirestoreUser).length;
+    const kpiSource = filteredLearners;
+    const totalCount = kpiSource.length;
+    const realCount = kpiSource.filter((u) => u.isRealFirestoreUser).length;
 
     if (activeCategory === 'exam_score') {
-      const validScores = completeLeaderboardPool.filter((u) => u.vstepBandScore > 0);
+      const validScores = kpiSource.filter((u) => u.vstepBandScore > 0);
       const avgBand =
         validScores.length > 0
           ? (
               validScores.reduce((acc, u) => acc + u.vstepBandScore, 0) /
               validScores.length
             ).toFixed(1)
-          : '6.5';
-      const c1Count = completeLeaderboardPool.filter((u) => u.vstepBandScore >= 8.5).length;
+          : null;
+      const c1Count = kpiSource.filter((u) => u.vstepBandScore >= 8.5).length;
 
       return {
         card1Title: 'Tổng học viên xếp hạng',
         card1Value: totalCount.toLocaleString('vi-VN'),
-        card1Sub: `${realCount} tài khoản thật từ Cloud Firestore`,
+        card1Sub:
+          dataSourceFilter === 'real_only'
+            ? `${realCount} tài khoản thật từ Cloud Firestore`
+            : `${realCount} học viên thật · ${Math.max(0, totalCount - realCount)} học viên mẫu`,
         card2Title: 'Điểm VSTEP trung bình',
-        card2Value: `${avgBand} / 10.0`,
-        card2Sub: 'Thang chuẩn Bộ GD&ĐT (Làm tròn 0.5)',
+        card2Value: avgBand ? `${avgBand} / 10.0` : '—',
+        card2Sub:
+          validScores.length > 0
+            ? 'Thang chuẩn Bộ GD&ĐT (Làm tròn 0.5)'
+            : 'Chưa có lượt thi thử đầy đủ 4 kỹ năng',
         card3Title: 'Học viên đạt Bậc 5 (C1)',
         card3Value: `${c1Count} học viên`,
         card3Sub: 'Điểm tổng 4 kỹ năng ≥ 8.5',
       };
     } else {
       const avgPct =
-        completeLeaderboardPool.length > 0
+        kpiSource.length > 0
           ? Math.round(
-              completeLeaderboardPool.reduce((acc, u) => acc + u.percentage, 0) /
-                completeLeaderboardPool.length
+              kpiSource.reduce((acc, u) => acc + u.percentage, 0) / kpiSource.length
             )
-          : 68;
+          : null;
 
       return {
         card1Title: 'Học viên tham gia lộ trình',
         card1Value: totalCount.toLocaleString('vi-VN'),
-        card1Sub: `${realCount} tài khoản thật từ Cloud Firestore`,
+        card1Sub:
+          dataSourceFilter === 'real_only'
+            ? `${realCount} tài khoản thật từ Cloud Firestore`
+            : `${realCount} học viên thật · ${Math.max(0, totalCount - realCount)} học viên mẫu`,
         card2Title: 'Mục tiêu từ vựng',
         card2Value: `${activeRoadmap.totalWords} từ`,
         card2Sub: activeRoadmap.title,
         card3Title: 'Hoàn thành trung bình',
-        card3Value: `${avgPct}%`,
+        card3Value: avgPct !== null ? `${avgPct}%` : '—',
         card3Sub: 'Tiến độ thuộc từ toàn khóa',
       };
     }
-  }, [completeLeaderboardPool, activeCategory, activeRoadmap]);
+  }, [filteredLearners, activeCategory, activeRoadmap, dataSourceFilter]);
 
   return (
     <div className="space-y-6 pb-24 max-w-6xl mx-auto px-2 sm:px-4">
@@ -803,7 +803,7 @@ export const LeaderboardView: React.FC = () => {
               }`}
             >
               <CloudCheck className="h-3.5 w-3.5" />
-              <span>Học viên thật ({realUsersCount})</span>
+              <span>Học viên thật ({filteredRealStudents.length})</span>
             </button>
             <button
               type="button"
@@ -814,7 +814,7 @@ export const LeaderboardView: React.FC = () => {
                   : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
-              Gồm học viên mẫu ({realUsersCount + BASE_MOCK_LEARNERS.length})
+              Gồm học viên mẫu ({filteredRealStudents.length + filteredMockStudents.length})
             </button>
           </div>
         </div>

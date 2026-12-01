@@ -11,6 +11,8 @@ import {
   User,
 } from 'lucide-react';
 import { examAudioManager } from '../utils/audioManager';
+import { useAuth } from '../context/AuthContext';
+import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
 
 export interface SpeakerTurn {
   id: string;
@@ -393,6 +395,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
   onSelectQuestion,
   onClose,
 }) => {
+  const { userProfile } = useAuth();
   const [showFullTranslation, setShowFullTranslation] = useState(false);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'active'>('all');
   const [liveTurnTranslations, setLiveTurnTranslations] = useState<Record<string, string>>({});
@@ -496,17 +499,25 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
           }));
         }
       } else {
-        const errData = await res.json().catch(() => ({}));
+        const msg = await parseAiResponseError(
+          res,
+          userProfile?.role,
+          'Không thể dịch lượt thoại bằng AI.'
+        );
         setLiveTurnTranslations((prev) => ({
           ...prev,
-          [turn.id]: `⚠️ ${errData.error || `Không thể dịch bằng AI (Mã lỗi ${res.status}).`}`,
+          [turn.id]: `⚠️ ${msg}`,
         }));
       }
     } catch (err) {
       console.error('Turn translation error:', err);
       setLiveTurnTranslations((prev) => ({
         ...prev,
-        [turn.id]: '⚠️ Không thể kết nối máy chủ AI để dịch lượt thoại này.',
+        [turn.id]: `⚠️ ${formatAiErrorMessage({
+          role: userProfile?.role,
+          isNetworkError: true,
+          fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch lượt thoại này.',
+        })}`,
       }));
     } finally {
       setLoadingTurnId(null);

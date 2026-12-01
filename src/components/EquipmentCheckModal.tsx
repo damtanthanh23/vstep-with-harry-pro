@@ -14,6 +14,36 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+export const EQUIPMENT_CHECK_SESSION_KEY = 'vstep_equipment_checked';
+let inMemorySkipEquipmentCheck = false;
+
+export function hasSkippedEquipmentCheckInSession(): boolean {
+  if (inMemorySkipEquipmentCheck) return true;
+  try {
+    const val = sessionStorage.getItem(EQUIPMENT_CHECK_SESSION_KEY);
+    if (val === 'true') {
+      inMemorySkipEquipmentCheck = true;
+      return true;
+    }
+  } catch {
+    // Ignore storage restriction in private/sandboxed frames
+  }
+  return false;
+}
+
+export function setSkipEquipmentCheckInSession(skip: boolean): void {
+  inMemorySkipEquipmentCheck = skip;
+  try {
+    if (skip) {
+      sessionStorage.setItem(EQUIPMENT_CHECK_SESSION_KEY, 'true');
+    } else {
+      sessionStorage.removeItem(EQUIPMENT_CHECK_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 interface EquipmentCheckModalProps {
   isOpen: boolean;
   testTitle: string;
@@ -22,6 +52,7 @@ interface EquipmentCheckModalProps {
   needsSpeaking: boolean;
   onClose: () => void;
   onConfirmEnterRoom: (skipFutureChecksInSession: boolean) => void;
+  onRememberInSessionChange?: (skipFutureChecksInSession: boolean) => void;
 }
 
 export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
@@ -32,6 +63,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
   needsSpeaking,
   onClose,
   onConfirmEnterRoom,
+  onRememberInSessionChange,
 }) => {
   const [speakerPlaying, setSpeakerPlaying] = useState(false);
   const [speakerVolume, setSpeakerVolume] = useState(85);
@@ -44,7 +76,9 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
   const [isReplayingMic, setIsReplayingMic] = useState<boolean>(false);
   const [micVerified, setMicVerified] = useState<boolean>(false);
-  const [rememberInSession, setRememberInSession] = useState<boolean>(true);
+  const [rememberInSession, setRememberInSession] = useState<boolean>(() =>
+    hasSkippedEquipmentCheckInSession()
+  );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -104,6 +138,7 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
     setMicErrorMsg('');
     setMicLevel(0);
     setMicRecordSeconds(0);
+    setRememberInSession(hasSkippedEquipmentCheckInSession());
     return () => {
       cleanupMedia();
     };
@@ -522,7 +557,12 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
             <input
               type="checkbox"
               checked={rememberInSession}
-              onChange={(e) => setRememberInSession(e.target.checked)}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setRememberInSession(next);
+                setSkipEquipmentCheckInSession(next);
+                onRememberInSessionChange?.(next);
+              }}
               className="h-4 w-4 rounded border-slate-300 text-[#58CC02] focus:ring-[#58CC02] cursor-pointer"
             />
             <span>Không hỏi lại bước kiểm tra này trong phiên làm việc hiện tại</span>
@@ -533,6 +573,8 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
               type="button"
               onClick={() => {
                 cleanupMedia();
+                setSkipEquipmentCheckInSession(rememberInSession);
+                onRememberInSessionChange?.(rememberInSession);
                 onConfirmEnterRoom(rememberInSession);
               }}
               className="btn-duo-white px-4 py-3 rounded-2xl text-xs font-black text-slate-600 dark:text-slate-300 cursor-pointer whitespace-nowrap"
@@ -544,6 +586,8 @@ export const EquipmentCheckModal: React.FC<EquipmentCheckModalProps> = ({
               type="button"
               onClick={() => {
                 cleanupMedia();
+                setSkipEquipmentCheckInSession(rememberInSession);
+                onRememberInSessionChange?.(rememberInSession);
                 onConfirmEnterRoom(rememberInSession);
               }}
               className="btn-duo-green px-6 py-3 rounded-2xl text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer whitespace-nowrap"
