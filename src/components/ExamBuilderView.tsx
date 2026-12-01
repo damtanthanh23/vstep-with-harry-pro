@@ -30,8 +30,11 @@ import {
   FilePlus2,
   Tag,
   Mic,
+  ScanSearch,
 } from 'lucide-react';
 import { Question, TestMetadata, StimulusCard, PartAudioMap, VocabItem, getPartRelativeNumber } from '../types/exam';
+import { auditExamQuality, ExamAuditRuleCode } from '../utils/examQualityAudit';
+import { ExamBankAuditModal } from './ExamBankAuditModal';
 import { playDictionaryAudio } from '../utils/dictionaryAudio';
 import {
   persistExamAudioFile,
@@ -92,6 +95,9 @@ import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelp
 interface ExamBuilderViewProps {
   initialTest?: TestMetadata | null;
   initialQuestions?: Question[] | null;
+  allTests?: TestMetadata[];
+  customQuestionsMap?: Record<string, Question[]>;
+  onOpenTestForEdit?: (testId: string) => void;
   onBack: () => void;
   onTestSaved: (newTest: TestMetadata) => void;
   onSaveProgress?: (updatedTest: TestMetadata) => void;
@@ -258,12 +264,17 @@ const PART_CONFIGS: PartConfig[] = [
 export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
   initialTest,
   initialQuestions,
+  allTests,
+  customQuestionsMap,
+  onOpenTestForEdit,
   onBack,
   onTestSaved,
   onSaveProgress,
 }) => {
   const { currentUser, userProfile } = useAuth();
   const isEditing = !!initialTest;
+  const [isBankAuditOpen, setIsBankAuditOpen] = useState<boolean>(false);
+  const [validatorRuleFilter, setValidatorRuleFilter] = useState<'all' | ExamAuditRuleCode>('all');
 
   // Initialize with initialTest if editing, or 100% BLANK template when creating a new exam manually (strictly prefixed with vstep-test-)
   const [testId] = useState(initialTest?.id || `vstep-test-${Date.now()}`);
@@ -815,175 +826,24 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
   };
 
   // Automated Exam Quality Validator across all 75 questions + Audio + Writing + Speaking
-  const validationReport = useMemo(() => {
-    const issues: Array<{
-      id: string;
-      severity: 'error' | 'warning';
-      partTabId: number;
-      questionId?: number;
-      label: string;
-      detail: string;
-    }> = [];
+  // Read-only audit: NEVER auto-edits correctAnswer
+  const validationReport = useMemo(
+    () =>
+      auditExamQuality({
+        testTitle,
+        audioMode,
+        audioUrl,
+        partAudioUrls,
+        questions,
+        writingTasks,
+      }),
+    [testTitle, audioMode, audioUrl, partAudioUrls, questions, writingTasks]
+  );
 
-    if (!testTitle.trim()) {
-      issues.push({
-        id: 'meta-title',
-        severity: 'error',
-        partTabId: 1,
-        label: 'Cấu hình chung',
-        detail: 'Chưa nhập Tên bộ đề thi.',
-      });
-    }
-
-    if (audioMode === 'single') {
-      if (!audioUrl.trim()) {
-        issues.push({
-          id: 'audio-single',
-          severity: 'warning',
-          partTabId: 1,
-          label: 'File nghe Listening',
-          detail: 'Chưa tải lên file MP3 chung cho phần Nghe (hệ thống sẽ đọc bằng giọng TTS dự phòng).',
-        });
-      }
-    } else {
-      ([1, 2, 3] as const).forEach((pNum) => {
-        const key = `part${pNum}` as keyof PartAudioMap;
-        if (!(partAudioUrls[key] || '').trim()) {
-          issues.push({
-            id: `audio-p${pNum}`,
-            severity: 'warning',
-            partTabId: pNum,
-            label: `Audio Listening Part ${pNum}`,
-            detail: `Chưa có file MP3 riêng cho Listening Part ${pNum}.`,
-          });
-        }
-      });
-    }
-
-    // Check Reading Passages 1-4
-    ([1, 2, 3, 4] as const).forEach((pNum) => {
-      const tabId = pNum + 4; // R1=5, R2=6, R3=7, R4=8
-      const sampleQ = questions.find((q) => q.section === 'READING' && q.partNumber === pNum);
-      const paras = sampleQ?.readingArticle?.paragraphs || [];
-      const joinedLen = paras.join(' ').trim().length;
-      if (joinedLen < 40) {
-        issues.push({
-          id: `reading-passage-${pNum}`,
-          severity: 'error',
-          partTabId: tabId,
-          questionId: sampleQ?.id,
-          label: `Reading Passage ${pNum}`,
-          detail: `Chưa nhập nội dung văn bản bài đọc cho Passage ${pNum}.`,
-        });
-      }
-    });
-
-    // Check each of the 75 questions
-    questions.forEach((q) => {
-      const tabId = q.section === 'LISTENING' ? q.partNumber : q.partNumber + 4;
-      const relNum = getPartRelativeNumber(q.id, questions);
-      const qLabel = `${q.section === 'LISTENING' ? `Listening P${q.partNumber}` : `Reading P${q.partNumber}`} · Câu ${relNum}`;
-
-      const hasPrompt = (q.prompt || q.notesData?.label || '').trim().length > 0;
-      if (!hasPrompt) {
-        issues.push({
-          id: `q-${q.id}-prompt`,
-          severity: 'error',
-          partTabId: tabId,
-          questionId: q.id,
-          label: qLabel,
-          detail: 'Thiếu nội dung câu hỏi (Prompt đang để trống).',
-        });
-      }
-
-      const hasAns = Array.isArray(q.correctAnswer)
-        ? q.correctAnswer.some((a) => a.trim().length > 0)
-        : String(q.correctAnswer || '').trim().length > 0;
-      if (!hasAns) {
-        issues.push({
-          id: `q-${q.id}-ans`,
-          severity: 'error',
-          partTabId: tabId,
-          questionId: q.id,
-          label: qLabel,
-          detail: 'Chưa chọn đáp án đúng (Correct Answer).',
-        });
-      }
-
-      if (q.options && q.options.length > 0) {
-        const emptyOpts = q.options.filter((o) => !(o.text || '').trim()).map((o) => o.id);
-        if (emptyOpts.length > 0) {
-          issues.push({
-            id: `q-${q.id}-opts`,
-            severity: 'error',
-            partTabId: tabId,
-            questionId: q.id,
-            label: qLabel,
-            detail: `Phương án ${emptyOpts.join(', ')} đang bị bỏ trống nội dung.`,
-          });
-        }
-      }
-
-      if (q.section === 'LISTENING' && !(q.audioScript || '').trim()) {
-        issues.push({
-          id: `q-${q.id}-script`,
-          severity: 'warning',
-          partTabId: tabId,
-          questionId: q.id,
-          label: qLabel,
-          detail: 'Chưa có Audio Script (Lời thoại giải thích).',
-        });
-      }
-
-      // Flag self-contradictory explanations (NEVER auto-edit correctAnswer)
-      const expText = (q.explanation || '').trim();
-      if (expText.length > 0) {
-        const selfContradictRegex =
-          /không liên quan|không thể xác nhận|cả bốn phương án|cả 4 phương án|không có đáp án đúng|không tìm thấy đáp án|không đủ thông tin để chọn|lỗi đề|mâu thuẫn|không khớp với đáp án/i;
-        const explicitKeyMatch = expText.match(
-          /(?:đáp án đúng(?:\s*là)?|chọn(?:\s*đáp án)?|correct answer(?:\s*is)?)\s*[:\-]?\s*\(?([A-D])\)?\b/i
-        );
-        const normalizedCorrect = Array.isArray(q.correctAnswer)
-          ? String(q.correctAnswer[0] || '').trim().toUpperCase()
-          : String(q.correctAnswer || '').trim().toUpperCase();
-        const keyMismatch =
-          explicitKeyMatch &&
-          normalizedCorrect.length === 1 &&
-          explicitKeyMatch[1].toUpperCase() !== normalizedCorrect;
-
-        if (selfContradictRegex.test(expText) || keyMismatch) {
-          issues.push({
-            id: `q-${q.id}-contradict`,
-            severity: 'error',
-            partTabId: tabId,
-            questionId: q.id,
-            label: qLabel,
-            detail: keyMismatch
-              ? `Giải thích ghi đáp án ${explicitKeyMatch?.[1].toUpperCase()} nhưng đáp án lưu là ${normalizedCorrect} — giáo viên cần rà soát thủ công.`
-              : 'Giải thích có nội dung mâu thuẫn / báo không có đáp án phù hợp — giáo viên cần kiểm tra lại đáp án & lời giải.',
-          });
-        }
-      }
-    });
-
-    // Check Writing Tasks 1 & 2
-    writingTasks.forEach((wt) => {
-      const tabId = wt.partNumber === 1 ? 9 : 10;
-      if (!(wt.stimulusText || '').trim()) {
-        issues.push({
-          id: `writing-${wt.partNumber}`,
-          severity: 'error',
-          partTabId: tabId,
-          label: `Writing Task ${wt.partNumber}`,
-          detail: `Chưa nhập đề bài (Stimulus Text) cho Writing Task ${wt.partNumber}.`,
-        });
-      }
-    });
-
-    const errorCount = issues.filter((i) => i.severity === 'error').length;
-    const warningCount = issues.filter((i) => i.severity === 'warning').length;
-    return { issues, errorCount, warningCount };
-  }, [testTitle, audioMode, audioUrl, partAudioUrls, questions, writingTasks]);
+  const filteredValidationIssues = useMemo(() => {
+    if (validatorRuleFilter === 'all') return validationReport.issues;
+    return validationReport.issues.filter((i) => i.ruleCode === validatorRuleFilter);
+  }, [validationReport.issues, validatorRuleFilter]);
 
   const [confirmClearScope, setConfirmClearScope] = useState<'part' | 'all' | null>(null);
 
@@ -1974,10 +1834,21 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
               {validationReport.errorCount > 0
                 ? `${validationReport.errorCount} lỗi`
                 : validationReport.warningCount > 0
-                ? `${validationReport.warningCount} lưu ý`
+                ? `${validationReport.warningCount} cảnh báo`
                 : 'Chuẩn 100%'}
               )
             </span>
+          </button>
+
+          {/* Full Exam Bank Quality Scanner Button */}
+          <button
+            type="button"
+            onClick={() => setIsBankAuditOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-2xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-900 transition-colors cursor-pointer"
+            title="Quét toàn bộ kho đề thi để tìm cảnh báo giải thích mâu thuẫn, lệch đáp án hoặc thiếu giải thích/trích dẫn"
+          >
+            <ScanSearch className="h-3.5 w-3.5 text-amber-700" />
+            <span>Quét toàn bộ kho đề</span>
           </button>
 
           {/* Save Draft in-place Button */}
@@ -2040,37 +1911,88 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         <div className="border-b-2 border-slate-300 bg-white px-4 sm:px-6 py-4 shadow-sm">
           <div className="mx-auto max-w-[1600px] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#58CC02]" />
                 <span className="text-xs sm:text-sm font-black text-slate-900">
-                  Bộ Kiểm Định Chất Lượng Đề Thi Tự Động (75 Câu Hỏi + 2 Writing + 3 Speaking + Audio)
+                  Bộ Kiểm Định Chất Lượng Đề Thi Tự Động (Chỉ CẢNH BÁO — không tự sửa đáp án)
                 </span>
                 <span className="rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-800 tabular-nums">
                   {validationReport.errorCount} lỗi thiếu dữ liệu
                 </span>
                 <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 tabular-nums">
-                  {validationReport.warningCount} lưu ý bổ sung
+                  {validationReport.warningCount} cảnh báo rà soát
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsValidatorOpen(false)}
-                className="rounded-xl bg-slate-100 hover:bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                Đóng bảng kiểm lỗi
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBankAuditOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-amber-100 hover:bg-amber-200 px-3 py-1 text-xs font-black text-amber-900 cursor-pointer"
+                >
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  <span>Quét toàn bộ kho đề</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsValidatorOpen(false)}
+                  className="rounded-xl bg-slate-100 hover:bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Đóng bảng kiểm lỗi
+                </button>
+              </div>
             </div>
 
-            {validationReport.issues.length === 0 ? (
+            {validationReport.issues.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `Tất cả (${validationReport.issues.length})` },
+                    {
+                      id: 'contradictory_explanation',
+                      label: `Mâu thuẫn giải thích (${validationReport.ruleCounts.contradictory_explanation})`,
+                    },
+                    {
+                      id: 'answer_explanation_mismatch',
+                      label: `Lệch đáp án (${validationReport.ruleCounts.answer_explanation_mismatch})`,
+                    },
+                    {
+                      id: 'missing_explanation_or_evidence',
+                      label: `Thiếu giải thích / trích dẫn (${validationReport.ruleCounts.missing_explanation_or_evidence})`,
+                    },
+                    {
+                      id: 'missing_data',
+                      label: `Lỗi thiếu dữ liệu (${validationReport.ruleCounts.missing_data})`,
+                    },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setValidatorRuleFilter(chip.id)}
+                    className={`rounded-xl px-2.5 py-1 text-[11px] font-black border transition-all cursor-pointer tabular-nums ${
+                      validatorRuleFilter === chip.id
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {filteredValidationIssues.length === 0 ? (
               <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3.5 text-xs font-bold text-emerald-900 flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                 <span>
-                  Tuyệt vời! Toàn bộ 75 câu hỏi, 4 bài đọc, Audio Script và đề Writing/Speaking đều đã đầy đủ dữ liệu chuẩn VSTEP.
+                  {validationReport.issues.length === 0
+                    ? 'Tuyệt vời! Toàn bộ câu hỏi, 4 bài đọc, giải thích, trích dẫn và đề Writing/Speaking đều đã đầy đủ chuẩn VSTEP.'
+                    : 'Không có cảnh báo nào thuộc nhóm bộ lọc đang chọn.'}
                 </span>
               </div>
             ) : (
-              <div className="max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pr-1">
-                {validationReport.issues.slice(0, 60).map((issue) => (
+              <div className="max-h-60 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pr-1">
+                {filteredValidationIssues.slice(0, 80).map((issue) => (
                   <button
                     key={issue.id}
                     type="button"
@@ -2092,7 +2014,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="font-black">{issue.label}</div>
-                      <div className="text-[11px] font-medium opacity-85 truncate">
+                      <div className="text-[11px] font-medium opacity-90 line-clamp-2">
                         {issue.detail}
                       </div>
                     </div>
@@ -2119,7 +2041,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                 type="text"
                 value={testTitle}
                 onChange={(e) => setTestTitle(e.target.value)}
-                placeholder="Nhập tên bộ đề thi mới (VD: LanguageCert B1 Practice Test 7)..."
+                placeholder="Nhập tên bộ đề thi mới (VD: VSTEP Practice Test 07)..."
                 className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-black text-slate-900 outline-hidden focus:border-[#58CC02] focus:bg-white"
               />
             </div>
@@ -2132,7 +2054,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                 type="text"
                 value={testSubtitle}
                 onChange={(e) => setTestSubtitle(e.target.value)}
-                placeholder="VD: Đề luyện thi chuẩn cấu trúc PeopleCert (Listening, Reading & Writing)"
+                placeholder="VD: Đề luyện thi chuẩn cấu trúc VSTEP 4 kỹ năng (Listening, Reading, Writing & Speaking)"
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-800 outline-hidden focus:border-[#58CC02] focus:bg-white"
               />
             </div>
@@ -2379,7 +2301,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                           <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold border border-emerald-200">
                             {storageTestResult.bucket}
                           </code>{' '}
-                          (Tách biệt hoàn toàn với TOEIC &amp; LanguageCert).
+                          (Lưu trữ riêng biệt cho hệ thống VSTEP).
                         </div>
                         {storageTestResult.downloadUrl && (
                           <div className="text-[11px] font-mono truncate text-emerald-700">
@@ -4124,6 +4046,24 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Full Exam Bank Quality Scanner Modal */}
+      <ExamBankAuditModal
+        isOpen={isBankAuditOpen}
+        onClose={() => setIsBankAuditOpen(false)}
+        allTests={allTests}
+        customQuestionsMap={customQuestionsMap}
+        currentEditingTest={{
+          id: testId,
+          title: testTitle,
+          audioMode,
+          audioUrl,
+          partAudioUrls,
+          questions,
+          writingTasks,
+        }}
+        onOpenTestForEdit={onOpenTestForEdit}
+      />
 
       {/* Non-blocking Background Audio Cloud Sync Progress Bar */}
       <AudioCloudSyncBanner />

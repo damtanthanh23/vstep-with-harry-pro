@@ -85,8 +85,8 @@ export const OFFICIAL_15_TOPICS: string[] = [
 export const COMMUNITY_DECKS: UserVocabDeck[] = [
   {
     id: 'comm_deck_1',
-    name: 'Top 50 Cụm Từ Bẫy Nghe LanguageCert B1',
-    description: 'Được đóng gói bởi Giảng viên LanguageCert, gom các từ đồng âm và từ dễ nhầm lẫn.',
+    name: 'Top 50 Cụm Từ Bẫy Nghe VSTEP B1-B2',
+    description: 'Được đóng gói bởi Giảng viên VSTEP, gom các từ đồng âm và từ dễ nhầm lẫn.',
     icon: '🎧',
     itemCount: 50,
     createdAt: Date.now() - 86400000 * 5,

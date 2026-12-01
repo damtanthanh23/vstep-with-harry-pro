@@ -317,9 +317,15 @@ export function adaptVocabDeck(deck: UserVocabDeck): {
   normalizedItems: NormalizedVocabItem[];
 } {
   const rawItems = Array.isArray(deck.items) ? deck.items : [];
-  const normalizedItems = rawItems
-    .map((item, idx) => adaptVocabItem(item as Record<string, any>, deck.id, idx))
-    .filter((item) => item.word.length > 0 && item.meaningVi.length > 0);
+  const seenKeys = new Set<string>();
+  const normalizedItems: NormalizedVocabItem[] = [];
+  rawItems.forEach((item, idx) => {
+    const adapted = adaptVocabItem(item as Record<string, any>, deck.id, idx);
+    if (adapted.word.length === 0 || adapted.meaningVi.length === 0) return;
+    if (seenKeys.has(adapted.wordKey)) return;
+    seenKeys.add(adapted.wordKey);
+    normalizedItems.push(adapted);
+  });
 
   const resolvedTitle = deck.title || deck.name || 'Bộ từ vựng';
   return {

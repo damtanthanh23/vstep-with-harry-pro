@@ -262,6 +262,9 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
   const [masteredMistakesCount, setMasteredMistakesCount] = useState<number>(0);
   const [allMistakeRecords, setAllMistakeRecords] = useState<MistakeRecord[]>([]);
   const [userAttemptsHistory, setUserAttemptsHistory] = useState<UserExamAttempt[]>([]);
+  const [isLoadingCloudStats, setIsLoadingCloudStats] = useState<boolean>(() =>
+    Boolean(currentUser?.uid && currentUser.uid !== 'guest')
+  );
   const [showSkillAnalytics, setShowSkillAnalytics] = useState<boolean>(true);
 
   useEffect(() => {
@@ -291,9 +294,18 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
       }
     };
 
+    let active = true;
     refreshDailyMissionData();
-    fetchUserAttempts(uid)
+    const isSignedIn = Boolean(uid && uid !== 'guest');
+    if (isSignedIn) {
+      setIsLoadingCloudStats(true);
+    } else {
+      setIsLoadingCloudStats(false);
+    }
+
+    const attemptsPromise = fetchUserAttempts(uid)
       .then((list) => {
+        if (!active) return;
         if (Array.isArray(list)) {
           setUserAttemptsHistory(
             [...list].sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0))
@@ -302,15 +314,22 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
       })
       .catch(() => {});
 
-    if (uid !== 'guest') {
-      syncMistakesWithCloud({ uid, tests }).then(() => {
-        refreshDailyMissionData();
-      }).catch(() => {});
-    }
+    const mistakesPromise = isSignedIn
+      ? syncMistakesWithCloud({ uid, tests })
+          .then(() => {
+            if (active) refreshDailyMissionData();
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
+    Promise.allSettled([attemptsPromise, mistakesPromise]).finally(() => {
+      if (active) setIsLoadingCloudStats(false);
+    });
 
     window.addEventListener(MISTAKES_UPDATED_EVENT, refreshDailyMissionData);
     window.addEventListener(STREAK_UPDATED_EVENT, refreshDailyMissionData);
     return () => {
+      active = false;
       window.removeEventListener(MISTAKES_UPDATED_EVENT, refreshDailyMissionData);
       window.removeEventListener(STREAK_UPDATED_EVENT, refreshDailyMissionData);
     };
@@ -1194,9 +1213,15 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                       <AlertTriangle className="h-4 w-4 text-[#FF9600]" />
                       <span>2. Khắc phục câu từng sai</span>
                     </span>
-                    <span className="font-mono text-xs font-black tabular-nums px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[#E58700] dark:text-amber-300">
-                      {unmasteredMistakesCount} câu cần sửa
-                    </span>
+                    {isLoadingCloudStats &&
+                    unmasteredMistakesCount === 0 &&
+                    masteredMistakesCount === 0 ? (
+                      <span className="inline-block h-5 w-20 animate-pulse rounded-lg bg-amber-200/70 dark:bg-amber-900/50" />
+                    ) : (
+                      <span className="font-mono text-xs font-black tabular-nums px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[#E58700] dark:text-amber-300">
+                        {unmasteredMistakesCount} câu cần sửa
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 leading-relaxed">
                     {unmasteredMistakesCount > 0

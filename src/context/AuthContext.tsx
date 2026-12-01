@@ -452,7 +452,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const base: UserProfile = prev || {
         uid,
         email: currentUser?.email || '',
-        displayName: currentUser?.displayName || 'Học viên LanguageCert',
+        displayName: currentUser?.displayName || 'Học viên',
         role: 'student',
         createdAt: Date.now(),
       };

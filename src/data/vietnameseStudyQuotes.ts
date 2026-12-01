@@ -183,7 +183,7 @@ export function getSavedNickname(uid?: string, fallbackName?: string): string {
   } catch {
     // Ignore storage error
   }
-  return fallbackName?.trim() || 'Học viên LanguageCert';
+  return fallbackName?.trim() || 'Học viên';
 }
 
 export async function saveUserNickname(uid: string | undefined, nickname: string): Promise<void> {

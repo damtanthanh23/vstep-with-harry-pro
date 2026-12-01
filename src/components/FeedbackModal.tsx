@@ -71,7 +71,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     setErrorMsg('');
     try {
       await submitFeedbackReport({
-        userName: userName.trim() || currentUser?.displayName || 'Học viên LanguageCert',
+        userName: userName.trim() || currentUser?.displayName || 'Học viên',
         userEmail: userEmail.trim() || currentUser?.email || '',
         category,
         message: message.trim(),

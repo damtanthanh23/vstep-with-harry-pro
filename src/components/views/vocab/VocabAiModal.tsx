@@ -487,7 +487,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Chủ đề gợi ý chuẩn VSTEP / LanguageCert:
+                    Chủ đề gợi ý chuẩn VSTEP B1-B2-C1:
                   </label>
                   <select
                     value={topic}

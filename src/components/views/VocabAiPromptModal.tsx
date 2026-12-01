@@ -124,7 +124,7 @@ export const VocabAiPromptModal: React.FC<VocabAiPromptModalProps> = ({
 
   // Prompt customization state
   const [promptExamName, setPromptExamName] = useState<string>(
-    tests[0]?.title || 'LanguageCert B1 Practice Test'
+    tests[0]?.title || 'VSTEP Practice Test'
   );
   const [promptWordCount, setPromptWordCount] = useState<number>(35);
 
@@ -144,7 +144,7 @@ export const VocabAiPromptModal: React.FC<VocabAiPromptModalProps> = ({
 
   // Build AI Prompt for PDF Exam + Script Extraction
   const examPdfExtractionPrompt = useMemo(() => {
-    return `Bạn là Chuyên gia Khảo thí Quốc tế PeopleCert & Giảng viên Từ vựng CEFR B1 (LanguageCert Achiever).
+    return `Bạn là Chuyên gia Khảo thí VSTEP & Giảng viên Từ vựng CEFR B1-B2-C1.
 Tôi đính kèm file PDF ĐỀ THI (Reading Parts 1-4) và/hoặc LỜI THOẠI AUDIO SCRIPT (Listening Parts 1-4) của bộ đề: "${promptExamName}".
 
 NHIỆM VỤ CỦA BẠN:
@@ -200,7 +200,7 @@ YÊU CẦU BẮT BUỘC CHO TỪNG MỤC TỪ VỰNG:
 
   // Build AI Prompt for Excel / Raw list
   const excelRawPrompt = useMemo(() => {
-    return `Bạn là Trợ lý AI Khảo thí Tiếng Anh chuyên xử lý và số hóa tài liệu từ vựng theo Khung Chuẩn CEFR B1 (LanguageCert Achiever).
+    return `Bạn là Trợ lý AI Khảo thí Tiếng Anh chuyên xử lý và số hóa tài liệu từ vựng theo Khung Chuẩn VSTEP (CEFR B1-B2-C1).
 
 HÃY BÓC TÁCH DỮ LIỆU TỪ VỰNG TỪ BẢNG EXCEL / DANH SÁCH THÔ ĐÍNH KÈM SANG ĐỊNH DẠNG JSON CHUẨN:
 1. Nếu từ tiếng Anh có ký hiệu "#" ở cuối (ví dụ: name#, address#), hãy tự động bỏ "#" để lấy từ gốc sạch.
@@ -304,7 +304,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LanguageCert_B1_Exam_Script_Vocab_Sample.json`;
+    a.download = `VSTEP_B1_Exam_Script_Vocab_Sample.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -665,7 +665,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
                       type="text"
                       value={promptExamName}
                       onChange={(e) => setPromptExamName(e.target.value)}
-                      placeholder="VD: Succeed in LanguageCert B1 - Test 2"
+                      placeholder="VD: VSTEP Practice Test 02 - Listening & Reading"
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>

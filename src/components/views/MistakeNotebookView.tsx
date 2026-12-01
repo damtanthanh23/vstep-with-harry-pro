@@ -143,7 +143,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
   const uid = currentUser?.uid || 'guest';
 
   const [records, setRecords] = useState<MistakeRecord[]>(() => getMistakeRecords(uid));
-  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
 
   // Filters
   const [skillFilter, setSkillFilter] = useState<'ALL' | 'LISTENING' | 'READING'>('ALL');
@@ -941,110 +941,155 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
         </div>
 
         {/* 4 KPI Metrics */}
-        <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-4">
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              Tổng câu từng sai
-            </div>
-            <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-slate-900 dark:text-white">
-              {stats.total}
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-slate-400">
-              Listening: {stats.listeningCount} · Reading: {stats.readingCount} cần ôn
-            </div>
-          </div>
+        {(() => {
+          const showStatsSkeleton = isLoadingHistory && records.length === 0;
+          return (
+            <>
+              <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-4">
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                    Tổng câu từng sai
+                  </div>
+                  {showStatsSkeleton ? (
+                    <>
+                      <div className="mt-2 h-8 w-16 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" />
+                      <div className="mt-2 h-3.5 w-36 animate-pulse rounded bg-slate-200/80 dark:bg-slate-700/80" />
+                    </>
+                  ) : (
+                    <>
+                      <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-slate-900 dark:text-white">
+                        {stats.total}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-400">
+                        Listening: {stats.listeningCount} · Reading: {stats.readingCount} cần ôn
+                      </div>
+                    </>
+                  )}
+                </div>
 
-          <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 p-4">
-            <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
-              Cần làm lại ngay
-            </div>
-            <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#FF9600]">
-              {stats.needReview}
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-amber-700/80 dark:text-amber-400">
-              Chọn đúng để chuyển sang Đã khắc phục
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 p-4">
-            <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              Đã khắc phục
-            </div>
-            <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#58CC02]">
-              {stats.mastered}
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-emerald-700/80 dark:text-emerald-400">
-              Đã tự trả lời đúng khi làm lại
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/60 dark:bg-sky-950/30 p-4">
-            <div className="text-xs font-bold text-sky-800 dark:text-sky-300">
-              Tỉ lệ khắc phục lỗi
-            </div>
-            <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#1CB0F6]">
-              {stats.masteryPct}%
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-sky-700/80 dark:text-sky-400">
-              Mục tiêu: Đạt 100% trước ngày thi
-            </div>
-          </div>
-        </div>
-
-        {/* 5 VSTEP Exam Trap Breakdown Studio */}
-        {records.length > 0 && (
-          <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Phân Tích &amp; Luyện Tập Thông Minh Theo 5 Dạng Bẫy Đề Thi VSTEP Hay Sai Nhất
-              </div>
-              {trapFilter !== 'ALL' && (
-                <button
-                  type="button"
-                  onClick={() => setTrapFilter('ALL')}
-                  className="text-xs font-black text-[#1CB0F6] hover:underline cursor-pointer"
-                >
-                  Bỏ lọc dạng bẫy (Xem tất cả)
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {(Object.keys(VSTEP_TRAP_META) as VstepTrapCategory[]).map((catKey) => {
-                const meta = VSTEP_TRAP_META[catKey];
-                const stat = trapStats[catKey];
-                const isSelected = trapFilter === catKey;
-                return (
-                  <button
-                    key={catKey}
-                    type="button"
-                    onClick={() => {
-                      setTrapFilter((prev) => (prev === catKey ? 'ALL' : catKey));
-                      setSprintIndex(0);
-                    }}
-                    className={`rounded-2xl border-2 border-b-4 p-3 text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-[#58CC02] border-b-[#46A302] bg-[#D7FFB8]/40 dark:bg-emerald-950/40'
-                        : 'border-slate-200 dark:border-slate-800 border-b-slate-300 dark:border-b-slate-950 bg-slate-50/70 dark:bg-slate-800/40 hover:border-[#1CB0F6]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-black text-slate-900 dark:text-white">
-                        {meta.shortLabel}
-                      </span>
-                      <span className="font-mono text-xs font-black tabular-nums px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400">
-                        {stat.unmastered} cần ôn
-                      </span>
+                <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 p-4">
+                  <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                    Cần làm lại ngay
+                  </div>
+                  {showStatsSkeleton ? (
+                    <div className="mt-2 h-8 w-16 animate-pulse rounded-xl bg-amber-200/70 dark:bg-amber-900/50" />
+                  ) : (
+                    <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#FF9600]">
+                      {stats.needReview}
                     </div>
-                    <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 line-clamp-2">
-                      {meta.tipVi}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                  )}
+                  <div className="mt-0.5 text-[11px] font-semibold text-amber-700/80 dark:text-amber-400">
+                    Chọn đúng để chuyển sang Đã khắc phục
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 p-4">
+                  <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    Đã khắc phục
+                  </div>
+                  {showStatsSkeleton ? (
+                    <div className="mt-2 h-8 w-16 animate-pulse rounded-xl bg-emerald-200/70 dark:bg-emerald-900/50" />
+                  ) : (
+                    <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#58CC02]">
+                      {stats.mastered}
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-[11px] font-semibold text-emerald-700/80 dark:text-emerald-400">
+                    Đã tự trả lời đúng khi làm lại
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/60 dark:bg-sky-950/30 p-4">
+                  <div className="text-xs font-bold text-sky-800 dark:text-sky-300">
+                    Tỉ lệ khắc phục lỗi
+                  </div>
+                  {showStatsSkeleton ? (
+                    <div className="mt-2 h-8 w-20 animate-pulse rounded-xl bg-sky-200/70 dark:bg-sky-900/50" />
+                  ) : (
+                    <div className="mt-1 font-mono text-2xl sm:text-3xl font-black tabular-nums text-[#1CB0F6]">
+                      {stats.masteryPct}%
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-[11px] font-semibold text-sky-700/80 dark:text-sky-400">
+                    Mục tiêu: Đạt 100% trước ngày thi
+                  </div>
+                </div>
+              </div>
+
+              {/* 5 VSTEP Exam Trap Breakdown Studio */}
+              {(records.length > 0 || showStatsSkeleton) && (
+                <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      Phân Tích &amp; Luyện Tập Thông Minh Theo 5 Dạng Bẫy Đề Thi VSTEP Hay Sai Nhất
+                    </div>
+                    {trapFilter !== 'ALL' && !showStatsSkeleton && (
+                      <button
+                        type="button"
+                        onClick={() => setTrapFilter('ALL')}
+                        className="text-xs font-black text-[#1CB0F6] hover:underline cursor-pointer"
+                      >
+                        Bỏ lọc dạng bẫy (Xem tất cả)
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    {(Object.keys(VSTEP_TRAP_META) as VstepTrapCategory[]).map((catKey) => {
+                      const meta = VSTEP_TRAP_META[catKey];
+                      const stat = trapStats[catKey];
+                      const isSelected = trapFilter === catKey;
+                      if (showStatsSkeleton) {
+                        return (
+                          <div
+                            key={catKey}
+                            className="rounded-2xl border-2 border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black text-slate-700 dark:text-slate-300">
+                                {meta.shortLabel}
+                              </span>
+                              <span className="inline-block h-5 w-16 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-700" />
+                            </div>
+                            <div className="h-3 w-full animate-pulse rounded bg-slate-200/80 dark:bg-slate-700/80" />
+                            <div className="h-3 w-2/3 animate-pulse rounded bg-slate-200/70 dark:bg-slate-700/70" />
+                          </div>
+                        );
+                      }
+                      return (
+                        <button
+                          key={catKey}
+                          type="button"
+                          onClick={() => {
+                            setTrapFilter((prev) => (prev === catKey ? 'ALL' : catKey));
+                            setSprintIndex(0);
+                          }}
+                          className={`rounded-2xl border-2 border-b-4 p-3 text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? 'border-[#58CC02] border-b-[#46A302] bg-[#D7FFB8]/40 dark:bg-emerald-950/40'
+                              : 'border-slate-200 dark:border-slate-800 border-b-slate-300 dark:border-b-slate-950 bg-slate-50/70 dark:bg-slate-800/40 hover:border-[#1CB0F6]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-black text-slate-900 dark:text-white">
+                              {meta.shortLabel}
+                            </span>
+                            <span className="font-mono text-xs font-black tabular-nums px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400">
+                              {stat.unmastered} cần ôn
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 line-clamp-2">
+                            {meta.tipVi}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {/* Timed 10-Question Random Mini-Quiz Arena */}
@@ -1298,9 +1343,27 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'NEED_REVIEW', label: `Cần ôn lại (${stats.needReview})` },
-              { id: 'MASTERED', label: `Đã khắc phục (${stats.mastered})` },
-              { id: 'ALL', label: `Tất cả (${stats.total})` },
+              {
+                id: 'NEED_REVIEW',
+                label:
+                  isLoadingHistory && records.length === 0
+                    ? 'Cần ôn lại (—)'
+                    : `Cần ôn lại (${stats.needReview})`,
+              },
+              {
+                id: 'MASTERED',
+                label:
+                  isLoadingHistory && records.length === 0
+                    ? 'Đã khắc phục (—)'
+                    : `Đã khắc phục (${stats.mastered})`,
+              },
+              {
+                id: 'ALL',
+                label:
+                  isLoadingHistory && records.length === 0
+                    ? 'Tất cả (—)'
+                    : `Tất cả (${stats.total})`,
+              },
             ] as const
           ).map((st) => (
             <button

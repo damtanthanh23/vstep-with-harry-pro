@@ -116,11 +116,12 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   activeWorkspace: propWorkspace,
   onWorkspaceChange,
 }) => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, canManageExams } = useAuth();
   // Current authenticated user tracking for strict partition isolation
   const [currentUserId, setCurrentUserId] = useState<string>('guest');
   const [currentUserDisplayName, setCurrentUserDisplayName] = useState<string | null>(null);
   const [isUserAuthenticated, setIsUserAuthenticated] = useState<boolean>(false);
+  const [isSyncingCloudVocab, setIsSyncingCloudVocab] = useState<boolean>(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -233,7 +234,8 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
 
     // Load cloud personal decks, personal folders & cloud vocab state if signed in
     if (isUserAuthenticated && currentUserId !== 'guest') {
-      fetchPersonalDecksFromCloud(currentUserId).then((cloudDecks) => {
+      setIsSyncingCloudVocab(true);
+      const decksPromise = fetchPersonalDecksFromCloud(currentUserId).then((cloudDecks) => {
         if (!isMounted) return;
         if (cloudDecks.length > 0) {
           setPersonalDecks((prev) => {
@@ -308,10 +310,16 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
         }
       });
 
-      fetchUserVocabStateFromCloud(currentUserId).then((mergedCloudState) => {
+      const statePromise = fetchUserVocabStateFromCloud(currentUserId).then((mergedCloudState) => {
         if (!isMounted || !mergedCloudState) return;
         setVocabState(mergedCloudState);
       });
+
+      Promise.allSettled([decksPromise, statePromise]).finally(() => {
+        if (isMounted) setIsSyncingCloudVocab(false);
+      });
+    } else {
+      setIsSyncingCloudVocab(false);
     }
 
     return () => {
@@ -422,12 +430,21 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   }, [tests]);
 
   // Normalize all decks (system + personal) via Section 2 adapter
-  const { allDecks, normalizedByDeckId, allNormalizedItems } = useMemo(() => {
+  const { allDecks, adaptedSystemDecks, normalizedByDeckId, allNormalizedItems } = useMemo(() => {
     const combinedDecks: UserVocabDeck[] = [];
+    const normSystemDecks: UserVocabDeck[] = [];
     const byDeck: Record<string, NormalizedVocabItem[]> = {};
     const flatItems: NormalizedVocabItem[] = [];
 
-    [...systemDecks, ...personalDecks].forEach((rawDeck) => {
+    systemDecks.forEach((rawDeck) => {
+      const adapted = adaptVocabDeck(rawDeck);
+      normSystemDecks.push(adapted.deck);
+      combinedDecks.push(adapted.deck);
+      byDeck[rawDeck.id] = adapted.normalizedItems;
+      flatItems.push(...adapted.normalizedItems);
+    });
+
+    personalDecks.forEach((rawDeck) => {
       const adapted = adaptVocabDeck(rawDeck);
       combinedDecks.push(adapted.deck);
       byDeck[rawDeck.id] = adapted.normalizedItems;
@@ -436,6 +453,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
 
     return {
       allDecks: combinedDecks,
+      adaptedSystemDecks: normSystemDecks,
       normalizedByDeckId: byDeck,
       allNormalizedItems: flatItems,
     };
@@ -857,7 +875,11 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#FFF5D6] border-2 border-[#FFC800] border-b-4 border-b-[#E5B400] text-[#B36B00] text-xs font-black">
             <Trophy className="w-4 h-4 text-[#FF9600]" />
-            <span>{vocabState.pointsBalance} điểm</span>
+            {isSyncingCloudVocab && vocabState.pointsBalance === 0 ? (
+              <span className="inline-block h-3.5 w-12 animate-pulse rounded bg-amber-300/70" />
+            ) : (
+              <span>{vocabState.pointsBalance} điểm</span>
+            )}
           </div>
 
           <button
@@ -877,7 +899,14 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             className="btn-duo-blue inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-black cursor-pointer"
           >
             <Layers className="w-4 h-4" />
-            <span>SRS ({globalDueCount} đến hạn)</span>
+            {isSyncingCloudVocab && globalDueCount === 0 ? (
+              <span className="inline-flex items-center gap-1">
+                <span>SRS</span>
+                <span className="inline-block h-3.5 w-10 animate-pulse rounded bg-white/40" />
+              </span>
+            ) : (
+              <span>SRS ({globalDueCount} đến hạn)</span>
+            )}
           </button>
 
           <button
@@ -960,7 +989,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
           />
         ) : currentWorkspace === 'roadmaps' ? (
           <VocabRoadmapsTab
-            systemDecks={systemDecks}
+            systemDecks={adaptedSystemDecks}
             normalizedByDeckId={normalizedByDeckId}
             vocabState={vocabState}
             onVocabStateChange={handleVocabStateChange}
@@ -979,11 +1008,12 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             }
             currentUserDisplayName={currentUserDisplayName}
             isUserAuthenticated={isUserAuthenticated}
+            isAdmin={isAdmin || canManageExams}
           />
         ) : currentWorkspace === 'my_decks' ? (
           <VocabMyDecksTab
             personalDecks={personalDecks}
-            savedSystemDecks={systemDecks.filter((d) =>
+            savedSystemDecks={adaptedSystemDecks.filter((d) =>
               vocabState.savedSystemDeckIds.includes(d.id)
             )}
             folders={folders}

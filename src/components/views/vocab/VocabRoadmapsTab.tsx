@@ -44,6 +44,7 @@ export interface VocabRoadmapsTabProps {
   }) => void;
   currentUserDisplayName?: string | null;
   isUserAuthenticated?: boolean;
+  isAdmin?: boolean;
 }
 
 export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
@@ -55,6 +56,7 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
   onOpenSrsForRoadmap,
   currentUserDisplayName,
   isUserAuthenticated = false,
+  isAdmin = false,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<
     'all' | 'b1_core' | 'listening' | 'reading' | 'exam_sets'
@@ -65,19 +67,28 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
 
   // Build dynamic roadmaps from actual system decks
   const roadmaps = useMemo<VocabRoadmapDefinition[]>(() => {
-    const official15Decks = systemDecks.filter((d) => d.id.startsWith('sys_15_'));
+    const official15Decks = systemDecks.filter(
+      (d) =>
+        d.categoryType === '15_topics' ||
+        d.id.startsWith('deck_official_') ||
+        d.id.startsWith('sys_15_')
+    );
     const examDecks = systemDecks.filter((d) => d.id.startsWith('exam_deck_'));
     const allIds = systemDecks.map((d) => d.id);
+    const masterDeckIds = official15Decks.length > 0 ? official15Decks.map((d) => d.id) : allIds;
 
     const list: VocabRoadmapDefinition[] = [
       {
         id: 'roadmap_b1_master',
-        title: 'Lộ trình Toàn diện 15 Chủ đề B1 Chuẩn Quốc tế',
+        title:
+          official15Decks.length > 0
+            ? `Lộ trình Toàn diện 15 Chủ đề B1 (${masterDeckIds.length} chặng)`
+            : `Lộ trình Toàn diện B1 (${masterDeckIds.length} chặng)`,
         description:
-          'Bao trọn toàn bộ 15 chủ đề từ vựng cốt lõi cho kỳ thi VSTEP và LanguageCert B1.',
+          'Bao trọn toàn bộ 15 chủ đề từ vựng cốt lõi cho kỳ thi VSTEP B1-B2-C1.',
         category: 'b1_core',
         badgeText: 'Trọng tâm B1',
-        deckIds: official15Decks.length > 0 ? official15Decks.map((d) => d.id) : allIds,
+        deckIds: masterDeckIds,
       },
       {
         id: 'roadmap_listening_parts',
@@ -318,7 +329,9 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-black text-slate-900">{deck.title}</h3>
+                  <h3 className="text-base font-black text-slate-900">
+                    {deck.title || deck.name}
+                  </h3>
                   {deck.description && (
                     <p className="text-xs font-semibold text-slate-500 line-clamp-2">{deck.description}</p>
                   )}
@@ -370,8 +383,15 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
     );
   }
 
+  // Hide empty roadmaps (0 decks or 0 words) from students; admins still see them with a badge
+  const visibleRoadmaps = roadmaps.filter((rm) => {
+    const st = roadmapStatsMap[rm.id];
+    const isEmpty = !st || st.decks.length === 0 || st.totalWords === 0;
+    return isAdmin || !isEmpty;
+  });
+
   // Filter roadmaps list
-  const filteredRoadmaps = roadmaps.filter((rm) => {
+  const filteredRoadmaps = visibleRoadmaps.filter((rm) => {
     if (selectedCategory !== 'all' && rm.category !== selectedCategory) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
@@ -382,7 +402,9 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
     return true;
   });
 
-  const pinnedRoadmaps = roadmaps.filter((rm) => vocabState.pinnedRoadmapIds.includes(rm.id));
+  const pinnedRoadmaps = visibleRoadmaps.filter((rm) =>
+    vocabState.pinnedRoadmapIds.includes(rm.id)
+  );
 
   return (
     <div className="space-y-6">
@@ -520,6 +542,7 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
         {filteredRoadmaps.map((rm) => {
           const st = roadmapStatsMap[rm.id];
           const isPinned = vocabState.pinnedRoadmapIds.includes(rm.id);
+          const isEmptyRoadmap = st.decks.length === 0 || st.totalWords === 0;
 
           return (
             <div
@@ -528,9 +551,16 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="px-3 py-0.5 rounded-xl bg-[#D7FFB8] text-[#46A302] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-xs font-black">
-                    {rm.badgeText}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-3 py-0.5 rounded-xl bg-[#D7FFB8] text-[#46A302] border-2 border-[#58CC02] border-b-3 border-b-[#46A302] text-xs font-black">
+                      {rm.badgeText}
+                    </span>
+                    {isEmptyRoadmap && isAdmin && (
+                      <span className="px-2.5 py-0.5 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black">
+                        Chưa có nội dung
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => handleTogglePin(rm.id)}

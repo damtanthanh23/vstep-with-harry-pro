@@ -3299,8 +3299,12 @@ export default function App() {
         >
           <React.Suspense fallback={<LazySectionSkeleton label="Đang tải Trình soạn thảo đề thi..." />}>
             <ExamBuilderView
+              key={editingTest?.id || 'new-builder'}
               initialTest={editingTest}
               initialQuestions={editingQuestions}
+              allTests={allTests}
+              customQuestionsMap={customQuestionsMap}
+              onOpenTestForEdit={handleOpenEditExam}
               onBack={() => {
                 setEditingTest(null);
                 setEditingQuestions(null);

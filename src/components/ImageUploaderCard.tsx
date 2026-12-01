@@ -347,7 +347,7 @@ export const ImageUploaderCard: React.FC<ImageUploaderCardProps> = ({
             {!imgLoadError ? (
               <img
                 src={imageUrl}
-                alt="Hình minh họa đề thi LanguageCert"
+                alt="Hình minh họa đề thi VSTEP"
                 onError={() => setImgLoadError(true)}
                 onClick={() => setIsZoomOpen(true)}
                 className="mx-auto max-h-56 w-auto rounded-xl object-contain shadow-xs cursor-zoom-in transition-transform duration-200 group-hover:scale-[1.01]" loading="lazy" decoding="async" />

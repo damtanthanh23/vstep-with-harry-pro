@@ -29,7 +29,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     if (isOpen) {
       const fallbackNick = getSavedNickname(
         currentUser?.uid,
-        userProfile?.nickname || userProfile?.displayName || currentUser?.displayName || 'Học viên LanguageCert'
+        userProfile?.nickname || userProfile?.displayName || currentUser?.displayName || 'Học viên'
       );
       setNickname(userProfile?.nickname || fallbackNick || '');
       setDisplayName(userProfile?.displayName || currentUser?.displayName || '');

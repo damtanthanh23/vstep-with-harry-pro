@@ -130,7 +130,7 @@ export async function submitFeedbackReport(input: {
   const report: FeedbackReport = {
     id,
     userId: currentUser?.uid || 'guest',
-    userName: input.userName.trim() || currentUser?.displayName || 'Học viên LanguageCert',
+    userName: input.userName.trim() || currentUser?.displayName || 'Học viên',
     userEmail: input.userEmail?.trim() || currentUser?.email || '',
     category: input.category,
     message: input.message.trim(),

@@ -812,7 +812,9 @@ export const LeaderboardView: React.FC = () => {
               }`}
             >
               <CloudCheck className="h-3.5 w-3.5" />
-              <span>Học viên thật ({filteredRealStudents.length})</span>
+              <span>
+                Học viên thật ({isLoading ? '—' : filteredRealStudents.length})
+              </span>
             </button>
             <button
               type="button"
@@ -823,7 +825,11 @@ export const LeaderboardView: React.FC = () => {
                   : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
-              Gồm học viên mẫu ({filteredRealStudents.length + filteredMockStudents.length})
+              Gồm học viên mẫu (
+              {isLoading
+                ? '—'
+                : filteredRealStudents.length + filteredMockStudents.length}
+              )
             </button>
           </div>
         </div>
@@ -835,17 +841,26 @@ export const LeaderboardView: React.FC = () => {
           <div className="h-12 w-12 rounded-2xl bg-[#FFF5D6] dark:bg-amber-950/60 border-2 border-[#FFC800] border-b-4 border-b-[#E5B400] text-[#FF9600] flex items-center justify-center shrink-0">
             <Users className="h-6 w-6" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500 dark:text-slate-400 font-bold">
               {summaryKPIs.card1Title}
             </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              {summaryKPIs.card1Value}
-            </div>
-            <div className="text-[11px] text-[#46A302] dark:text-[#58CC02] font-black flex items-center gap-1 mt-0.5">
-              <CheckCircle2 className="h-3 w-3" />
-              <span>{summaryKPIs.card1Sub}</span>
-            </div>
+            {isLoading ? (
+              <>
+                <div className="mt-1.5 h-7 w-24 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" />
+                <div className="mt-1.5 h-3.5 w-32 animate-pulse rounded bg-slate-200/80 dark:bg-slate-700/80" />
+              </>
+            ) : (
+              <>
+                <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+                  {summaryKPIs.card1Value}
+                </div>
+                <div className="text-[11px] text-[#46A302] dark:text-[#58CC02] font-black flex items-center gap-1 mt-0.5">
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>{summaryKPIs.card1Sub}</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -853,16 +868,25 @@ export const LeaderboardView: React.FC = () => {
           <div className="h-12 w-12 rounded-2xl bg-[#F3E5FF] dark:bg-purple-950/60 border-2 border-[#CE82FF] border-b-4 border-b-[#A560E8] text-[#A560E8] flex items-center justify-center shrink-0">
             <Target className="h-6 w-6" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500 dark:text-slate-400 font-bold">
               {summaryKPIs.card2Title}
             </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              {summaryKPIs.card2Value}
-            </div>
-            <div className="text-[11px] text-[#A560E8] dark:text-purple-400 font-black truncate max-w-[200px] mt-0.5">
-              {summaryKPIs.card2Sub}
-            </div>
+            {isLoading ? (
+              <>
+                <div className="mt-1.5 h-7 w-20 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" />
+                <div className="mt-1.5 h-3.5 w-36 animate-pulse rounded bg-slate-200/80 dark:bg-slate-700/80" />
+              </>
+            ) : (
+              <>
+                <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+                  {summaryKPIs.card2Value}
+                </div>
+                <div className="text-[11px] text-[#A560E8] dark:text-purple-400 font-black truncate max-w-[200px] mt-0.5">
+                  {summaryKPIs.card2Sub}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -870,16 +894,25 @@ export const LeaderboardView: React.FC = () => {
           <div className="h-12 w-12 rounded-2xl bg-[#D7FFB8] dark:bg-emerald-950/60 border-2 border-[#58CC02] border-b-4 border-b-[#46A302] text-[#46A302] flex items-center justify-center shrink-0">
             <ShieldCheck className="h-6 w-6" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500 dark:text-slate-400 font-bold">
               {summaryKPIs.card3Title}
             </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              {summaryKPIs.card3Value}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">
-              {summaryKPIs.card3Sub}
-            </div>
+            {isLoading ? (
+              <>
+                <div className="mt-1.5 h-7 w-24 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" />
+                <div className="mt-1.5 h-3.5 w-32 animate-pulse rounded bg-slate-200/80 dark:bg-slate-700/80" />
+              </>
+            ) : (
+              <>
+                <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+                  {summaryKPIs.card3Value}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">
+                  {summaryKPIs.card3Sub}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
