@@ -1962,15 +1962,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               {
                                 label: `Task 1 (Thư / Email · ${writingSubmission.task1WordCount} từ)`,
                                 text: writingSubmission.task1Text,
-                                score: writingEvaluation.task1Score,
-                                maxMarks: writingTasks[0]?.marks || 12,
+                                score10:
+                                  typeof writingEvaluation.task1Score10 === 'number'
+                                    ? writingEvaluation.task1Score10
+                                    : typeof writingEvaluation.task1Criteria?.score10 === 'number'
+                                    ? writingEvaluation.task1Criteria.score10
+                                    : Math.round(((writingEvaluation.task1Score / 12) * 10) * 2) / 2,
                                 criteria: writingEvaluation.task1Criteria,
                               },
                               {
                                 label: `Task 2 (Bài luận Essay · ${writingSubmission.task2WordCount} từ)`,
                                 text: writingSubmission.task2Text,
-                                score: writingEvaluation.task2Score,
-                                maxMarks: writingTasks[1]?.marks || 12,
+                                score10:
+                                  typeof writingEvaluation.task2Score10 === 'number'
+                                    ? writingEvaluation.task2Score10
+                                    : typeof writingEvaluation.task2Criteria?.score10 === 'number'
+                                    ? writingEvaluation.task2Criteria.score10
+                                    : Math.round(((writingEvaluation.task2Score / 12) * 10) * 2) / 2,
                                 criteria: writingEvaluation.task2Criteria,
                               },
                             ] as const
@@ -1982,7 +1990,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               <div className="flex items-center justify-between font-black text-slate-900">
                                 <span>{taskBlock.label}</span>
                                 <span className="text-purple-700 font-mono tabular-nums">
-                                  {taskBlock.score} / {taskBlock.maxMarks} điểm
+                                  {taskBlock.score10.toFixed(1)} / 10 điểm
                                 </span>
                               </div>
 

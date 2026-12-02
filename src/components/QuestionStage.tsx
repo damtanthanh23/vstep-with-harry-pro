@@ -146,8 +146,30 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
   const [showPart1Script, setShowPart1Script] = useState<Record<number, boolean>>({});
   const canShowSolution = mode === 'practice' || isReviewMode;
 
-  // Left-side Script & Translation Panel state (replaces popup modal)
+  // Left-side Script & Translation Panel state (replaces popup modal on desktop; full-screen drawer on mobile)
   const [isScriptPanelOpen, setIsScriptPanelOpen] = useState<boolean>(() => isReviewMode);
+  const [scriptNotice, setScriptNotice] = useState<string | null>(null);
+  const scriptNoticeTimerRef = useRef<number | null>(null);
+  const prevExternalScriptToggleRef = useRef<number>(externalScriptToggleCounter);
+
+  const showScriptNotice = (message: string) => {
+    setScriptNotice(message);
+    if (scriptNoticeTimerRef.current) {
+      window.clearTimeout(scriptNoticeTimerRef.current);
+    }
+    scriptNoticeTimerRef.current = window.setTimeout(() => {
+      setScriptNotice(null);
+      scriptNoticeTimerRef.current = null;
+    }, 3500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scriptNoticeTimerRef.current) {
+        window.clearTimeout(scriptNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Resizable Split-Screen Ratio (percentage width of Left Column on lg+ screens, 30% to 68%)
   const [leftPanelWidth, setLeftPanelWidth] = useState<number>(46);
@@ -610,12 +632,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     return (eliminatedOptions[qId] || []).includes(optId);
   };
 
-  // Listen to external header "Xem Script & Dịch" button clicks
-  useEffect(() => {
-    if (canShowSolution && externalScriptToggleCounter > 0) {
-      setIsScriptPanelOpen((prev) => !prev);
-    }
-  }, [externalScriptToggleCounter, canShowSolution]);
+  // External header "Xem Script & Dịch" listener is handled right below `scriptSections` memo
 
   // Handle mouse drag for Resizable Split Divider
   useEffect(() => {
@@ -784,9 +801,138 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     return items;
   }, [questions, answers, mode]);
 
+  const hasAnyAudioScriptInPart = useMemo(
+    () =>
+      questions.some(
+        (q) =>
+          q.section === 'LISTENING' &&
+          typeof q.audioScript === 'string' &&
+          q.audioScript.trim().length > 0
+      ),
+    [questions]
+  );
+
+  // Listen to external header "Xem Script & Dịch" button clicks (works reliably on mobile & desktop)
+  useEffect(() => {
+    if (externalScriptToggleCounter === prevExternalScriptToggleRef.current) return;
+    prevExternalScriptToggleRef.current = externalScriptToggleCounter;
+    if (!canShowSolution || externalScriptToggleCounter <= 0) return;
+
+    if (scriptSections.length > 0) {
+      setIsScriptPanelOpen((prev) => !prev);
+      return;
+    }
+
+    const q0 = questions[0];
+    if (q0 && q0.section === 'LISTENING' && q0.partNumber === 1) {
+      if (!hasAnyAudioScriptInPart) {
+        setIsScriptPanelOpen(false);
+        showScriptNotice('Đề này chưa có script cho phần này');
+        return;
+      }
+      const answeredWithScript = questions.filter(
+        (q) =>
+          Boolean(q.audioScript && q.audioScript.trim().length > 0) &&
+          (isReviewMode || Boolean(answers[q.id] && answers[q.id].trim().length > 0))
+      );
+      if (answeredWithScript.length === 0) {
+        showScriptNotice('Hãy trả lời ít nhất 1 câu để xem Script & Dịch của phần này');
+        return;
+      }
+      setShowPart1Script((prev) => {
+        const next = { ...prev };
+        const anyClosed = answeredWithScript.some((q) => !next[q.id]);
+        answeredWithScript.forEach((q) => {
+          next[q.id] = anyClosed;
+        });
+        return next;
+      });
+      return;
+    }
+
+    setIsScriptPanelOpen(false);
+    if (!hasAnyAudioScriptInPart) {
+      showScriptNotice('Đề này chưa có script cho phần này');
+    } else {
+      showScriptNotice('Hãy trả lời ít nhất 1 câu trong phần này để mở Script & Dịch');
+    }
+  }, [
+    externalScriptToggleCounter,
+    canShowSolution,
+    scriptSections.length,
+    hasAnyAudioScriptInPart,
+    questions,
+    answers,
+    isReviewMode,
+  ]);
+
   if (!questions || questions.length === 0) {
     return null;
   }
+
+  const renderScriptNoticeToast = () =>
+    scriptNotice ? (
+      <div
+        role="status"
+        className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-24 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] rounded-2xl bg-slate-900/95 text-white px-4 py-2.5 text-xs font-bold shadow-xl border border-slate-700 flex items-center gap-2"
+      >
+        <Languages className="h-4 w-4 text-lime-400 shrink-0" />
+        <span>{scriptNotice}</span>
+        <button
+          type="button"
+          onClick={() => setScriptNotice(null)}
+          className="ml-1 rounded-lg p-1 text-slate-400 hover:text-white cursor-pointer"
+          aria-label="Đóng thông báo"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    ) : null;
+
+  const renderMobileScriptModal = (title: string, subtitle: string) => (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="lg:hidden fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950 animate-in fade-in duration-150"
+    >
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 shrink-0">
+        <div className="min-w-0">
+          <div className="text-sm font-black text-slate-900 dark:text-white truncate">{title}</div>
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+            {subtitle}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsScriptPanelOpen(false)}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 px-3 py-1.5 text-xs font-black text-white hover:bg-slate-700 cursor-pointer"
+          aria-label="Đóng Script & Dịch"
+        >
+          <X className="h-4 w-4" />
+          <span>Đóng</span>
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto p-3">
+        <React.Suspense fallback={<LazySectionSkeleton label="Đang mở bản ghi & dịch..." />}>
+          <InteractiveScriptPanel
+            title={title}
+            subtitle={subtitle}
+            sections={scriptSections}
+            activeQuestionId={activeQuestionId}
+            highlightQuote={activeHighlightQuote}
+            widthPercent={100}
+            onWidthPresetChange={setLeftPanelWidth}
+            onSelectQuestion={(qId) => {
+              onSelectQuestion(qId);
+              setIsScriptPanelOpen(false);
+            }}
+            onClose={() => setIsScriptPanelOpen(false)}
+          />
+        </React.Suspense>
+      </div>
+    </div>
+  );
 
   const firstQ = questions[0];
 
@@ -1668,7 +1814,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
           >
             <div
               style={{ width: `${leftPanelWidth}%` }}
-              className="w-full lg:h-full max-lg:!w-full shrink-0"
+              className="hidden lg:block lg:h-full shrink-0"
             >
               <React.Suspense fallback={<LazySectionSkeleton label="Đang mở Audio Script..." />}>
                 <InteractiveScriptPanel
@@ -1691,7 +1837,9 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
               {notesContent}
             </div>
           </div>
+          {renderMobileScriptModal(`Audio Script & Dịch · Listening Part 3`, showTitle)}
           {renderFloatingSelectionPopover()}
+          {renderScriptNoticeToast()}
         </div>
       );
     }
@@ -1700,6 +1848,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
       <div className="mx-auto max-w-4xl px-4 py-8">
         {notesContent}
         {renderFloatingSelectionPopover()}
+        {renderScriptNoticeToast()}
       </div>
     );
   }
@@ -3448,31 +3597,32 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     </div>
   );
 
-  // If Left Script & Translation Panel is Open, render 2-Column Resizable Split Layout
+  // If Left Script & Translation Panel is Open, render 2-Column Resizable Split Layout on desktop + Full-Screen Drawer on mobile
   if (canShowSolution && isScriptPanelOpen && scriptSections.length > 0) {
+    const scriptPanelTitle =
+      firstQ.section === 'LISTENING'
+        ? `Audio Script & Dịch · Listening Part ${firstQ.partNumber}`
+        : `Văn Bản & Dịch · Reading Part ${firstQ.partNumber}`;
+    const scriptPanelSubtitle =
+      firstQ.section === 'LISTENING'
+        ? 'Gom toàn bộ câu của từng người nói A, B, C & dịch nguyên khối'
+        : 'Đối chiếu văn bản gốc, bằng chứng & bản dịch tiếng Việt';
+
     return (
       <div className="mx-auto max-w-[96rem] px-3 sm:px-6 py-4">
         <div
           ref={splitContainerRef}
           className="flex flex-col lg:flex-row gap-4 lg:gap-0 lg:h-[calc(100vh-148px)] items-stretch"
         >
-          {/* Left Column: Speaker-Grouped Script & Translation Panel */}
+          {/* Left Column (Desktop lg+): Speaker-Grouped Script & Translation Panel */}
           <div
             style={{ width: `${leftPanelWidth}%` }}
-            className="w-full max-lg:!w-full lg:h-full shrink-0"
+            className="hidden lg:block lg:h-full shrink-0"
           >
             <React.Suspense fallback={<LazySectionSkeleton label="Đang mở bản ghi & dịch..." />}>
               <InteractiveScriptPanel
-                title={
-                  firstQ.section === 'LISTENING'
-                    ? `Audio Script & Dịch · Listening Part ${firstQ.partNumber}`
-                    : `Văn Bản & Dịch · Reading Part ${firstQ.partNumber}`
-                }
-                subtitle={
-                  firstQ.section === 'LISTENING'
-                    ? 'Gom toàn bộ câu của từng người nói A, B, C & dịch nguyên khối'
-                    : 'Đối chiếu văn bản gốc, bằng chứng & bản dịch tiếng Việt'
-                }
+                title={scriptPanelTitle}
+                subtitle={scriptPanelSubtitle}
                 sections={scriptSections}
                 activeQuestionId={activeQuestionId}
                 highlightQuote={activeHighlightQuote}
@@ -3491,7 +3641,9 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
             {mcqQuestionsList}
           </div>
         </div>
+        {renderMobileScriptModal(scriptPanelTitle, scriptPanelSubtitle)}
         {renderFloatingSelectionPopover()}
+        {renderScriptNoticeToast()}
       </div>
     );
   }
@@ -3500,6 +3652,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     <div className="mx-auto max-w-4xl px-4 py-8">
       {mcqQuestionsList}
       {renderFloatingSelectionPopover()}
+      {renderScriptNoticeToast()}
     </div>
   );
 };

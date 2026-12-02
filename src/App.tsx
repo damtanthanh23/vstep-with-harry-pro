@@ -20,6 +20,7 @@ import {
   isDraftTest,
 } from './types/exam';
 import { TestSelectionView, SkillPackageType } from './components/TestSelectionView';
+import type { NavTabType } from './components/navigation/Sidebar';
 import { LandingPageView } from './components/LandingPageView';
 import { LoginModal } from './components/LoginModal';
 import { ExamHeader, CloudSyncStatusType } from './components/ExamHeader';
@@ -47,15 +48,16 @@ const ResultsView = lazyWithRetry(() =>
 const AiPdfUploadModal = lazyWithRetry(() =>
   import('./components/AiPdfUploadModal').then((m) => ({ default: m.AiPdfUploadModal }))
 );
-const QuestionStage = lazyWithRetry(() =>
-  import('./components/QuestionStage').then((m) => ({ default: m.QuestionStage }))
-);
-const WritingSectionStage = lazyWithRetry(() =>
-  import('./components/WritingSectionStage').then((m) => ({ default: m.WritingSectionStage }))
-);
-const SpeakingSectionStage = lazyWithRetry(() =>
-  import('./components/SpeakingSectionStage').then((m) => ({ default: m.SpeakingSectionStage }))
-);
+const loadQuestionStage = () =>
+  import('./components/QuestionStage').then((m) => ({ default: m.QuestionStage }));
+const loadWritingSectionStage = () =>
+  import('./components/WritingSectionStage').then((m) => ({ default: m.WritingSectionStage }));
+const loadSpeakingSectionStage = () =>
+  import('./components/SpeakingSectionStage').then((m) => ({ default: m.SpeakingSectionStage }));
+
+const QuestionStage = lazyWithRetry(loadQuestionStage);
+const WritingSectionStage = lazyWithRetry(loadWritingSectionStage);
+const SpeakingSectionStage = lazyWithRetry(loadSpeakingSectionStage);
 const ExamHistoryModal = lazyWithRetry(() =>
   import('./components/ExamHistoryModal').then((m) => ({ default: m.ExamHistoryModal }))
 );
@@ -354,6 +356,7 @@ export default function App() {
 
   // Navigation Screens ('landing' | 'selection' | 'exam' | 'results' | 'builder')
   const [currentScreen, setCurrentScreen] = useState<'landing' | 'selection' | 'exam' | 'results' | 'builder'>('landing');
+  const [selectionInitialTab, setSelectionInitialTab] = useState<NavTabType>('home');
   const [selectedTestId, setSelectedTestId] = useState<string>('test-1');
   const [examMode, setExamMode] = useState<'exam' | 'practice'>('exam');
   const [sessionModeLocked, setSessionModeLocked] = useState<boolean>(true);
@@ -1529,6 +1532,25 @@ export default function App() {
   // Current Group & Questions
   const currentGroup = activeQuestionGroups[currentGroupIndex] || activeQuestionGroups[0];
 
+  // Preload lazy exam stage chunks while user is on Pre-Start modal or Section Transition intro
+  // so clicking Start/Continue opens the first question immediately without a ~12s loading delay
+  useEffect(() => {
+    if (preStartModalOpen) {
+      loadQuestionStage().catch(() => {});
+      return;
+    }
+    if (currentScreen !== 'exam') return;
+    if (currentGroup.type === 'transition') {
+      if (currentGroup.section === 'LISTENING' || currentGroup.section === 'READING') {
+        loadQuestionStage().catch(() => {});
+      } else if (currentGroup.section === 'WRITING') {
+        loadWritingSectionStage().catch(() => {});
+      } else if (currentGroup.section === 'SPEAKING') {
+        loadSpeakingSectionStage().catch(() => {});
+      }
+    }
+  }, [preStartModalOpen, currentScreen, currentGroup.type, currentGroup.section]);
+
   // Automatically configure & auto-play Real Listening Audio (with Canonical Cloud/Server/IDB Discovery + en-US TTS Script Fallback)
   useEffect(() => {
     if (currentScreen !== 'exam') return;
@@ -2286,6 +2308,7 @@ export default function App() {
       }
     }
     setIsPaused(false);
+    setSelectionInitialTab('tests');
     setCurrentScreen('selection');
   };
 
@@ -2745,6 +2768,7 @@ export default function App() {
       listeningScore,
       readingScore,
       writingScore: writingRawScore,
+      writingScore10: writingScores ? evalResult.writingScore10 : undefined,
       speakingScore: speakingBand10,
       timeSpentSeconds: elapsedSeconds,
       totalPausedSeconds,
@@ -3453,7 +3477,10 @@ export default function App() {
             setIsHistoryModalOpen(true);
           }}
           onOpenProfile={() => setIsProfileModalOpen(true)}
-          onBackToLanding={() => setCurrentScreen('landing')}
+          onBackToLanding={() => {
+            setSelectionInitialTab('home');
+            setCurrentScreen('landing');
+          }}
           onOpenFeedback={() =>
             openFeedbackWithContext({ contextScreen: 'selection' })
           }
@@ -3465,6 +3492,7 @@ export default function App() {
           completedScoresMap={completedScoresMap}
           testAttemptSummariesMap={testAttemptSummariesMap}
           customQuestionsMap={customQuestionsMap}
+          initialTab={selectionInitialTab}
         />
         {renderFirestoreToast()}
         {renderReloadRecoveryBanner('selection')}
@@ -4083,12 +4111,19 @@ export default function App() {
                   scores,
                   speakingScores
                 );
+                const wScore10 =
+                  typeof fullEvaluation?.vstepWritingScore10 === 'number'
+                    ? fullEvaluation.vstepWritingScore10
+                    : recalc.writingScore10;
                 updateAttemptAiEvaluationInFirestore(
                   currentUser?.uid || 'guest',
                   activeAttemptId,
                   {
                     writingScore: scores.task1Score + scores.task2Score,
-                    vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
+                    writingScore10: wScore10,
+                    ...(examMode === 'exam'
+                      ? { vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)) }
+                      : {}),
                     aiWritingEvaluation: fullEvaluation,
                   }
                 ).catch(() => {});
@@ -4115,7 +4150,9 @@ export default function App() {
                   activeAttemptId,
                   {
                     speakingScore: scores.overallBand10,
-                    vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)),
+                    ...(examMode === 'exam'
+                      ? { vstepBandScore: Number((recalc.overallPercentage / 10).toFixed(1)) }
+                      : {}),
                     aiSpeakingEvaluation: fullEvaluation,
                   }
                 ).catch(() => {});

@@ -23,6 +23,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { resolveAttemptWritingScore10 } from '../../shared/writingWordCap';
 import { fetchUserAttempts, isEligibleFullMockExamAttempt } from '../services/examService';
 import {
   InProgressAttempt,
@@ -194,8 +195,8 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
     if (typeof att.speakingScore === 'number' && att.speakingScore > 0) {
       return Number(att.speakingScore.toFixed(1));
     }
-    if (typeof att.writingScore === 'number' && att.writingScore > 0) {
-      const w10 = att.writingScore > 10 ? (att.writingScore / 24) * 10 : att.writingScore;
+    const w10 = resolveAttemptWritingScore10(att);
+    if (typeof w10 === 'number' && w10 > 0) {
       return Number(w10.toFixed(1));
     }
     const rawPct = ((att.score || 0) / (att.totalQuestions || 75)) * 10;
@@ -868,9 +869,10 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                               Writing
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">
-                              {typeof attempt.writingScore === 'number'
-                                ? `${((attempt.writingScore / 24) * 10).toFixed(1)}/10`
-                                : '—'}
+                              {(() => {
+                                const w10 = resolveAttemptWritingScore10(attempt);
+                                return typeof w10 === 'number' ? `${w10.toFixed(1)}/10` : '—';
+                              })()}
                             </div>
                           </div>
                         </div>

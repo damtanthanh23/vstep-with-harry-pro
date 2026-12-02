@@ -152,6 +152,7 @@ export interface UserExamAttempt {
   listeningScore?: number;
   readingScore?: number;
   writingScore?: number;
+  writingScore10?: number;
   speakingScore?: number;
   timeSpentSeconds: number;
   totalPausedSeconds?: number;
@@ -251,6 +252,7 @@ export interface GuestSubmission {
   listeningScore?: number;
   readingScore?: number;
   writingScore?: number;
+  writingScore10?: number;
   speakingScore?: number;
   timeSpentSeconds?: number;
   completedAt: number;

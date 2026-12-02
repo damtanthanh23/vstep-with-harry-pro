@@ -240,6 +240,7 @@ export interface UserExamAttempt {
   listeningScore: number;
   readingScore: number;
   writingScore?: number;
+  writingScore10?: number; // Canonical 0-10 VSTEP Writing scale
   speakingScore?: number;
   timeSpentSeconds: number;
   totalPausedSeconds?: number;

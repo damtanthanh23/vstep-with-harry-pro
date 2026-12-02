@@ -4,6 +4,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
+import { applyWritingWordCountCap, countWritingWords } from '../shared/writingWordCap.js';
 
 dotenv.config();
 
@@ -1519,7 +1520,12 @@ app.post('/api/ai/grade-writing', requireGeminiKey, async (req, res) => {
     });
   }
 
-  const cacheKey = `writing::${task1Text.slice(0, 500)}::${task2Text.slice(0, 500)}::${task1Words}::${task2Words}`;
+  const effectiveTask1Words = task1Words > 0 ? task1Words : countWritingWords(task1Text);
+  const effectiveTask2Words = task2Words > 0 ? task2Words : countWritingWords(task2Text);
+  const task1MinWords = Math.max(1, Number(task1Prompt.minWords) || 120);
+  const task2MinWords = Math.max(1, Number(task2Prompt.minWords) || 250);
+
+  const cacheKey = `writing_v2::${task1Text.slice(0, 500)}::${task2Text.slice(0, 500)}::${effectiveTask1Words}::${effectiveTask2Words}`;
   const cachedResult = getServerCache(cacheKey);
   if (cachedResult) {
     return res.json(cachedResult);
@@ -1535,26 +1541,32 @@ Nhiệm vụ của bạn là chấm điểm NGHIÊM NGẶT, KHÁCH QUAN và CHÍ
 
 QUY TẮC NGHIÊM NGẶT:
 - Nếu phần nào thí sinh bỏ trống (0 từ), BẮT BUỘC chấm 0 điểm cho cả 4 tiêu chí của phần đó (total = 0).
+- BẮT BUỘC ÁP DỤNG TRẦN ĐIỂM THEO ĐỘ DÀI SO VỚI SỐ TỪ TỐI THIỂU (minWords):
+  • Dưới 20 từ: taskFulfilment = 0, điểm quy đổi thang 10 tối đa 1.0/10.
+  • Dưới 50% số từ tối thiểu (< 50% minWords): BẮT BUỘC taskFulfilment = 0 và điểm quy đổi thang 10 tối đa 2.0/10.
+  • Từ 50% đến dưới 65% số từ tối thiểu: điểm quy đổi thang 10 tối đa 3.5/10.
+  • Từ 65% đến dưới 90% số từ tối thiểu: điểm quy đổi thang 10 tối đa 6.0/10.
+  • Khi bài bị thiếu độ dài (< 90% minWords), PHẢI ghi rõ lý do bị giới hạn điểm do thiếu số từ trong cả "feedbackVi" và "improvementsVi".
 - Tổng điểm mỗi Task (total) PHẢI bằng tổng của (taskFulfilment + grammar + vocabulary + organization) trên thang 0..12.
 - Trong "sentenceCorrections": Trích xuất 2-4 câu nguyên văn ("original") từ bài làm của thí sinh, viết bản sửa lỗi/nâng cấp chuẩn B2-C1 ("improved") và giải thích rõ bằng tiếng Việt ("reasonVi").
 - Trong "bandSamples": Cung cấp 3 phiên bản bài mẫu hoàn chỉnh cho đề bài đó ở 3 cấp độ: "b1Sample", "b2Sample", và "c1Sample".`;
 
     const prompt = `HÃY CHẤM BÀI THI VSTEP WRITING (B1–B2–C1) SAU ĐÂY THEO RUBRICS BỘ GD&ĐT:
 
-=== WRITING TASK 1: LETTER / EMAIL (Yêu cầu tối thiểu ${task1Prompt.minWords || 120} từ · Trọng số 1/3 · Tối đa 12 điểm raw) ===
+=== WRITING TASK 1: LETTER / EMAIL (Yêu cầu tối thiểu ${task1MinWords} từ · Trọng số 1/3 · Tối đa 12 điểm raw) ===
 - Đề bài: ${task1Prompt.instruction || ''}
 - Ngữ cảnh: ${task1Prompt.stimulusText || ''}
 - Các ý bắt buộc: ${(task1Prompt.bulletPoints || []).join(' | ')}
-- Bài làm của thí sinh (${task1Words} từ):
+- Bài làm của thí sinh (${effectiveTask1Words} từ):
 """
 ${task1Text || '(THÍ SINH BỎ TRỐNG PHẦN NÀY)'}
 """
 
-=== WRITING TASK 2: ESSAY (Yêu cầu tối thiểu ${task2Prompt.minWords || 250} từ · Trọng số 2/3 · Tối đa 12 điểm raw) ===
+=== WRITING TASK 2: ESSAY (Yêu cầu tối thiểu ${task2MinWords} từ · Trọng số 2/3 · Tối đa 12 điểm raw) ===
 - Đề bài: ${task2Prompt.instruction || ''}
 - Ngữ cảnh: ${task2Prompt.stimulusText || ''}
 - Các ý bắt buộc: ${(task2Prompt.bulletPoints || []).join(' | ')}
-- Bài làm của thí sinh (${task2Words} từ):
+- Bài làm của thí sinh (${effectiveTask2Words} từ):
 """
 ${task2Text || '(THÍ SINH BỎ TRỐNG PHẦN NÀY)'}
 """
@@ -1631,7 +1643,13 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
 
     const parsed = JSON.parse(response.text || '{}');
 
-    const normalizeCriteria = (c: any, isEmpty: boolean, defaultSample: string) => {
+    const normalizeCriteria = (
+      c: any,
+      isEmpty: boolean,
+      defaultSample: string,
+      wordCount: number,
+      minWords: number
+    ) => {
       if (isEmpty || !c) {
         return {
           taskFulfilment: 0,
@@ -1652,23 +1670,37 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
           },
         };
       }
-      const tf = Math.max(0, Math.min(3, Math.round(Number(c.taskFulfilment) || 0)));
-      const gr = Math.max(0, Math.min(3, Math.round(Number(c.grammar) || 0)));
-      const vc = Math.max(0, Math.min(3, Math.round(Number(c.vocabulary) || 0)));
-      const og = Math.max(0, Math.min(3, Math.round(Number(c.organization) || 0)));
-      const tot = tf + gr + vc + og;
-      const score10 = Math.round(((tot / 12) * 10) * 2) / 2;
+      const capped = applyWritingWordCountCap({
+        wordCount,
+        minWords,
+        taskFulfilment: Number(c.taskFulfilment) || 0,
+        grammar: Number(c.grammar) || 0,
+        vocabulary: Number(c.vocabulary) || 0,
+        organization: Number(c.organization) || 0,
+      });
       const corrSample = String(c.correctedSample || defaultSample || '');
+      const baseFeedbackVi = String(c.feedbackVi || '').trim();
+      const feedbackVi = capped.wordPenaltyReasonVi
+        ? baseFeedbackVi && !baseFeedbackVi.includes(capped.wordPenaltyReasonVi)
+          ? `${baseFeedbackVi} ${capped.wordPenaltyReasonVi}`
+          : baseFeedbackVi || capped.wordPenaltyReasonVi
+        : baseFeedbackVi;
+      const baseImprovements: string[] = Array.isArray(c.improvementsVi) ? c.improvementsVi : [];
+      const improvementsVi =
+        capped.wordPenaltyReasonVi && !baseImprovements.some((item) => item.includes('giới hạn ở'))
+          ? [capped.wordPenaltyReasonVi, ...baseImprovements]
+          : baseImprovements;
+
       return {
-        taskFulfilment: tf,
-        grammar: gr,
-        vocabulary: vc,
-        organization: og,
-        total: tot,
-        score10,
-        feedbackVi: String(c.feedbackVi || ''),
+        taskFulfilment: capped.taskFulfilment,
+        grammar: capped.grammar,
+        vocabulary: capped.vocabulary,
+        organization: capped.organization,
+        total: capped.total,
+        score10: capped.score10,
+        feedbackVi,
         strengthsVi: Array.isArray(c.strengthsVi) ? c.strengthsVi : [],
-        improvementsVi: Array.isArray(c.improvementsVi) ? c.improvementsVi : [],
+        improvementsVi,
         correctedSample: corrSample,
         sentenceCorrections: Array.isArray(c.sentenceCorrections) ? c.sentenceCorrections.slice(0, 6) : [],
         bandSamples: {
@@ -1679,8 +1711,20 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       };
     };
 
-    const c1 = normalizeCriteria(parsed.task1Criteria, !task1Text, task1Prompt.sampleAnswer || '');
-    const c2 = normalizeCriteria(parsed.task2Criteria, !task2Text, task2Prompt.sampleAnswer || '');
+    const c1 = normalizeCriteria(
+      parsed.task1Criteria,
+      !task1Text,
+      task1Prompt.sampleAnswer || '',
+      effectiveTask1Words,
+      task1MinWords
+    );
+    const c2 = normalizeCriteria(
+      parsed.task2Criteria,
+      !task2Text,
+      task2Prompt.sampleAnswer || '',
+      effectiveTask2Words,
+      task2MinWords
+    );
     const t1Band10 = c1.score10;
     const t2Band10 = c2.score10;
     const vstepWriting10 = Math.round(((t1Band10 + t2Band10 * 2) / 3) * 2) / 2;

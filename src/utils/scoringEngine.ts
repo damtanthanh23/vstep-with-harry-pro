@@ -6,6 +6,7 @@ import {
   SAMPLE_VSTEP_SPEAKING_TASKS,
   EMPTY_SPEAKING_SUBMISSION,
 } from '../types/speaking';
+import { applyWritingWordCountCap } from '../../shared/writingWordCap';
 
 export interface CEFRLevelInfo {
   level: 'Below A1' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
@@ -370,31 +371,21 @@ function scoreSingleWritingTaskStrict(
   }
 
   const minRequiredWords = Math.max(1, task.minWords || (task.partNumber === 1 ? 120 : 250));
-  const wordRatio = wordCount / minRequiredWords;
-  let scoreCap10: number | null = null;
-  let wordPenaltyReasonVi: string | null = null;
-
-  if (wordRatio < 0.5) {
-    taskFulfilment = 0;
-    scoreCap10 = 2.0;
-    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
-      wordRatio * 100
-    )}% — dưới 50% yêu cầu tối thiểu), nên tiêu chí Hoàn thành nhiệm vụ bị 0/3 và điểm tối đa bị giới hạn ở 2.0/10.`;
-  } else if (wordRatio < 0.65) {
-    scoreCap10 = 3.5;
-    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
-      wordRatio * 100
-    )}% — trong khoảng 50–65% yêu cầu tối thiểu), nên điểm tối đa bị giới hạn ở 3.5/10.`;
-  } else if (wordRatio < 0.9) {
-    scoreCap10 = 6.0;
-    wordPenaltyReasonVi = `Bài viết mới đạt ${wordCount}/${minRequiredWords} từ (${Math.round(
-      wordRatio * 100
-    )}% — chưa đạt 90% yêu cầu tối thiểu), nên điểm tối đa bị giới hạn ở 6.0/10.`;
-  }
-
-  const total = taskFulfilment + grammar + vocabulary + organization; // 0-12
-  const uncappedScore10 = Math.round(((total / 12) * 10) * 2) / 2;
-  const score10 = scoreCap10 !== null ? Math.min(uncappedScore10, scoreCap10) : uncappedScore10;
+  const capped = applyWritingWordCountCap({
+    wordCount,
+    minWords: minRequiredWords,
+    taskFulfilment,
+    grammar,
+    vocabulary,
+    organization,
+  });
+  taskFulfilment = capped.taskFulfilment;
+  grammar = capped.grammar;
+  vocabulary = capped.vocabulary;
+  organization = capped.organization;
+  const total = capped.total; // 0-12
+  const score10 = capped.score10;
+  const wordPenaltyReasonVi = capped.wordPenaltyReasonVi;
 
   const rawSentences = clean
     .split(/(?<=[.!?])\s+/)
@@ -565,10 +556,21 @@ function scoreSingleSpeakingPartStrict(
     };
   }
 
-  // If candidate recorded audio without Speech-to-Text transcript, estimate baseline from recording duration
+  // If candidate recorded audio without Speech-to-Text transcript, estimate baseline strictly from actual recording duration (no 35s default)
   if (wordCount < 10 && hasAudio) {
-    const estScore = durationSec >= 60 ? 6.5 : durationSec >= 30 ? 5.5 : 4.5;
-    const perCrit = roundToHalf(estScore / 5);
+    const safeDurationSec =
+      typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+        ? Math.round(durationSec)
+        : 0;
+    const estScore =
+      safeDurationSec >= 60
+        ? 5.5
+        : safeDurationSec >= 30
+        ? 4.5
+        : safeDurationSec >= 10
+        ? 3.0
+        : 1.0;
+    const perCrit = Number((estScore / 5).toFixed(2));
     return {
       grammar: perCrit,
       vocabulary: perCrit,
@@ -576,10 +578,20 @@ function scoreSingleSpeakingPartStrict(
       fluency: perCrit,
       discourseManagement: perCrit,
       total10: estScore,
-      feedbackVi: `Đã ghi nhận bản thu âm Micro (${durationSec || 35} giây) cho Speaking Part ${task.partNumber}. Để nhận phân tích chi tiết từng câu chữ và lỗi ngữ pháp, hãy bật chế độ Speech-to-Text khi nói hoặc nhập nội dung câu trả lời.`,
-      strengthsVi: ['Đã hoàn thành ghi âm giọng nói trực tiếp trên hệ thống.'],
+      feedbackVi: `Đã ghi nhận bản thu âm Micro (${safeDurationSec} giây) cho Speaking Part ${task.partNumber} — đây là điểm ước tính vì chưa có transcript (${estScore.toFixed(
+        1
+      )}/10). Hãy bật chế độ Speech-to-Text khi nói hoặc nhập nội dung câu trả lời để hệ thống phân tích chi tiết từ vựng và ngữ pháp.`,
+      strengthsVi:
+        safeDurationSec >= 10
+          ? [`Đã ghi nhận bản thu âm giọng nói trực tiếp (${safeDurationSec} giây).`]
+          : [],
       improvementsVi: [
-        'Kết hợp bật Nhận diện giọng nói (Speech-to-Text) khi thu âm để hệ thống chấm chi tiết từ vựng và cấu trúc ngữ pháp.',
+        'Đây là điểm ước tính vì chưa có transcript. Hãy bật Nhận diện giọng nói (Speech-to-Text) khi thu âm hoặc nhập lại nội dung đã nói để hệ thống chấm chi tiết từ vựng và cấu trúc ngữ pháp.',
+        ...(safeDurationSec < 30
+          ? [
+              `Thời lượng ghi âm (${safeDurationSec} giây) còn ngắn cho Speaking Part ${task.partNumber}. Hãy nói dài và triển khai đầy đủ ý hơn.`,
+            ]
+          : []),
       ],
     };
   }

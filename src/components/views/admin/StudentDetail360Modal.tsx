@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { resolveAttemptWritingScore10 } from '../../../../shared/writingWordCap';
 import {
   X,
   Award,
@@ -209,6 +210,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
         ...selectedAttemptDetail,
         teacherFeedback: feedbackObj,
         ...(res.updatedWritingScore !== undefined ? { writingScore: res.updatedWritingScore } : {}),
+        ...(res.updatedWritingScore10 !== undefined ? { writingScore10: res.updatedWritingScore10 } : {}),
         ...(res.updatedSpeakingScore !== undefined ? { speakingScore: res.updatedSpeakingScore } : {}),
         ...(res.updatedVstepBandScore !== undefined ? { vstepBandScore: res.updatedVstepBandScore } : {}),
       };
@@ -488,10 +490,11 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
         countRead++;
         if (a.readingScore > maxRead) maxRead = a.readingScore;
       }
-      if (typeof a.writingScore === 'number') {
-        totalWrite += a.writingScore;
+      const w10 = resolveAttemptWritingScore10(a);
+      if (typeof w10 === 'number') {
+        totalWrite += w10;
         countWrite++;
-        if (a.writingScore > maxWrite) maxWrite = a.writingScore;
+        if (w10 > maxWrite) maxWrite = w10;
       }
       if (typeof a.speakingScore === 'number') {
         totalSpeak += a.speakingScore;

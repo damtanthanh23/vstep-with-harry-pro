@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { resolveAttemptWritingScore10 } from '../../../shared/writingWordCap';
 import {
   Flame,
   BookOpen,
@@ -1072,9 +1073,10 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
           : 0;
         const wBest = userAttemptsHistory.length
           ? Math.max(
-              ...userAttemptsHistory.map((a) =>
-                typeof a.writingScore === 'number' ? clampVstepScore10(a.writingScore / 2.4) : 0
-              )
+              ...userAttemptsHistory.map((a) => {
+                const w10 = resolveAttemptWritingScore10(a);
+                return typeof w10 === 'number' ? clampVstepScore10(w10) : 0;
+              })
             )
           : 0;
         const sBest = userAttemptsHistory.length
@@ -1313,9 +1315,10 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
           : 0;
         const writingBest10 = userAttemptsHistory.length
           ? Math.max(
-              ...userAttemptsHistory.map((a) =>
-                typeof a.writingScore === 'number' ? clampVstepScore10(a.writingScore / 2.4) : 0
-              )
+              ...userAttemptsHistory.map((a) => {
+                const w10 = resolveAttemptWritingScore10(a);
+                return typeof w10 === 'number' ? clampVstepScore10(w10) : 0;
+              })
             )
           : 0;
         const speakingBest10 = userAttemptsHistory.length

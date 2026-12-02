@@ -9,6 +9,7 @@ import {
   Copy,
   Sparkles,
   BookOpen,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   getSampleTestJsonTemplate,
@@ -46,6 +47,8 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [previewSummary, setPreviewSummary] = useState<string | null>(null);
+  const [missingItems, setMissingItems] = useState<string[]>([]);
+  const [acknowledgeMissing, setAcknowledgeMissing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -81,6 +84,7 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
       reader.onload = (event) => {
         const content = event.target?.result as string;
         setJsonText(content);
+        setAcknowledgeMissing(false);
         validateAndImport(content, false);
       };
       reader.readAsText(file);
@@ -103,12 +107,16 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
     try {
       const cleaned = cleanJsonInput(text);
       if (!cleaned) {
+        setMissingItems([]);
+        setAcknowledgeMissing(false);
         setError('Vui lòng dán nội dung JSON hoặc chọn file .json từ máy.');
         return;
       }
 
       const parsed = JSON.parse(cleaned);
       const normalized = normalizeImportedExamData(parsed);
+      const missingList = Array.isArray(normalized.missing) ? normalized.missing : [];
+      setMissingItems(missingList);
 
       const validQuestions = normalized.questions.filter(
         (q) =>
@@ -130,6 +138,9 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
       );
 
       if (execute) {
+        if (missingList.length > 0 && !acknowledgeMissing) {
+          return;
+        }
         onImport({
           title: normalized.title,
           subtitle: normalized.subtitle,
@@ -146,6 +157,8 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
         onClose();
       }
     } catch (err: unknown) {
+      setMissingItems([]);
+      setAcknowledgeMissing(false);
       const msg = err instanceof Error ? err.message : 'Cú pháp JSON không hợp lệ';
       setError(
         `Lỗi định dạng JSON: ${msg}. Hãy đảm bảo copy trọn vẹn dấu ngoặc nhọn { ... } từ AI.`
@@ -282,8 +295,24 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
               rows={11}
               value={jsonText}
               onChange={(e) => {
-                setJsonText(e.target.value);
+                const nextVal = e.target.value;
+                setJsonText(nextVal);
                 setError(null);
+                setAcknowledgeMissing(false);
+                // Live-detect missing parts as soon as valid JSON is pasted
+                try {
+                  const cleaned = cleanJsonInput(nextVal);
+                  if (!cleaned) {
+                    setMissingItems([]);
+                    setPreviewSummary(null);
+                    return;
+                  }
+                  const parsed = JSON.parse(cleaned);
+                  const normalized = normalizeImportedExamData(parsed);
+                  setMissingItems(Array.isArray(normalized.missing) ? normalized.missing : []);
+                } catch {
+                  setMissingItems([]);
+                }
               }}
               placeholder='{\n  "title": "VSTEP B1-B2-C1 Practice Test 2",\n  "durationMinutes": 100,\n  "questions": [ ... 75 câu hỏi VSTEP (ID 1..35 Listening, ID 36..75 Reading) kèm readingPassage có <u><b>từ gạch chân</b></u>, vietnameseTranslation, explanation & evidenceQuote ... ],\n  "writingTasks": [ ... 2 bài Writing (Task 1 Thư/Email ≥120 từ, Task 2 Essay ≥250 từ) ... ]\n}'
               className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 p-3.5 font-mono text-xs text-slate-800 outline-hidden focus:border-[#16A34A] focus:bg-white transition-all resize-none"
@@ -294,6 +323,31 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
             <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
               <span>{previewSummary}</span>
+            </div>
+          )}
+
+          {missingItems.length > 0 && !error && (
+            <div className="rounded-xl bg-rose-50 p-3.5 text-xs text-rose-800 border-2 border-rose-300 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-black text-rose-900">
+                    Cảnh báo: JSON thiếu dữ liệu ({missingItems.length} mục) — sẽ bị điền đề mẫu / câu trống:
+                  </p>
+                  <p className="font-bold text-rose-700 leading-relaxed">
+                    {missingItems.join(', ')} — sẽ bị điền đề mẫu.
+                  </p>
+                </div>
+              </div>
+              <label className="flex items-center gap-2 pt-1 border-t border-rose-200 cursor-pointer select-none font-black text-rose-900">
+                <input
+                  type="checkbox"
+                  checked={acknowledgeMissing}
+                  onChange={(e) => setAcknowledgeMissing(e.target.checked)}
+                  className="h-4 w-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <span>Tôi hiểu, vẫn nạp đề thiếu</span>
+              </label>
             </div>
           )}
 
@@ -316,8 +370,9 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
           </button>
           <button
             type="button"
+            disabled={missingItems.length > 0 && !acknowledgeMissing}
             onClick={() => validateAndImport(jsonText, true)}
-            className="rounded-xl bg-[#16A34A] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:bg-[#15803D] active:scale-95 transition-all cursor-pointer flex items-center gap-2"
+            className="rounded-xl bg-[#16A34A] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:bg-[#15803D] active:scale-95 transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#16A34A] disabled:active:scale-100"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>Xác Nhận & Nạp Toàn Bộ Đề Vào Trình Soạn Thảo</span>

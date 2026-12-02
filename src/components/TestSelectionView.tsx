@@ -120,6 +120,7 @@ interface TestSelectionViewProps {
   completedScoresMap?: Record<string, number>;
   testAttemptSummariesMap?: Record<string, import('../types/exam').TestAttemptCardSummary>;
   customQuestionsMap?: Record<string, Question[]>;
+  initialTab?: NavTabType;
 }
 
 export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
@@ -149,11 +150,15 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
   completedScoresMap = {},
   testAttemptSummariesMap = {},
   customQuestionsMap = {},
+  initialTab = 'home',
 }) => {
   const { canManageExams, currentUser, userProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<NavTabType>('home');
+  const [activeTab, setActiveTab] = useState<NavTabType>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [userPoints, setUserPoints] = useState<number>(() => loadUserVocabState('guest').pointsBalance || 0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);

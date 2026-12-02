@@ -30,6 +30,7 @@ import {
 import { WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import { SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
 import { loadTest1Questions } from '../data/test1Loader';
+import { resolveAttemptWritingScore10 } from '../../shared/writingWordCap';
 
 export interface CustomTestPayload {
   id: string;
@@ -625,6 +626,7 @@ export function buildLightweightAttemptSummary(attempt: UserExamAttempt): UserEx
     listeningScore: Number(attempt.listeningScore) || 0,
     readingScore: Number(attempt.readingScore) || 0,
     ...(typeof attempt.writingScore === 'number' ? { writingScore: attempt.writingScore } : {}),
+    ...(typeof attempt.writingScore10 === 'number' ? { writingScore10: attempt.writingScore10 } : {}),
     ...(typeof attempt.speakingScore === 'number' ? { speakingScore: attempt.speakingScore } : {}),
     timeSpentSeconds: Number(attempt.timeSpentSeconds) || 0,
     completedAt: Number(attempt.completedAt) || Date.now(),
@@ -1530,6 +1532,102 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
 }
 
 /**
+ * Recomputes a user's isolated mock/practice summary strictly from `users/{userId}/attempts`
+ * (merging any freshly patched attempt) and syncs both `users/{userId}` (`mock*`, `bestVstepBandScore = mockBestBand`)
+ * and `leaderboard/{userId}` so AI grading and teacher re-grading preserve all invariants.
+ */
+async function recomputeAndSyncUserMockSummaryAndLeaderboard(
+  userId: string,
+  userData: Record<string, any>,
+  patchedAttempt?: UserExamAttempt | null,
+  updatedRecentAttempts?: UserExamAttempt[]
+): Promise<MockAndPracticeSummary> {
+  const allAttempts: UserExamAttempt[] = [];
+  try {
+    const allAttemptsSnap = await getDocs(collection(db, 'users', userId, 'attempts'));
+    allAttemptsSnap.forEach((d) => {
+      const data = d.data() as UserExamAttempt;
+      if (patchedAttempt && (data.attemptId === patchedAttempt.attemptId || d.id === patchedAttempt.attemptId)) {
+        allAttempts.push({ ...data, ...patchedAttempt });
+      } else {
+        allAttempts.push(data);
+      }
+    });
+    if (patchedAttempt && !allAttempts.some((a) => a.attemptId === patchedAttempt.attemptId)) {
+      allAttempts.push(patchedAttempt);
+    }
+  } catch {
+    if (patchedAttempt) {
+      allAttempts.push(patchedAttempt);
+    }
+  }
+
+  const mockSummary = summarizeAttemptsForMockAndPractice(allAttempts);
+  const prevLeaderboard = userData?.leaderboardStats || {};
+  const userDocRef = doc(db, 'users', userId);
+  const userPatch = sanitizeForFirestore({
+    mockBestBand: mockSummary.mockBestBand,
+    mockBestCorrect: mockSummary.mockBestCorrect,
+    mockAttemptCount: mockSummary.mockAttemptCount,
+    ...(mockSummary.lastMockAt > 0 ? { lastMockAt: mockSummary.lastMockAt } : {}),
+    practiceAttemptCount: mockSummary.practiceAttemptCount,
+    ...(mockSummary.lastPracticeAt > 0 ? { lastPracticeAt: mockSummary.lastPracticeAt } : {}),
+    bestVstepBandScore: mockSummary.mockBestBand,
+    bestRawScore: mockSummary.mockBestCorrect,
+    fullExamAttemptsCount: mockSummary.mockAttemptCount,
+    practiceAttemptsCount: mockSummary.practiceAttemptCount,
+    ...(updatedRecentAttempts ? { recentAttempts: updatedRecentAttempts.slice(0, 15) } : {}),
+    leaderboardStats: {
+      ...prevLeaderboard,
+      bestScale10Score: mockSummary.mockBestBand,
+      bestVstepBandScore: mockSummary.mockBestBand,
+      bestRawScore: mockSummary.mockBestCorrect,
+      totalAttempts: mockSummary.mockAttemptCount,
+      bestGrade:
+        mockSummary.mockBestBand >= 8.5
+          ? 'C1 (Bậc 5)'
+          : mockSummary.mockBestBand >= 6.0
+          ? 'B2 (Bậc 4)'
+          : mockSummary.mockBestBand >= 4.0
+          ? 'B1 (Bậc 3)'
+          : prevLeaderboard.bestGrade || 'Chưa đạt',
+    },
+    lastActiveAt: Date.now(),
+  });
+
+  await safeSetDocDetailed(userDocRef, userPatch, { merge: true }, 15000, true);
+
+  if (mockSummary.mockAttemptCount > 0 && mockSummary.mockBestBand > 0) {
+    const displayNameClean =
+      String(userData?.displayName || 'Học viên')
+        .trim()
+        .slice(0, 100) || 'Học viên';
+    const photoUrlClean = String(userData?.photoURL || '').trim().slice(0, 500);
+    const streakVal = Math.max(0, Number(userData?.currentStreak || prevLeaderboard.streakDays) || 1);
+    const leaderboardPayload = {
+      displayName: displayNameClean,
+      photoURL: photoUrlClean,
+      bestVstepBandScore: Number(mockSummary.mockBestBand.toFixed(1)),
+      totalExamAttempts: mockSummary.mockAttemptCount,
+      streakDays: streakVal,
+      updatedAt: mockSummary.lastMockAt || Date.now(),
+    };
+    await safeSetDocDetailed(
+      doc(db, 'leaderboard', userId),
+      leaderboardPayload,
+      undefined,
+      15000,
+      true
+    );
+  } else {
+    // Clean up stale leaderboard entry if permitted (admin delete rule)
+    await safeDeleteDoc(doc(db, 'leaderboard', userId)).catch(() => {});
+  }
+
+  return mockSummary;
+}
+
+/**
  * Updates an existing exam attempt on Cloud Firestore and local backup with AI Writing Examiner evaluation
  * or AI Diagnostic Report once grading completes in ResultsView.
  */
@@ -1538,6 +1636,7 @@ export async function updateAttemptAiEvaluationInFirestore(
   attemptId: string,
   patch: {
     writingScore?: number;
+    writingScore10?: number;
     speakingScore?: number;
     vstepBandScore?: number;
     aiWritingEvaluation?: any;
@@ -1548,19 +1647,26 @@ export async function updateAttemptAiEvaluationInFirestore(
   if (!attemptId) return;
   const safeUid = userId || 'guest';
 
+  let localMatchedAttempt: UserExamAttempt | null = null;
   try {
     const key = `langcert_attempts_${safeUid}`;
     const raw = localStorage.getItem(key);
     if (raw) {
       const existing: UserExamAttempt[] = JSON.parse(raw);
       if (Array.isArray(existing)) {
+        const found = existing.find((att) => att.attemptId === attemptId);
+        if (found) localMatchedAttempt = found;
+        const isLocalPractice = found?.mode === 'practice';
         const updated = existing.map((att) =>
           att.attemptId === attemptId
             ? {
                 ...att,
                 ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
+                ...(patch.writingScore10 !== undefined ? { writingScore10: patch.writingScore10 } : {}),
                 ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
-                ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
+                ...(!isLocalPractice && patch.vstepBandScore !== undefined
+                  ? { vstepBandScore: patch.vstepBandScore }
+                  : {}),
                 ...(patch.aiWritingEvaluation !== undefined
                   ? { aiWritingEvaluation: patch.aiWritingEvaluation }
                   : {}),
@@ -1584,12 +1690,35 @@ export async function updateAttemptAiEvaluationInFirestore(
 
   try {
     const docRef = doc(db, 'users', safeUid, 'attempts', attemptId);
-    await safeSetDoc(docRef, sanitizeForFirestore(patch), { merge: true });
+    const existingAttSnap = await getDoc(docRef);
+    const existingAttData = existingAttSnap.exists()
+      ? (existingAttSnap.data() as UserExamAttempt)
+      : localMatchedAttempt;
+    const isPracticeAttempt = existingAttData?.mode === 'practice';
+
+    const effectivePatch: Record<string, any> = {
+      ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
+      ...(patch.writingScore10 !== undefined ? { writingScore10: patch.writingScore10 } : {}),
+      ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
+      ...(!isPracticeAttempt && patch.vstepBandScore !== undefined
+        ? { vstepBandScore: patch.vstepBandScore }
+        : {}),
+      ...(patch.aiWritingEvaluation !== undefined
+        ? { aiWritingEvaluation: patch.aiWritingEvaluation }
+        : {}),
+      ...(patch.aiSpeakingEvaluation !== undefined
+        ? { aiSpeakingEvaluation: patch.aiSpeakingEvaluation }
+        : {}),
+      ...(patch.aiDiagnosticReport !== undefined
+        ? { aiDiagnosticReport: patch.aiDiagnosticReport }
+        : {}),
+    };
+
+    await safeSetDoc(docRef, sanitizeForFirestore(effectivePatch), { merge: true });
 
     const userDocRef = doc(db, 'users', safeUid);
     const userSnap = await getDoc(userDocRef);
     const userData = userSnap.exists() ? userSnap.data() : {};
-    const prevBestBand = Number(userData?.bestVstepBandScore) || 0;
     const prevRecent: UserExamAttempt[] = Array.isArray(userData?.recentAttempts)
       ? userData.recentAttempts
       : [];
@@ -1599,20 +1728,42 @@ export async function updateAttemptAiEvaluationInFirestore(
       if (slim.attemptId !== attemptId) return slim;
       return {
         ...slim,
-        ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
-        ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
-        ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
+        ...(effectivePatch.writingScore !== undefined ? { writingScore: effectivePatch.writingScore } : {}),
+        ...(effectivePatch.writingScore10 !== undefined
+          ? { writingScore10: effectivePatch.writingScore10 }
+          : {}),
+        ...(effectivePatch.speakingScore !== undefined
+          ? { speakingScore: effectivePatch.speakingScore }
+          : {}),
+        ...(!isPracticeAttempt && effectivePatch.vstepBandScore !== undefined
+          ? { vstepBandScore: effectivePatch.vstepBandScore }
+          : {}),
       };
     });
 
-    const userPatch: Record<string, any> = {
-      recentAttempts: updatedRecent.slice(0, 15),
-      lastActiveAt: Date.now(),
-    };
-    if (typeof patch.vstepBandScore === 'number' && patch.vstepBandScore > prevBestBand) {
-      userPatch.bestVstepBandScore = patch.vstepBandScore;
+    const mergedAttempt: UserExamAttempt | null = existingAttData
+      ? { ...existingAttData, ...effectivePatch }
+      : null;
+
+    if (
+      !isPracticeAttempt &&
+      mergedAttempt &&
+      (isEligibleFullMockExamAttempt(mergedAttempt) ||
+        (existingAttData && isEligibleFullMockExamAttempt(existingAttData)))
+    ) {
+      await recomputeAndSyncUserMockSummaryAndLeaderboard(
+        safeUid,
+        userData,
+        mergedAttempt,
+        updatedRecent
+      );
+    } else {
+      const userPatch: Record<string, any> = {
+        recentAttempts: updatedRecent.slice(0, 15),
+        lastActiveAt: Date.now(),
+      };
+      await safeSetDocDetailed(userDocRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
     }
-    await safeSetDocDetailed(userDocRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
   } catch (err) {
     console.error(`[Firestore AI Eval Sync Error] users/${safeUid}/attempts/${attemptId}:`, err);
   }
@@ -2209,9 +2360,12 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
   writingTasks: WritingTask[];
   speakingTasks: SpeakingTask[];
   vocabulary?: any[];
+  missing: string[];
 } {
   const skeleton = createBlankQuestionsTemplate();
   const rawQuestions: any[] = Array.isArray(rawParsed.questions) ? rawParsed.questions : [];
+  const missingMcqIds: number[] = [];
+  const missing: string[] = [];
 
   // Optional top-level passages map if AI placed passages in rawParsed.readingPassages or rawParsed.passages
   const topLevelPassages: any[] = Array.isArray(rawParsed.readingPassages)
@@ -2293,7 +2447,10 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
       found = rawQuestions[idx];
     }
 
-    if (!found) return skelQ;
+    if (!found) {
+      missingMcqIds.push(skelQ.id);
+      return skelQ;
+    }
 
     const merged: Question = {
       ...skelQ,
@@ -2405,6 +2562,43 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
     }
   });
 
+  // Format missing MCQ question IDs grouped clearly by section & contiguous ranges
+  if (missingMcqIds.length > 0) {
+    const pushContiguousRanges = (
+      ids: number[],
+      formatRange: (startId: number, endId: number) => string
+    ) => {
+      if (ids.length === 0) return;
+      const sorted = [...ids].sort((a, b) => a - b);
+      let start = sorted[0];
+      let prev = sorted[0];
+      for (let i = 1; i <= sorted.length; i++) {
+        const cur = sorted[i];
+        if (cur === prev + 1) {
+          prev = cur;
+        } else {
+          missing.push(formatRange(start, prev));
+          start = cur;
+          prev = cur;
+        }
+      }
+    };
+
+    const missingListening = missingMcqIds.filter((id) => id >= 1 && id <= 35);
+    const missingReading = missingMcqIds.filter((id) => id >= 36 && id <= 75);
+
+    pushContiguousRanges(missingListening, (s, e) =>
+      s === e ? `Thiếu câu Nghe ${s} (id ${s})` : `Thiếu câu Nghe ${s}–${e} (id ${s}–${e})`
+    );
+    pushContiguousRanges(missingReading, (s, e) => {
+      const rStart = s - 35;
+      const rEnd = e - 35;
+      return s === e
+        ? `Thiếu câu Đọc ${rStart} (id ${s})`
+        : `Thiếu câu Đọc ${rStart}–${rEnd} (id ${s}–${e})`;
+    });
+  }
+
   // Normalize Writing Tasks
   const blankWriting = createBlankWritingTasksTemplate();
   const rawWriting = Array.isArray(rawParsed.writingTasks) ? rawParsed.writingTasks : [];
@@ -2412,7 +2606,10 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
     const partNum = (idx + 1) as 1 | 2;
     const foundW =
       rawWriting.find((w: any) => Number(w?.partNumber) === partNum) || rawWriting[idx];
-    if (!foundW) return SAMPLE_B1_WRITING_TASKS[idx] || blankWriting[idx];
+    if (!foundW) {
+      missing.push(`Thiếu Writing Task ${partNum}`);
+      return SAMPLE_B1_WRITING_TASKS[idx] || blankWriting[idx];
+    }
     return {
       ...blankWriting[idx],
       id: `task-${partNum}`,
@@ -2440,7 +2637,10 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
     const partNum = (idx + 1) as 1 | 2 | 3;
     const foundS =
       rawSpeaking.find((s: any) => Number(s?.partNumber) === partNum) || rawSpeaking[idx];
-    if (!foundS) return SAMPLE_VSTEP_SPEAKING_TASKS[idx] || blankSpeaking[idx];
+    if (!foundS) {
+      missing.push(`Thiếu Speaking Part ${partNum}`);
+      return SAMPLE_VSTEP_SPEAKING_TASKS[idx] || blankSpeaking[idx];
+    }
 
     const baseTask = blankSpeaking[idx];
     return {
@@ -2522,6 +2722,7 @@ export function normalizeImportedExamData(rawParsed: Record<string, any>): {
     writingTasks: normalizedWritingTasks,
     speakingTasks: normalizedSpeakingTasks,
     vocabulary: normalizedVocabulary,
+    missing,
   };
 }
 
@@ -2801,14 +3002,21 @@ export async function saveTeacherAttemptFeedback(
     teacherEmail?: string;
     updatedAt: number;
   }
-): Promise<{ updatedWritingScore?: number; updatedSpeakingScore?: number; updatedVstepBandScore?: number }> {
+): Promise<{
+  updatedWritingScore?: number;
+  updatedWritingScore10?: number;
+  updatedSpeakingScore?: number;
+  updatedVstepBandScore?: number;
+}> {
   if (!targetUid || !attemptId) return {};
 
   const patch: Record<string, any> = {
     teacherFeedback: feedback,
   };
   if (typeof feedback.writingScoreOverride === 'number' && !isNaN(feedback.writingScoreOverride)) {
-    patch.writingScore = Math.max(0, Math.min(10, Math.round(feedback.writingScoreOverride * 2) / 2));
+    const w10 = Math.max(0, Math.min(10, Math.round(feedback.writingScoreOverride * 2) / 2));
+    patch.writingScore10 = w10;
+    patch.writingScore = Number(((w10 / 10) * 24).toFixed(1));
   }
   if (typeof feedback.speakingScoreOverride === 'number' && !isNaN(feedback.speakingScoreOverride)) {
     patch.speakingScore = Math.max(0, Math.min(10, Math.round(feedback.speakingScoreOverride * 2) / 2));
@@ -2838,6 +3046,7 @@ export async function saveTeacherAttemptFeedback(
   if (!canWriteToFirestore() || targetUid.startsWith('demo_')) {
     return {
       updatedWritingScore: patch.writingScore,
+      updatedWritingScore10: patch.writingScore10,
       updatedSpeakingScore: patch.speakingScore,
     };
   }
@@ -2845,29 +3054,31 @@ export async function saveTeacherAttemptFeedback(
   try {
     const attRef = doc(db, 'users', targetUid, 'attempts', attemptId);
     const attSnap = await getDoc(attRef);
+    const existingData = attSnap.exists() ? (attSnap.data() as UserExamAttempt) : null;
+    const isPracticeAttempt = existingData?.mode === 'practice';
     let recalculatedBand: number | undefined;
 
-    if (attSnap.exists()) {
-      const data = attSnap.data() as UserExamAttempt;
-      const lBand = Math.round(((Number(data.listeningScore || 0) / 35) * 10) * 2) / 2;
-      const rBand = Math.round(((Number(data.readingScore || 0) / 40) * 10) * 2) / 2;
+    if (existingData && !isPracticeAttempt) {
+      const lBand = Math.round(((Number(existingData.listeningScore || 0) / 35) * 10) * 2) / 2;
+      const rBand = Math.round(((Number(existingData.readingScore || 0) / 40) * 10) * 2) / 2;
       const wBand =
-        patch.writingScore !== undefined
-          ? patch.writingScore
-          : typeof data.writingScore === 'number'
-          ? data.writingScore
-          : undefined;
+        patch.writingScore10 !== undefined
+          ? patch.writingScore10
+          : resolveAttemptWritingScore10(existingData);
       const sBand =
         patch.speakingScore !== undefined
           ? patch.speakingScore
-          : typeof data.speakingScore === 'number'
-          ? data.speakingScore
+          : typeof existingData.speakingScore === 'number'
+          ? existingData.speakingScore
           : undefined;
 
       const activeSkillBands = [lBand, rBand];
       if (typeof wBand === 'number') activeSkillBands.push(wBand);
       if (typeof sBand === 'number') activeSkillBands.push(sBand);
-      if (activeSkillBands.length > 0 && (patch.writingScore !== undefined || patch.speakingScore !== undefined)) {
+      if (
+        activeSkillBands.length > 0 &&
+        (patch.writingScore10 !== undefined || patch.speakingScore !== undefined)
+      ) {
         const avg = activeSkillBands.reduce((acc, v) => acc + v, 0) / activeSkillBands.length;
         recalculatedBand = Math.round(avg * 2) / 2;
         patch.vstepBandScore = recalculatedBand;
@@ -2889,25 +3100,42 @@ export async function saveTeacherAttemptFeedback(
         return {
           ...slim,
           ...(patch.writingScore !== undefined ? { writingScore: patch.writingScore } : {}),
+          ...(patch.writingScore10 !== undefined ? { writingScore10: patch.writingScore10 } : {}),
           ...(patch.speakingScore !== undefined ? { speakingScore: patch.speakingScore } : {}),
-          ...(patch.vstepBandScore !== undefined ? { vstepBandScore: patch.vstepBandScore } : {}),
+          ...(!isPracticeAttempt && patch.vstepBandScore !== undefined
+            ? { vstepBandScore: patch.vstepBandScore }
+            : {}),
         };
       });
-      const userPatch: Record<string, any> = {
-        recentAttempts: updatedRecent.slice(0, 15),
-        lastActiveAt: Date.now(),
-      };
+
+      const mergedAttempt: UserExamAttempt | null = existingData
+        ? { ...existingData, ...patch }
+        : null;
+
       if (
-        typeof recalculatedBand === 'number' &&
-        recalculatedBand > (Number(userData?.bestVstepBandScore) || 0)
+        !isPracticeAttempt &&
+        mergedAttempt &&
+        (isEligibleFullMockExamAttempt(mergedAttempt) ||
+          (existingData && isEligibleFullMockExamAttempt(existingData)))
       ) {
-        userPatch.bestVstepBandScore = recalculatedBand;
+        await recomputeAndSyncUserMockSummaryAndLeaderboard(
+          targetUid,
+          userData,
+          mergedAttempt,
+          updatedRecent
+        );
+      } else {
+        const userPatch: Record<string, any> = {
+          recentAttempts: updatedRecent.slice(0, 15),
+          lastActiveAt: Date.now(),
+        };
+        await safeSetDocDetailed(userRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
       }
-      await safeSetDocDetailed(userRef, sanitizeForFirestore(userPatch), { merge: true }, 15000, true);
     }
 
     return {
       updatedWritingScore: patch.writingScore,
+      updatedWritingScore10: patch.writingScore10,
       updatedSpeakingScore: patch.speakingScore,
       updatedVstepBandScore: recalculatedBand,
     };
@@ -2915,6 +3143,7 @@ export async function saveTeacherAttemptFeedback(
     console.error(`[Firestore Teacher Feedback Error] users/${targetUid}/attempts/${attemptId}:`, err);
     return {
       updatedWritingScore: patch.writingScore,
+      updatedWritingScore10: patch.writingScore10,
       updatedSpeakingScore: patch.speakingScore,
     };
   }

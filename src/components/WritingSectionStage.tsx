@@ -931,7 +931,7 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
               </div>
             )}
 
-            <div className="relative">
+            <div className="relative rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 transition-all focus-within:border-[#CE82FF] focus-within:bg-white dark:focus-within:bg-slate-900">
               <textarea
                 rows={15}
                 readOnly={isReviewMode}
@@ -946,24 +946,32 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                     ? 'Dear Uncle Hung,\n\nI hope you and your family are doing well. I am writing this email in response to...'
                     : 'In recent years, traffic congestion in major Vietnamese cities has become a pressing issue...'
                 }
-                className="w-full rounded-2xl border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4 pb-12 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden transition-all focus:border-[#CE82FF] focus:bg-white dark:focus:bg-slate-900 resize-none"
+                className="block w-full rounded-t-[14px] border-0 bg-transparent p-3.5 sm:p-4 font-sans text-sm leading-relaxed text-slate-800 dark:text-slate-100 outline-hidden resize-none"
               />
-              {/* Sticky live word counter attached directly to the Writing textarea (always visible while typing on mobile) */}
-              <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static -mt-10 mx-2.5 mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs px-3 py-1.5 shadow-sm pointer-events-none">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                  {wordCount >= task.minWords
-                    ? '✓ Đã đạt độ dài tối thiểu'
-                    : `Còn thiếu ${Math.max(0, task.minWords - wordCount)} từ`}
+              {/* Single-line sticky live word counter cleanly docked at the bottom of the Writing frame */}
+              <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static flex flex-nowrap items-center justify-between gap-2 rounded-b-[14px] border-t border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs px-3 py-2 pointer-events-none">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                  {wordCount >= task.minWords ? (
+                    <>
+                      <span className="sm:hidden">✓ Đủ độ dài</span>
+                      <span className="hidden sm:inline">✓ Đã đạt độ dài tối thiểu</span>
+                    </>
+                  ) : (
+                    `Còn thiếu ${Math.max(0, task.minWords - wordCount)} từ`
+                  )}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 font-mono text-xs font-black tabular-nums border transition-colors ${
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 sm:px-2.5 py-0.5 font-mono text-[11px] sm:text-xs font-black tabular-nums border transition-colors ${
                     wordCount >= task.minWords
                       ? 'bg-[#D7FFB8] text-[#2B6600] border-[#58CC02] dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700'
                       : 'bg-[#FFF4E5] text-[#D97706] border-[#FF9600] dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
                   }`}
                 >
                   {wordCount >= task.minWords && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
-                  <span>
+                  <span className="sm:hidden">
+                    {wordCount} / {task.minWords} từ
+                  </span>
+                  <span className="hidden sm:inline">
                     {wordCount} / tối thiểu {task.minWords} từ
                   </span>
                 </span>
