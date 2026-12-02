@@ -1,5 +1,6 @@
 import { Question, PartAudioMap, getPartRelativeNumber } from '../types/exam';
-import { WritingTask } from '../types/writing';
+import { WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
+import { SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
 
 export type ExamAuditRuleCode =
   | 'missing_data'
@@ -32,6 +33,87 @@ export interface ExamAuditInput {
   partAudioUrls?: PartAudioMap;
   questions: Question[];
   writingTasks?: WritingTask[];
+  speakingTasks?: SpeakingTask[];
+}
+
+function normalizeAuditText(value?: string | null): string {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function isBlankWritingTask(wt?: WritingTask | null): boolean {
+  if (!wt) return true;
+  return normalizeAuditText(wt.stimulusText).length === 0;
+}
+
+export function isSampleWritingTask(wt?: WritingTask | null): boolean {
+  if (!wt || isBlankWritingTask(wt)) return false;
+  const sample = SAMPLE_B1_WRITING_TASKS.find((s) => s.partNumber === wt.partNumber);
+  if (!sample) return false;
+  return normalizeAuditText(wt.stimulusText) === normalizeAuditText(sample.stimulusText);
+}
+
+export function isBlankSpeakingTask(st?: SpeakingTask | null): boolean {
+  if (!st) return true;
+  if (st.partNumber === 1) {
+    const clusters = Array.isArray(st.topicClusters) ? st.topicClusters : [];
+    const hasAnyQuestion = clusters.some(
+      (c) => Array.isArray(c?.questions) && c.questions.some((q) => normalizeAuditText(q).length > 0)
+    );
+    return !hasAnyQuestion;
+  }
+  if (st.partNumber === 2) {
+    return normalizeAuditText(st.situation).length === 0;
+  }
+  if (st.partNumber === 3) {
+    const hasStatement = normalizeAuditText(st.topicStatement).length > 0;
+    const hasCenter =
+      normalizeAuditText(st.mindMap?.centralIdea || st.mindMap?.centerTopic).length > 0;
+    return !hasStatement && !hasCenter;
+  }
+  return false;
+}
+
+export function isSampleSpeakingTask(st?: SpeakingTask | null): boolean {
+  if (!st || isBlankSpeakingTask(st)) return false;
+  const sample = SAMPLE_VSTEP_SPEAKING_TASKS.find((s) => s.partNumber === st.partNumber);
+  if (!sample) return false;
+
+  if (st.partNumber === 1) {
+    const extractQuestions = (task: SpeakingTask) =>
+      (task.topicClusters || [])
+        .flatMap((c) => c.questions || [])
+        .map((q) => normalizeAuditText(q))
+        .filter(Boolean)
+        .join('||');
+    const currentQs = extractQuestions(st);
+    const sampleQs = extractQuestions(sample);
+    return currentQs.length > 0 && currentQs === sampleQs;
+  }
+
+  if (st.partNumber === 2) {
+    const currentSit = normalizeAuditText(st.situation);
+    const sampleSit = normalizeAuditText(sample.situation);
+    return currentSit.length > 0 && currentSit === sampleSit;
+  }
+
+  if (st.partNumber === 3) {
+    const currentTopic = normalizeAuditText(st.topicStatement);
+    const sampleTopic = normalizeAuditText(sample.topicStatement);
+    const currentCenter = normalizeAuditText(st.mindMap?.centralIdea || st.mindMap?.centerTopic);
+    const sampleCenter = normalizeAuditText(sample.mindMap?.centralIdea || sample.mindMap?.centerTopic);
+    return (
+      (currentTopic.length > 0 && currentTopic === sampleTopic) ||
+      (currentCenter.length > 0 &&
+        currentCenter === sampleCenter &&
+        (st.mindMap?.nodes || []).map((n) => normalizeAuditText(n)).join('|') ===
+          (sample.mindMap?.nodes || []).map((n) => normalizeAuditText(n)).join('|'))
+    );
+  }
+
+  return false;
 }
 
 const SELF_CONTRADICT_REGEX =
@@ -77,6 +159,7 @@ export function auditExamQuality(input: ExamAuditInput): ExamQualityReport {
     partAudioUrls = {},
     questions = [],
     writingTasks = [],
+    speakingTasks,
   } = input;
 
   const issues: ExamQualityIssue[] = [];
@@ -263,7 +346,7 @@ export function auditExamQuality(input: ExamAuditInput): ExamQualityReport {
   // Check Writing Tasks 1 & 2
   writingTasks.forEach((wt) => {
     const tabId = wt.partNumber === 1 ? 9 : 10;
-    if (!(wt.stimulusText || '').trim()) {
+    if (isBlankWritingTask(wt)) {
       issues.push({
         id: `writing-${wt.partNumber}`,
         severity: 'error',
@@ -272,8 +355,44 @@ export function auditExamQuality(input: ExamAuditInput): ExamQualityReport {
         label: `Writing Task ${wt.partNumber}`,
         detail: `Chưa nhập đề bài (Stimulus Text) cho Writing Task ${wt.partNumber}.`,
       });
+    } else if (isSampleWritingTask(wt)) {
+      issues.push({
+        id: `writing-sample-${wt.partNumber}`,
+        severity: 'error',
+        ruleCode: 'missing_data',
+        partTabId: tabId,
+        label: `Writing Task ${wt.partNumber}`,
+        detail: `Đề còn dùng Writing mẫu (Task ${wt.partNumber}) — vui lòng nhập đề riêng trước khi xuất bản.`,
+      });
     }
   });
+
+  // Check Speaking Parts 1, 2 & 3 when speakingTasks is provided
+  if (Array.isArray(speakingTasks)) {
+    ([1, 2, 3] as const).forEach((pNum) => {
+      const tabId = 10 + pNum; // S1=11, S2=12, S3=13
+      const st = speakingTasks.find((t) => t.partNumber === pNum);
+      if (!st || isBlankSpeakingTask(st)) {
+        issues.push({
+          id: `speaking-${pNum}`,
+          severity: 'error',
+          ruleCode: 'missing_data',
+          partTabId: tabId,
+          label: `Speaking Part ${pNum}`,
+          detail: `Chưa nhập nội dung đề bài cho Speaking Part ${pNum}.`,
+        });
+      } else if (isSampleSpeakingTask(st)) {
+        issues.push({
+          id: `speaking-sample-${pNum}`,
+          severity: 'error',
+          ruleCode: 'missing_data',
+          partTabId: tabId,
+          label: `Speaking Part ${pNum}`,
+          detail: `Đề còn dùng Speaking mẫu (Part ${pNum}) — vui lòng nhập đề riêng trước khi xuất bản.`,
+        });
+      }
+    });
+  }
 
   const ruleCounts: Record<ExamAuditRuleCode, number> = {
     missing_data: 0,

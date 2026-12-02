@@ -6,7 +6,11 @@ import {
   SAMPLE_VSTEP_SPEAKING_TASKS,
   EMPTY_SPEAKING_SUBMISSION,
 } from '../types/speaking';
-import { applyWritingWordCountCap } from '../../shared/writingWordCap';
+import {
+  applyWritingWordCountCap,
+  countWritingWords,
+  resolveAttemptWritingScore10,
+} from '../../shared/writingWordCap';
 
 export interface CEFRLevelInfo {
   level: 'Below A1' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
@@ -1058,4 +1062,215 @@ export function setCachedAiEvaluation(hashKey: string, data: unknown): void {
     // Ignore quota errors
   }
 }
+
+/**
+ * Normalizes any Writing evaluation (cached AI, fresh AI, or saved in Firestore)
+ * onto the canonical VSTEP 10-point scale AND strictly re-applies word-count caps
+ * from `shared/writingWordCap.ts` whenever `writingSubmission` is available.
+ */
+export function normalizeWritingEvaluationWithWordCap(
+  ev: DetailedWritingEvaluation,
+  writingSubmission?: Partial<WritingSubmission> | null,
+  writingTasks?: WritingTask[]
+): DetailedWritingEvaluation {
+  const t1MinWords = writingTasks?.[0]?.minWords || SAMPLE_B1_WRITING_TASKS[0]?.minWords || 120;
+  const t2MinWords = writingTasks?.[1]?.minWords || SAMPLE_B1_WRITING_TASKS[1]?.minWords || 250;
+
+  const normalizeTask = (
+    rawCriteria: WritingCriterionScore | undefined,
+    rawScore: number | undefined,
+    rawScore10: number | undefined,
+    text: string | undefined,
+    savedWordCount: number | undefined,
+    minWords: number
+  ): { total: number; score10: number; criteria: WritingCriterionScore } => {
+    const legacyFeedback = (rawCriteria as unknown as { feedback?: string } | undefined)?.feedback;
+    const baseFeedback = String(rawCriteria?.feedbackVi || legacyFeedback || '').trim();
+    const baseImprovements = Array.isArray(rawCriteria?.improvementsVi)
+      ? [...rawCriteria.improvementsVi]
+      : [];
+
+    const fallbackRaw = typeof rawScore === 'number' && Number.isFinite(rawScore) ? rawScore : 0;
+    const fallbackPerCriterion = Math.max(0, Math.min(3, Math.round(fallbackRaw / 4)));
+
+    const cTF =
+      typeof rawCriteria?.taskFulfilment === 'number' && Number.isFinite(rawCriteria.taskFulfilment)
+        ? rawCriteria.taskFulfilment
+        : fallbackPerCriterion;
+    const cGram =
+      typeof rawCriteria?.grammar === 'number' && Number.isFinite(rawCriteria.grammar)
+        ? rawCriteria.grammar
+        : fallbackPerCriterion;
+    const cVocab =
+      typeof rawCriteria?.vocabulary === 'number' && Number.isFinite(rawCriteria.vocabulary)
+        ? rawCriteria.vocabulary
+        : fallbackPerCriterion;
+    const cOrg =
+      typeof rawCriteria?.organization === 'number' && Number.isFinite(rawCriteria.organization)
+        ? rawCriteria.organization
+        : fallbackPerCriterion;
+
+    const existingTotal =
+      typeof rawCriteria?.total === 'number' && Number.isFinite(rawCriteria.total)
+        ? rawCriteria.total
+        : fallbackRaw;
+    const existingScore10 =
+      typeof rawScore10 === 'number' && Number.isFinite(rawScore10)
+        ? rawScore10
+        : typeof rawCriteria?.score10 === 'number' && Number.isFinite(rawCriteria.score10)
+        ? rawCriteria.score10
+        : roundToHalf((existingTotal / 12) * 10);
+
+    const hasSubmissionData =
+      typeof text === 'string' ||
+      (typeof savedWordCount === 'number' && Number.isFinite(savedWordCount));
+
+    if (!hasSubmissionData) {
+      return {
+        total: existingTotal,
+        score10: existingScore10,
+        criteria: {
+          ...(rawCriteria || {
+            taskFulfilment: cTF,
+            grammar: cGram,
+            vocabulary: cVocab,
+            organization: cOrg,
+            total: existingTotal,
+            feedbackVi: baseFeedback,
+          }),
+          total: existingTotal,
+          score10: existingScore10,
+          feedbackVi: baseFeedback,
+          improvementsVi: baseImprovements,
+        },
+      };
+    }
+
+    const actualWordCount =
+      typeof text === 'string' ? countWritingWords(text) : Math.max(0, Math.round(savedWordCount || 0));
+
+    const cap = applyWritingWordCountCap({
+      wordCount: actualWordCount,
+      minWords,
+      taskFulfilment: cTF,
+      grammar: cGram,
+      vocabulary: cVocab,
+      organization: cOrg,
+    });
+
+    const finalScore10 =
+      cap.scoreCap10 !== null
+        ? Math.min(cap.score10, existingScore10 > 0 ? Math.min(existingScore10, cap.scoreCap10) : cap.scoreCap10)
+        : typeof rawScore10 === 'number' && Number.isFinite(rawScore10)
+        ? rawScore10
+        : typeof rawCriteria?.score10 === 'number' && Number.isFinite(rawCriteria.score10)
+        ? rawCriteria.score10
+        : cap.score10;
+
+    let finalFeedback = baseFeedback;
+    const finalImprovements = [...baseImprovements];
+    if (cap.wordPenaltyReasonVi) {
+      const alreadyMentioned =
+        finalFeedback.includes('yêu cầu tối thiểu') ||
+        finalFeedback.includes('dưới 20 từ') ||
+        finalFeedback.includes('giới hạn ở');
+      if (!alreadyMentioned) {
+        finalFeedback = finalFeedback
+          ? `${finalFeedback} ${cap.wordPenaltyReasonVi}`
+          : cap.wordPenaltyReasonVi;
+      }
+      if (!finalImprovements.some((imp) => imp.includes('tối thiểu') || imp.includes('giới hạn ở'))) {
+        finalImprovements.unshift(cap.wordPenaltyReasonVi);
+      }
+    }
+
+    return {
+      total: cap.total,
+      score10: finalScore10,
+      criteria: {
+        ...(rawCriteria || {
+          taskFulfilment: cap.taskFulfilment,
+          grammar: cap.grammar,
+          vocabulary: cap.vocabulary,
+          organization: cap.organization,
+          total: cap.total,
+          feedbackVi: finalFeedback,
+        }),
+        taskFulfilment: cap.taskFulfilment,
+        grammar: cap.grammar,
+        vocabulary: cap.vocabulary,
+        organization: cap.organization,
+        total: cap.total,
+        score10: finalScore10,
+        feedbackVi: finalFeedback,
+        improvementsVi: finalImprovements,
+      },
+    };
+  };
+
+  const t1 = normalizeTask(
+    ev.task1Criteria,
+    ev.task1Score,
+    ev.task1Score10,
+    writingSubmission?.task1Text,
+    writingSubmission?.task1WordCount,
+    t1MinWords
+  );
+  const t2 = normalizeTask(
+    ev.task2Criteria,
+    ev.task2Score,
+    ev.task2Score10,
+    writingSubmission?.task2Text,
+    writingSubmission?.task2WordCount,
+    t2MinWords
+  );
+
+  const vstepWritingScore10 = roundToHalf((t1.score10 + t2.score10 * 2) / 3);
+
+  return {
+    ...ev,
+    task1Score: t1.total,
+    task2Score: t2.total,
+    task1Score10: t1.score10,
+    task2Score10: t2.score10,
+    vstepWritingScore10,
+    task1Criteria: t1.criteria,
+    task2Criteria: t2.criteria,
+  };
+}
+
+/**
+ * Resolves an attempt's Writing score on the 0-10 scale with teacher override priority
+ * and strict word-count cap enforcement for saved AI evaluations.
+ */
+export function resolveAttemptNormalizedWritingScore10(
+  attempt: {
+    writingScore10?: number;
+    writingScore?: number;
+    writingSubmission?: Partial<WritingSubmission>;
+    aiWritingEvaluation?: DetailedWritingEvaluation | Record<string, any>;
+    teacherFeedback?: { writingScoreOverride?: number };
+  } | null | undefined,
+  writingTasks?: WritingTask[]
+): number | undefined {
+  if (!attempt) return undefined;
+  if (
+    typeof attempt.teacherFeedback?.writingScoreOverride === 'number' &&
+    Number.isFinite(attempt.teacherFeedback.writingScoreOverride)
+  ) {
+    return Math.max(0, Math.min(10, Number(attempt.teacherFeedback.writingScoreOverride.toFixed(1))));
+  }
+  if (attempt.aiWritingEvaluation && attempt.writingSubmission) {
+    const normalized = normalizeWritingEvaluationWithWordCap(
+      attempt.aiWritingEvaluation as DetailedWritingEvaluation,
+      attempt.writingSubmission,
+      writingTasks
+    );
+    if (typeof normalized.vstepWritingScore10 === 'number') {
+      return normalized.vstepWritingScore10;
+    }
+  }
+  return resolveAttemptWritingScore10(attempt);
+}
+
 

@@ -33,7 +33,14 @@ import {
   ScanSearch,
 } from 'lucide-react';
 import { Question, TestMetadata, StimulusCard, PartAudioMap, VocabItem, getPartRelativeNumber } from '../types/exam';
-import { auditExamQuality, ExamAuditRuleCode } from '../utils/examQualityAudit';
+import {
+  auditExamQuality,
+  ExamAuditRuleCode,
+  isBlankWritingTask,
+  isSampleWritingTask,
+  isBlankSpeakingTask,
+  isSampleSpeakingTask,
+} from '../utils/examQualityAudit';
 import { ExamBankAuditModal } from './ExamBankAuditModal';
 import { playDictionaryAudio } from '../utils/dictionaryAudio';
 import {
@@ -836,9 +843,36 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
         partAudioUrls,
         questions,
         writingTasks,
+        speakingTasks,
       }),
-    [testTitle, audioMode, audioUrl, partAudioUrls, questions, writingTasks]
+    [testTitle, audioMode, audioUrl, partAudioUrls, questions, writingTasks, speakingTasks]
   );
+
+  const writingTaskStats = useMemo(() => {
+    const sampleParts: number[] = [];
+    let customCount = 0;
+    writingTasks.forEach((wt) => {
+      if (isSampleWritingTask(wt)) {
+        sampleParts.push(wt.partNumber);
+      } else if (!isBlankWritingTask(wt)) {
+        customCount++;
+      }
+    });
+    return { customCount, sampleParts };
+  }, [writingTasks]);
+
+  const speakingTaskStats = useMemo(() => {
+    const sampleParts: number[] = [];
+    let customCount = 0;
+    speakingTasks.forEach((st) => {
+      if (isSampleSpeakingTask(st)) {
+        sampleParts.push(st.partNumber);
+      } else if (!isBlankSpeakingTask(st)) {
+        customCount++;
+      }
+    });
+    return { customCount, sampleParts };
+  }, [speakingTasks]);
 
   const filteredValidationIssues = useMemo(() => {
     if (validatorRuleFilter === 'all') return validationReport.issues;
@@ -1442,6 +1476,26 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
       return;
     }
 
+    if (
+      targetStatus === 'published' &&
+      (writingTaskStats.sampleParts.length > 0 || speakingTaskStats.sampleParts.length > 0)
+    ) {
+      const sampleLabels: string[] = [];
+      if (writingTaskStats.sampleParts.length > 0) {
+        sampleLabels.push(`Writing Task ${writingTaskStats.sampleParts.join(', ')}`);
+      }
+      if (speakingTaskStats.sampleParts.length > 0) {
+        sampleLabels.push(`Speaking Part ${speakingTaskStats.sampleParts.join(', ')}`);
+      }
+      setSaveError(
+        `Không thể Xuất Bản Chính Thức: Đề còn dùng Speaking/Writing mẫu (${sampleLabels.join(
+          ' & '
+        )}). Vui lòng nhập đề riêng hoặc chọn "Lưu Bản Nháp".`
+      );
+      setIsValidatorOpen(true);
+      return;
+    }
+
     if (!testTitle.trim() && !exitAfterSave) {
       setTestTitle(effectiveTitle);
     }
@@ -1725,7 +1779,10 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
                 {testTitle ? testTitle : 'Đề Thi VSTEP Mới (Đang soạn Bản Nháp)'}
               </h2>
               <span className="rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700">
-                {completedQuestionCount}/75 câu · {writingTasks.filter((w) => (w.stimulusText || '').trim().length > 0).length}/2 Writing · {speakingTasks.length}/3 Speaking
+                {completedQuestionCount}/75 câu · {writingTaskStats.customCount}/2 Writing
+                {writingTaskStats.sampleParts.length > 0 ? ' (đang dùng mẫu)' : ''} ·{' '}
+                {speakingTaskStats.customCount}/3 Speaking
+                {speakingTaskStats.sampleParts.length > 0 ? ' (đang dùng mẫu)' : ''}
               </span>
               {attachedVocabulary.length > 0 && (
                 <span className="rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
@@ -4061,6 +4118,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
           partAudioUrls,
           questions,
           writingTasks,
+          speakingTasks,
         }}
         onOpenTestForEdit={onOpenTestForEdit}
       />

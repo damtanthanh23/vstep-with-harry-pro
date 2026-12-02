@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   XCircle,
   RotateCcw,
-  Home,
   Award,
   Headphones,
   BookOpen,
@@ -46,6 +45,7 @@ import {
   getCachedAiEvaluation,
   setCachedAiEvaluation,
   roundToHalf,
+  normalizeWritingEvaluationWithWordCap,
 } from '../utils/scoringEngine';
 import { WritingSubmission, WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
 import {
@@ -81,7 +81,12 @@ interface ResultsViewProps {
   };
   initialWritingEvaluation?: DetailedWritingEvaluation;
   onWritingGraded?: (
-    scores: { task1Score: number; task2Score: number },
+    scores: {
+      task1Score: number;
+      task2Score: number;
+      task1Score10?: number;
+      task2Score10?: number;
+    },
     fullEvaluation?: DetailedWritingEvaluation
   ) => void;
   speakingSubmission?: SpeakingSubmission;
@@ -217,7 +222,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
   // Strict Writing Evaluation State (Deterministic fallback + Live AI Examiner upgrade)
   const [writingEvaluation, setWritingEvaluation] = useState<DetailedWritingEvaluation>(() =>
-    initialWritingEvaluation || evaluateWritingStrictRubric(writingSubmission, writingTasks)
+    initialWritingEvaluation
+      ? normalizeWritingEvaluationWithWordCap(initialWritingEvaluation, writingSubmission, writingTasks)
+      : evaluateWritingStrictRubric(writingSubmission, writingTasks)
   );
   const [isGradingWritingAi, setIsGradingWritingAi] = useState(false);
   const [writingAiError, setWritingAiError] = useState<string | null>(null);
@@ -243,7 +250,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   // Keep deterministic rubric in sync if writingSubmission or speakingSubmission changes
   useEffect(() => {
     if (initialWritingEvaluation) {
-      setWritingEvaluation(initialWritingEvaluation);
+      setWritingEvaluation(
+        normalizeWritingEvaluationWithWordCap(initialWritingEvaluation, writingSubmission, writingTasks)
+      );
       return;
     }
     const baseEval = evaluateWritingStrictRubric(writingSubmission, writingTasks);
@@ -266,34 +275,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       writingSubmission.task2Text.trim().length > 0;
     if (!hasEssay) return;
 
+    const t1MinWords = writingTasks[0]?.minWords || 120;
+    const t2MinWords = writingTasks[1]?.minWords || 250;
     const cacheHash = computeAiContentHash(
-      `writing_v2::${writingSubmission.task1Text.trim()}::${writingSubmission.task2Text.trim()}`
+      `writing_v3_capped::${t1MinWords}:${t2MinWords}::${writingSubmission.task1Text.trim()}::${writingSubmission.task2Text.trim()}`
     );
-    const normalizeWritingEvalScale = (ev: DetailedWritingEvaluation): DetailedWritingEvaluation => {
-      const t1Score10 =
-        typeof ev.task1Score10 === 'number'
-          ? ev.task1Score10
-          : typeof ev.task1Criteria?.score10 === 'number'
-          ? ev.task1Criteria.score10
-          : roundToHalf((ev.task1Score / 12) * 10);
-      const t2Score10 =
-        typeof ev.task2Score10 === 'number'
-          ? ev.task2Score10
-          : typeof ev.task2Criteria?.score10 === 'number'
-          ? ev.task2Criteria.score10
-          : roundToHalf((ev.task2Score / 12) * 10);
-      return {
-        ...ev,
-        task1Score10: t1Score10,
-        task2Score10: t2Score10,
-        vstepWritingScore10:
-          typeof ev.vstepWritingScore10 === 'number'
-            ? ev.vstepWritingScore10
-            : roundToHalf((t1Score10 + t2Score10 * 2) / 3),
-        task1Criteria: { ...ev.task1Criteria, score10: t1Score10 },
-        task2Criteria: { ...ev.task2Criteria, score10: t2Score10 },
-      };
-    };
+    const normalizeWritingEvalScale = (ev: DetailedWritingEvaluation): DetailedWritingEvaluation =>
+      normalizeWritingEvaluationWithWordCap(ev, writingSubmission, writingTasks);
 
     if (!forceRefresh) {
       const cached = getCachedAiEvaluation<DetailedWritingEvaluation>(cacheHash);
@@ -304,6 +292,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           {
             task1Score: normalizedCached.task1Score,
             task2Score: normalizedCached.task2Score,
+            task1Score10: normalizedCached.task1Score10,
+            task2Score10: normalizedCached.task2Score10,
           },
           normalizedCached
         );
@@ -338,6 +328,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             {
               task1Score: normalizedAiEval.task1Score,
               task2Score: normalizedAiEval.task2Score,
+              task1Score10: normalizedAiEval.task1Score10,
+              task2Score10: normalizedAiEval.task2Score10,
             },
             normalizedAiEval
           );
@@ -1020,7 +1012,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               onClick={onBackToTests}
               className="btn-duo-white px-3.5 py-2 rounded-2xl text-xs"
             >
-              <Home className="h-4 w-4 text-[#58CC02]" />
+              <BookOpen className="h-4 w-4 text-[#58CC02]" />
               <span>Kho đề</span>
             </button>
 

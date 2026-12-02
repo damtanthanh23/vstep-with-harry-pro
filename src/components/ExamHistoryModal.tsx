@@ -23,7 +23,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { resolveAttemptWritingScore10 } from '../../shared/writingWordCap';
+import { resolveAttemptNormalizedWritingScore10 } from '../utils/scoringEngine';
 import { fetchUserAttempts, isEligibleFullMockExamAttempt } from '../services/examService';
 import {
   InProgressAttempt,
@@ -195,7 +195,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
     if (typeof att.speakingScore === 'number' && att.speakingScore > 0) {
       return Number(att.speakingScore.toFixed(1));
     }
-    const w10 = resolveAttemptWritingScore10(att);
+    const w10 = resolveAttemptNormalizedWritingScore10(att);
     if (typeof w10 === 'number' && w10 > 0) {
       return Number(w10.toFixed(1));
     }
@@ -870,7 +870,7 @@ export const ExamHistoryModal: React.FC<ExamHistoryModalProps> = ({
                             </div>
                             <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100">
                               {(() => {
-                                const w10 = resolveAttemptWritingScore10(attempt);
+                                const w10 = resolveAttemptNormalizedWritingScore10(attempt);
                                 return typeof w10 === 'number' ? `${w10.toFixed(1)}/10` : '—';
                               })()}
                             </div>

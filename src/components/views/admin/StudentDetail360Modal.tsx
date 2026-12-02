@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { resolveAttemptWritingScore10 } from '../../../../shared/writingWordCap';
+import {
+  normalizeWritingEvaluationWithWordCap,
+  resolveAttemptNormalizedWritingScore10,
+} from '../../../utils/scoringEngine';
 import {
   X,
   Award,
@@ -490,7 +493,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
         countRead++;
         if (a.readingScore > maxRead) maxRead = a.readingScore;
       }
-      const w10 = resolveAttemptWritingScore10(a);
+      const w10 = resolveAttemptNormalizedWritingScore10(a);
       if (typeof w10 === 'number') {
         totalWrite += w10;
         countWrite++;
@@ -2444,31 +2447,43 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                   )}
 
                   {/* Saved AI Writing Examiner Evaluation */}
-                  {selectedAttemptDetail.aiWritingEvaluation && (
-                    <div className="rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 p-4 border border-purple-200 dark:border-purple-800/70 text-xs space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                          <Sparkles className="h-4 w-4 text-purple-600" />
-                          <span>Kết quả Giám khảo AI Writing (Đã lưu Cloud)</span>
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-lg bg-purple-200/80 dark:bg-purple-900 text-purple-900 dark:text-purple-100 font-black text-[11px]">
-                          Task 1: {selectedAttemptDetail.aiWritingEvaluation.task1Score ?? '-'} · Task 2: {selectedAttemptDetail.aiWritingEvaluation.task2Score ?? '-'}
-                        </span>
+                  {selectedAttemptDetail.aiWritingEvaluation && (() => {
+                    const normalizedEval = normalizeWritingEvaluationWithWordCap(
+                      selectedAttemptDetail.aiWritingEvaluation as any,
+                      selectedAttemptDetail.writingSubmission
+                    );
+                    const t1Feedback =
+                      normalizedEval.task1Criteria?.feedbackVi ||
+                      (normalizedEval.task1Criteria as any)?.feedback;
+                    const t2Feedback =
+                      normalizedEval.task2Criteria?.feedbackVi ||
+                      (normalizedEval.task2Criteria as any)?.feedback;
+                    return (
+                      <div className="rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 p-4 border border-purple-200 dark:border-purple-800/70 text-xs space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                            <Sparkles className="h-4 w-4 text-purple-600" />
+                            <span>Kết quả Giám khảo AI Writing (Đã lưu Cloud)</span>
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-lg bg-purple-200/80 dark:bg-purple-900 text-purple-900 dark:text-purple-100 font-black text-[11px]">
+                            Task 1: {typeof normalizedEval.task1Score10 === 'number' ? `${normalizedEval.task1Score10.toFixed(1)}/10` : '-'} · Task 2: {typeof normalizedEval.task2Score10 === 'number' ? `${normalizedEval.task2Score10.toFixed(1)}/10` : '-'} · Tổng: {typeof normalizedEval.vstepWritingScore10 === 'number' ? `${normalizedEval.vstepWritingScore10.toFixed(1)}/10` : '-'}
+                          </span>
+                        </div>
+                        {t1Feedback && (
+                          <div className="text-[11px] text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900">
+                            <strong className="text-purple-800 dark:text-purple-300">Nhận xét Task 1: </strong>
+                            {t1Feedback}
+                          </div>
+                        )}
+                        {t2Feedback && (
+                          <div className="text-[11px] text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900">
+                            <strong className="text-purple-800 dark:text-purple-300">Nhận xét Task 2: </strong>
+                            {t2Feedback}
+                          </div>
+                        )}
                       </div>
-                      {selectedAttemptDetail.aiWritingEvaluation.task1Criteria?.feedback && (
-                        <div className="text-[11px] text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900">
-                          <strong className="text-purple-800 dark:text-purple-300">Nhận xét Task 1: </strong>
-                          {selectedAttemptDetail.aiWritingEvaluation.task1Criteria.feedback}
-                        </div>
-                      )}
-                      {selectedAttemptDetail.aiWritingEvaluation.task2Criteria?.feedback && (
-                        <div className="text-[11px] text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900">
-                          <strong className="text-purple-800 dark:text-purple-300">Nhận xét Task 2: </strong>
-                          {selectedAttemptDetail.aiWritingEvaluation.task2Criteria.feedback}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
 

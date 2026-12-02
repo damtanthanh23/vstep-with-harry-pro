@@ -330,13 +330,15 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({
             <div className="rounded-xl bg-rose-50 p-3.5 text-xs text-rose-800 border-2 border-rose-300 space-y-2.5">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <p className="font-black text-rose-900">
-                    Cảnh báo: JSON thiếu dữ liệu ({missingItems.length} mục) — sẽ bị điền đề mẫu / câu trống:
+                    JSON thiếu {missingItems.length} mục — nếu nạp, các mục này sẽ được điền câu trống/đề mẫu:
                   </p>
-                  <p className="font-bold text-rose-700 leading-relaxed">
-                    {missingItems.join(', ')} — sẽ bị điền đề mẫu.
-                  </p>
+                  <ul className="list-disc list-inside space-y-0.5 font-bold text-rose-700 leading-relaxed">
+                    {missingItems.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
                 </div>
               </div>
               <label className="flex items-center gap-2 pt-1 border-t border-rose-200 cursor-pointer select-none font-black text-rose-900">

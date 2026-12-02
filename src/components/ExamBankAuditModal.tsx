@@ -19,6 +19,7 @@ import {
   isDraftTest,
 } from '../types/exam';
 import { WritingTask } from '../types/writing';
+import { SpeakingTask } from '../types/speaking';
 import { TESTS_LIST } from '../data/testsList';
 import { loadTest1Questions } from '../data/test1Loader';
 import { hydrateQuestionsFromStorage } from '../services/examService';
@@ -49,6 +50,7 @@ interface ExamBankAuditModalProps {
     partAudioUrls: PartAudioMap;
     questions: Question[];
     writingTasks: WritingTask[];
+    speakingTasks?: SpeakingTask[];
   };
   onOpenTestForEdit?: (testId: string) => void;
 }
@@ -138,6 +140,8 @@ export const ExamBankAuditModal: React.FC<ExamBankAuditModalProps> = ({
           questions: qs,
           writingTasks:
             isCurrent && currentEditingTest ? currentEditingTest.writingTasks : test.writingTasks,
+          speakingTasks:
+            isCurrent && currentEditingTest ? currentEditingTest.speakingTasks : test.speakingTasks,
         });
 
         audited.push({

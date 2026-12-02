@@ -1541,7 +1541,7 @@ async function recomputeAndSyncUserMockSummaryAndLeaderboard(
   userData: Record<string, any>,
   patchedAttempt?: UserExamAttempt | null,
   updatedRecentAttempts?: UserExamAttempt[]
-): Promise<MockAndPracticeSummary> {
+): Promise<MockAndPracticeSummary | null> {
   const allAttempts: UserExamAttempt[] = [];
   try {
     const allAttemptsSnap = await getDocs(collection(db, 'users', userId, 'attempts'));
@@ -1556,10 +1556,21 @@ async function recomputeAndSyncUserMockSummaryAndLeaderboard(
     if (patchedAttempt && !allAttempts.some((a) => a.attemptId === patchedAttempt.attemptId)) {
       allAttempts.push(patchedAttempt);
     }
-  } catch {
-    if (patchedAttempt) {
-      allAttempts.push(patchedAttempt);
+  } catch (err) {
+    console.error(
+      `[recomputeAndSyncUserMockSummaryAndLeaderboard] Failed to read users/${userId}/attempts — skipping mock summary & leaderboard overwrite:`,
+      err
+    );
+    if (updatedRecentAttempts) {
+      const fallbackPatch = sanitizeForFirestore({
+        recentAttempts: updatedRecentAttempts.slice(0, 15),
+        lastActiveAt: Date.now(),
+      });
+      await safeSetDocDetailed(doc(db, 'users', userId), fallbackPatch, { merge: true }, 15000, true).catch(
+        () => {}
+      );
     }
+    return null;
   }
 
   const mockSummary = summarizeAttemptsForMockAndPractice(allAttempts);
