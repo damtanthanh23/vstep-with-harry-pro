@@ -33,6 +33,13 @@ import {
   STREAK_UPDATED_EVENT,
   ComputedStreakStatus,
 } from '../../services/streakService';
+import { OFFICIAL_15_B1_TOPICS } from '../../data/b1Official15TopicsData';
+
+const REAL_OFFICIAL_B1_TOPIC_COUNT = OFFICIAL_15_B1_TOPICS.length;
+const REAL_OFFICIAL_B1_WORD_COUNT = OFFICIAL_15_B1_TOPICS.reduce(
+  (sum, topic) => sum + (Array.isArray(topic.words) ? topic.words.length : 0),
+  0
+);
 
 export type LeaderboardCategory = 'exam_score' | 'vocab_roadmap';
 
@@ -75,10 +82,10 @@ export type TimeframeType = 'this_week' | 'this_month' | 'all_time';
 export const ROADMAP_OPTIONS: RoadmapOption[] = [
   {
     id: 'b1_core',
-    title: '15 Chủ đề Từ vựng B1 Cốt lõi',
+    title: `${REAL_OFFICIAL_B1_TOPIC_COUNT} Chủ đề Từ vựng B1 Cốt lõi`,
     category: 'VSTEP B1',
-    totalWords: 850,
-    description: 'Bộ 850 từ vựng nền tảng phân theo 15 chủ đề phổ biến nhất trong đề thi VSTEP B1.',
+    totalWords: REAL_OFFICIAL_B1_WORD_COUNT,
+    description: `Bộ ${REAL_OFFICIAL_B1_WORD_COUNT} từ vựng nền tảng phân theo ${REAL_OFFICIAL_B1_TOPIC_COUNT} chủ đề phổ biến nhất trong đề thi VSTEP B1.`,
   },
   {
     id: 'b2_c1_adv',
@@ -434,7 +441,10 @@ export const LeaderboardView: React.FC = () => {
             levelLabel: computeVstepLevelLabel(bestBand10, attemptsCount),
             lastAttemptAt: Number(data.updatedAt) || undefined,
             knownCount: isMe ? Number(userProfile?.vocabStats?.masteredCount) || 0 : 0,
-            totalTarget: 850,
+            totalTarget:
+              (isMe && typeof userProfile?.vocabStats?.totalWords === 'number' && userProfile.vocabStats.totalWords > 0
+                ? userProfile.vocabStats.totalWords
+                : REAL_OFFICIAL_B1_WORD_COUNT) || 1,
             percentage: 0,
             streakDays: streak,
             badge:
@@ -539,19 +549,21 @@ export const LeaderboardView: React.FC = () => {
 
     return baseList.map((student) => {
       let known = student.knownCount;
+      const safeTarget = Math.max(1, totalTarget);
       if (activeCategory === 'vocab_roadmap') {
-        const scaledRatio = totalTarget / 850;
+        const baseScale = Math.max(1, REAL_OFFICIAL_B1_WORD_COUNT);
+        const scaledRatio = safeTarget / baseScale;
         known = Math.min(
-          totalTarget,
+          safeTarget,
           Math.max(0, Math.round(student.knownCount * scaledRatio * timeframeRatio))
         );
       }
-      const pct = Math.min(100, Math.round((known / totalTarget) * 100));
+      const pct = Math.min(100, Math.round((known / safeTarget) * 100));
 
       return {
         ...student,
         knownCount: known,
-        totalTarget,
+        totalTarget: safeTarget,
         percentage: pct,
       };
     });
@@ -559,17 +571,17 @@ export const LeaderboardView: React.FC = () => {
 
   // Mock learners matching active timeframe & category
   const filteredMockStudents = useMemo(() => {
-    const totalTarget = activeRoadmap.totalWords;
+    const safeTarget = Math.max(1, activeRoadmap.totalWords);
     return BASE_MOCK_LEARNERS.map((mock) => {
-      const scaledRatio = totalTarget / 850;
+      const scaledRatio = safeTarget / 850;
       const baseKnown = Math.round(mock.knownCount * scaledRatio * timeframeRatio);
-      const known = Math.min(totalTarget, Math.max(10, baseKnown));
-      const pct = Math.min(100, Math.round((known / totalTarget) * 100));
+      const known = Math.min(safeTarget, Math.max(1, baseKnown));
+      const pct = Math.min(100, Math.round((known / safeTarget) * 100));
 
       return {
         ...mock,
         knownCount: known,
-        totalTarget,
+        totalTarget: safeTarget,
         percentage: pct,
         isCurrentUser: false,
       };

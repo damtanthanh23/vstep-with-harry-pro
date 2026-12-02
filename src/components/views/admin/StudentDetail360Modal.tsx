@@ -71,7 +71,7 @@ import {
   SUPER_ADMIN_EMAILS,
 } from '../../../services/studentManagementService';
 import { computeVocabStatsFromPartition } from '../../../services/vocabCloudService';
-import { generateDefault15TopicDecks } from '../../../data/b1Official15TopicsData';
+import { OFFICIAL_15_B1_TOPICS, generateDefault15TopicDecks } from '../../../data/b1Official15TopicsData';
 import { getZodiacFromBirthDate } from '../ZodiacPixelMascot';
 import { resolvePlayableAudioUrl } from '../../../utils/audioStorageService';
 import {
@@ -107,6 +107,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
   const [inProgressMap, setInProgressMap] = useState<Record<string, InProgressAttempt>>({});
   const [hasLoadedInProgress, setHasLoadedInProgress] = useState<boolean>(false);
   const [liveVocabStats, setLiveVocabStats] = useState<UserVocabStats | null>(null);
+  const [isLoadingLiveVocab, setIsLoadingLiveVocab] = useState<boolean>(false);
   const [personalDecks, setPersonalDecks] = useState<UserVocabDeck[]>([]);
   const [personalFolders, setPersonalFolders] = useState<UserVocabFolder[]>([]);
   const [syncedAudioVolume, setSyncedAudioVolume] = useState<number | undefined>(undefined);
@@ -351,6 +352,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       });
 
     // Fetch live vocab_state/main + personal vocab_decks so vocabulary tab reflects real-time cloud data
+    setIsLoadingLiveVocab(true);
     fetchStudentPersonalVocabData(student.uid)
       .then((res) => {
         setPersonalDecks(res.personalDecks);
@@ -364,7 +366,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
           setLiveVocabStats(computed);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        setIsLoadingLiveVocab(false);
+      });
 
     // Fetch student's Cloud Mistake Notebook (users/{uid}/vocab_state/mistakes_notebook)
     getDoc(doc(db, 'users', student.uid, 'vocab_state', 'mistakes_notebook'))
@@ -1700,12 +1705,19 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
             <div className="space-y-5">
               {/* 4 Vocab KPI Summary Cards */}
               {(() => {
+                const isVocabStillLoading =
+                  isLoadingLiveVocab && !liveVocabStats && !student.vocabStats;
+                const realCatalogDecks = OFFICIAL_15_B1_TOPICS.length;
+                const realCatalogWords = OFFICIAL_15_B1_TOPICS.reduce(
+                  (sum, t) => sum + (Array.isArray(t.words) ? t.words.length : 0),
+                  0
+                );
                 const vocab: UserVocabStats = liveVocabStats ||
                   student.vocabStats || {
-                    totalWords: 850,
+                    totalWords: realCatalogWords,
                     masteredCount: 0,
                     learningCount: 0,
-                    totalDecks: 15,
+                    totalDecks: realCatalogDecks,
                     lastStudiedDeckName: undefined,
                     lastStudiedAt: undefined,
                     decks: [],
@@ -1725,10 +1737,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Đã thuộc (Mastered Lv4-5)
                         </span>
                         <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
-                          {vocab.masteredCount} từ
+                          {isVocabStillLoading ? '…' : `${vocab.masteredCount} từ`}
                         </div>
                         <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block mt-0.5">
-                          Đạt {masteryPct}% kho từ
+                          {isVocabStillLoading ? 'Đang tải…' : `Đạt ${masteryPct}% kho từ`}
                         </span>
                       </div>
 
@@ -1737,7 +1749,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Đang ghi nhớ (Learning Lv1-3)
                         </span>
                         <div className="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1 tabular-nums">
-                          {vocab.learningCount} từ
+                          {isVocabStillLoading ? '…' : `${vocab.learningCount} từ`}
                         </div>
                         <span className="text-[11px] text-amber-600 dark:text-amber-400 block mt-0.5">
                           Đang trong chu kỳ Anki
@@ -1749,10 +1761,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Tổng vốn từ vựng
                         </span>
                         <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
-                          {vocab.totalWords} từ
+                          {isVocabStillLoading ? '…' : `${vocab.totalWords} từ`}
                         </div>
                         <span className="text-[11px] text-slate-400 block mt-0.5">
-                          Trong {vocab.totalDecks} bộ thẻ từ
+                          Trong {isVocabStillLoading ? '…' : vocab.totalDecks} bộ thẻ từ
                         </span>
                       </div>
 
@@ -1764,10 +1776,10 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           className="text-xs font-black text-slate-900 dark:text-white mt-1 truncate"
                           title={vocab.lastStudiedDeckName}
                         >
-                          {vocab.lastStudiedDeckName || 'Chưa ghi nhận phiên học'}
+                          {isVocabStillLoading ? '…' : vocab.lastStudiedDeckName || 'Chưa ghi nhận phiên học'}
                         </div>
                         <span className="text-[11px] text-slate-400 block mt-0.5">
-                          {formatRelativeActiveTime(vocab.lastStudiedAt)}
+                          {isVocabStillLoading ? '…' : formatRelativeActiveTime(vocab.lastStudiedAt)}
                         </span>
                       </div>
                     </div>
@@ -1779,7 +1791,9 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                           Tiến độ Làm chủ Từ vựng VSTEP:
                         </span>
                         <span className="text-[#2E7D32] dark:text-[#58CC02]">
-                          {masteryPct}% ({vocab.masteredCount}/{vocab.totalWords} từ)
+                          {isVocabStillLoading
+                            ? '…'
+                            : `${masteryPct}% (${vocab.masteredCount}/${vocab.totalWords} từ)`}
                         </span>
                       </div>
                       <div className="h-3 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
@@ -2488,126 +2502,84 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
               )}
 
               {/* Speaking Submissions */}
-              {selectedAttemptDetail.speakingSubmission && (
+              {(selectedAttemptDetail.speakingSubmission ||
+                (Array.isArray(selectedAttemptDetail.speakingAudioUploadFailed) &&
+                  selectedAttemptDetail.speakingAudioUploadFailed.length > 0)) && (() => {
+                const spk = selectedAttemptDetail.speakingSubmission || {};
+                const failedParts = Array.isArray(selectedAttemptDetail.speakingAudioUploadFailed)
+                  ? selectedAttemptDetail.speakingAudioUploadFailed
+                  : [];
+                const speakingParts = [
+                  {
+                    partNum: 1,
+                    title: 'Part 1: Social Interaction',
+                    transcript: spk.part1Transcript || spk.part1Text,
+                    audioSrc: resolvedSpeakingUrls.part1 || spk.part1AudioDataUrl,
+                    durationSec: spk.part1DurationSec || spk.part1DurationSeconds || 0,
+                    uploadFailed: failedParts.includes(1),
+                  },
+                  {
+                    partNum: 2,
+                    title: 'Part 2: Solution Discussion',
+                    transcript: spk.part2Transcript || spk.part2Text,
+                    audioSrc: resolvedSpeakingUrls.part2 || spk.part2AudioDataUrl,
+                    durationSec: spk.part2DurationSec || spk.part2DurationSeconds || 0,
+                    uploadFailed: failedParts.includes(2),
+                  },
+                  {
+                    partNum: 3,
+                    title: 'Part 3: Topic Development (Mind-map)',
+                    transcript: spk.part3Transcript || spk.part3Text,
+                    audioSrc: resolvedSpeakingUrls.part3 || spk.part3AudioDataUrl,
+                    durationSec: spk.part3DurationSec || spk.part3DurationSeconds || 0,
+                    uploadFailed: failedParts.includes(3),
+                  },
+                ];
+
+                return (
                 <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
                   <h4 className="text-xs font-black uppercase text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                     <Mic className="h-4 w-4" />
                     <span>Bài làm Speaking (Ghi âm Cloud &amp; Transcript):</span>
                   </h4>
 
-                  {(selectedAttemptDetail.speakingSubmission.part1Transcript ||
-                    selectedAttemptDetail.speakingSubmission.part1Text ||
-                    resolvedSpeakingUrls.part1 ||
-                    selectedAttemptDetail.speakingSubmission.part1AudioDataUrl) && (
-                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-slate-900 dark:text-white">
-                          Part 1: Social Interaction
-                        </span>
-                        {selectedAttemptDetail.speakingSubmission.part1DurationSec ? (
-                          <span className="text-xs font-bold text-slate-500">
-                            Thời lượng: {selectedAttemptDetail.speakingSubmission.part1DurationSec}s
-                          </span>
-                        ) : null}
-                      </div>
-                      {(resolvedSpeakingUrls.part1 ||
-                        selectedAttemptDetail.speakingSubmission.part1AudioDataUrl) && (
-                        <audio
-                          controls
-                          src={
-                            resolvedSpeakingUrls.part1 ||
-                            selectedAttemptDetail.speakingSubmission.part1AudioDataUrl
-                          }
-                          className="w-full h-9"
-                        />
-                      )}
-                      {(selectedAttemptDetail.speakingSubmission.part1Transcript ||
-                        selectedAttemptDetail.speakingSubmission.part1Text) && (
-                        <p className="text-slate-700 dark:text-slate-300 italic text-[11px] whitespace-pre-line">
-                          &quot;
-                          {selectedAttemptDetail.speakingSubmission.part1Transcript ||
-                            selectedAttemptDetail.speakingSubmission.part1Text}
-                          &quot;
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  {speakingParts.map((part) => {
+                    const hasAnyContent = Boolean(
+                      part.transcript || part.audioSrc || part.durationSec > 0 || part.uploadFailed
+                    );
+                    if (!hasAnyContent) return null;
 
-                  {(selectedAttemptDetail.speakingSubmission.part2Transcript ||
-                    selectedAttemptDetail.speakingSubmission.part2Text ||
-                    resolvedSpeakingUrls.part2 ||
-                    selectedAttemptDetail.speakingSubmission.part2AudioDataUrl) && (
-                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-slate-900 dark:text-white">
-                          Part 2: Solution Discussion
-                        </span>
-                        {selectedAttemptDetail.speakingSubmission.part2DurationSec ? (
-                          <span className="text-xs font-bold text-slate-500">
-                            Thời lượng: {selectedAttemptDetail.speakingSubmission.part2DurationSec}s
+                    return (
+                      <div
+                        key={part.partNum}
+                        className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200 dark:border-slate-700 text-xs space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-slate-900 dark:text-white">
+                            {part.title}
                           </span>
+                          {part.durationSec > 0 ? (
+                            <span className="text-xs font-bold text-slate-500">
+                              Thời lượng: {part.durationSec}s
+                            </span>
+                          ) : null}
+                        </div>
+                        {part.audioSrc ? (
+                          <audio controls src={part.audioSrc} className="w-full h-9" />
+                        ) : part.uploadFailed || part.durationSec > 0 ? (
+                          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                            <AlertCircle className="h-4 w-4 shrink-0" />
+                            <span>Chưa có file ghi âm (tải lên thất bại)</span>
+                          </div>
                         ) : null}
+                        {part.transcript && (
+                          <p className="text-slate-700 dark:text-slate-300 italic text-[11px] whitespace-pre-line">
+                            &quot;{part.transcript}&quot;
+                          </p>
+                        )}
                       </div>
-                      {(resolvedSpeakingUrls.part2 ||
-                        selectedAttemptDetail.speakingSubmission.part2AudioDataUrl) && (
-                        <audio
-                          controls
-                          src={
-                            resolvedSpeakingUrls.part2 ||
-                            selectedAttemptDetail.speakingSubmission.part2AudioDataUrl
-                          }
-                          className="w-full h-9"
-                        />
-                      )}
-                      {(selectedAttemptDetail.speakingSubmission.part2Transcript ||
-                        selectedAttemptDetail.speakingSubmission.part2Text) && (
-                        <p className="text-slate-700 dark:text-slate-300 italic text-[11px] whitespace-pre-line">
-                          &quot;
-                          {selectedAttemptDetail.speakingSubmission.part2Transcript ||
-                            selectedAttemptDetail.speakingSubmission.part2Text}
-                          &quot;
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {(selectedAttemptDetail.speakingSubmission.part3Transcript ||
-                    selectedAttemptDetail.speakingSubmission.part3Text ||
-                    resolvedSpeakingUrls.part3 ||
-                    selectedAttemptDetail.speakingSubmission.part3AudioDataUrl) && (
-                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-slate-900 dark:text-white">
-                          Part 3: Topic Development (Mind-map)
-                        </span>
-                        {selectedAttemptDetail.speakingSubmission.part3DurationSec ? (
-                          <span className="text-xs font-bold text-slate-500">
-                            Thời lượng: {selectedAttemptDetail.speakingSubmission.part3DurationSec}s
-                          </span>
-                        ) : null}
-                      </div>
-                      {(resolvedSpeakingUrls.part3 ||
-                        selectedAttemptDetail.speakingSubmission.part3AudioDataUrl) && (
-                        <audio
-                          controls
-                          src={
-                            resolvedSpeakingUrls.part3 ||
-                            selectedAttemptDetail.speakingSubmission.part3AudioDataUrl
-                          }
-                          className="w-full h-9"
-                        />
-                      )}
-                      {(selectedAttemptDetail.speakingSubmission.part3Transcript ||
-                        selectedAttemptDetail.speakingSubmission.part3Text) && (
-                        <p className="text-slate-700 dark:text-slate-300 italic text-[11px] whitespace-pre-line">
-                          &quot;
-                          {selectedAttemptDetail.speakingSubmission.part3Transcript ||
-                            selectedAttemptDetail.speakingSubmission.part3Text}
-                          &quot;
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })}
 
                   {/* Saved AI Speaking Examiner Evaluation */}
                   {selectedAttemptDetail.aiSpeakingEvaluation && (
@@ -2642,7 +2614,8 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Saved AI Diagnostic Report */}
               {selectedAttemptDetail.aiDiagnosticReport && (

@@ -98,6 +98,7 @@ import {
 } from '../services/examService';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 interface ExamBuilderViewProps {
   initialTest?: TestMetadata | null;
@@ -629,7 +630,7 @@ export const ExamBuilderView: React.FC<ExamBuilderViewProps> = ({
     setIsGeneratingAiPart(true);
     setAiGenError(null);
     try {
-      const resp = await fetch('/api/ai/generate-exam-part', {
+      const resp = await aiFetch('/api/ai/generate-exam-part', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

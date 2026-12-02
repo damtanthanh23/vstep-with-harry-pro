@@ -20,6 +20,7 @@ import { Question, TestMetadata } from '../types/exam';
 import { normalizeImportedExamData } from '../services/examService';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 interface AiPdfUploadModalProps {
   isOpen: boolean;
@@ -122,7 +123,7 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
 
       setLoadingStep('Gemini AI đang bóc tách câu hỏi, văn bản đọc và audio script...');
 
-      const response = await fetch('/api/ai/parse-exam-pdf', {
+      const response = await aiFetch('/api/ai/parse-exam-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

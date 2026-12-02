@@ -20,6 +20,7 @@ import {
 } from '../services/vocabCloudService';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 import { examAudioManager } from '../utils/audioManager';
 
 export interface QuickSaveVocabPayload {
@@ -62,7 +63,7 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
     setIsLookingUp(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/ai/quick-vocab-lookup', {
+      const res = await aiFetch('/api/ai/quick-vocab-lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -89,9 +90,10 @@ export const QuickSaveVocabModal: React.FC<QuickSaveVocabModalProps> = ({
         );
         setErrorMsg(msg);
       }
-    } catch {
+    } catch (err) {
       setErrorMsg(
         formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI. Bạn vẫn có thể nhập nghĩa thủ công.',

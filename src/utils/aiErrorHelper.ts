@@ -1,7 +1,20 @@
+import {
+  AI_AUTH_REQUIRED_MESSAGE,
+  isAiAuthRequiredError,
+  isAiTimeoutError,
+} from './aiFetch';
+import {
+  AI_TIMEOUT_FRIENDLY_MESSAGE,
+  PDF_TOO_LONG_MESSAGE,
+} from '../../shared/aiDeadlines';
+
 export type AiUserRole = 'admin' | 'co_teacher' | 'student' | string | null | undefined;
 
 export const STUDENT_AI_MAINTENANCE_MESSAGE =
   'Tính năng chấm AI đang tạm bảo trì, bài của bạn vẫn được lưu. Vui lòng thử lại sau hoặc báo giáo viên.';
+
+export const AI_DAILY_LIMIT_MESSAGE =
+  'Bạn đã dùng hết hạn mức 80 lượt gọi AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai.';
 
 const ADMIN_VERCEL_KEY_GUIDE =
   'Hướng dẫn cấu hình: Vào Vercel Dashboard → Project Settings → Environment Variables → thêm GEMINI_API_KEY cho Production & Preview rồi Redeploy.';
@@ -11,7 +24,7 @@ export function isStaffRole(role?: AiUserRole): boolean {
 }
 
 function isTechnicalServerOrKeyError(raw: string, status?: number): boolean {
-  if (typeof status === 'number' && (status >= 500 || status === 404 || status === 401 || status === 403)) {
+  if (typeof status === 'number' && (status >= 500 || status === 404 || status === 403)) {
     return true;
   }
   const text = (raw || '').trim();
@@ -27,6 +40,8 @@ function isMissingApiKeyError(raw: string): boolean {
 
 export interface FormatAiErrorOptions {
   rawError?: string | null;
+  code?: string | null;
+  error?: unknown;
   status?: number;
   role?: AiUserRole;
   isTimeout?: boolean;
@@ -36,12 +51,15 @@ export interface FormatAiErrorOptions {
 
 /**
  * Shared role-aware error formatter for all `/api/ai/*` endpoints.
+ * - Handles 401 / AUTH_REQUIRED, 429 / AI_DAILY_LIMIT, 504 / AI_TIMEOUT, and PDF_TOO_LONG with friendly Vietnamese guidance.
  * - Students never see technical details such as GEMINI_API_KEY or HTTP 50x errors.
  * - Admins and co-teachers see full technical error messages + Vercel setup guidance.
  */
 export function formatAiErrorMessage(options: FormatAiErrorOptions): string {
   const {
     rawError,
+    code,
+    error,
     status,
     role,
     isTimeout = false,
@@ -51,15 +69,44 @@ export function formatAiErrorMessage(options: FormatAiErrorOptions): string {
 
   const staff = isStaffRole(role);
   const cleanedRaw = (rawError || '').trim();
+  const normalizedCode = (code || '').trim().toUpperCase();
 
-  if (isTimeout) {
-    if (staff) {
-      return (
-        cleanedRaw ||
-        'Hết thời gian chờ phản hồi từ máy chủ AI (timeout). Vui lòng kiểm tra log function trên Vercel hoặc thử lại.'
-      );
+  // Friendly auth-required message for both students and staff
+  if (
+    status === 401 ||
+    normalizedCode === 'AUTH_REQUIRED' ||
+    isAiAuthRequiredError(error)
+  ) {
+    if (cleanedRaw && /đăng nhập/i.test(cleanedRaw)) {
+      return cleanedRaw;
     }
-    return STUDENT_AI_MAINTENANCE_MESSAGE;
+    if (error instanceof Error && error.message && /đăng nhập/i.test(error.message)) {
+      return error.message;
+    }
+    return AI_AUTH_REQUIRED_MESSAGE;
+  }
+
+  // Specific PDF-too-long guidance before generic timeout handling
+  if (normalizedCode === 'PDF_TOO_LONG' || /tách thành 2 file PDF/i.test(cleanedRaw)) {
+    return cleanedRaw || PDF_TOO_LONG_MESSAGE;
+  }
+
+  // Friendly daily quota limit message for both students and staff
+  if (status === 429 || normalizedCode === 'AI_DAILY_LIMIT') {
+    if (cleanedRaw && !isTechnicalServerOrKeyError(cleanedRaw)) {
+      return cleanedRaw;
+    }
+    return AI_DAILY_LIMIT_MESSAGE;
+  }
+
+  // Unified friendly timeout message for both students and staff
+  if (
+    isTimeout ||
+    status === 504 ||
+    normalizedCode === 'AI_TIMEOUT' ||
+    isAiTimeoutError(error)
+  ) {
+    return AI_TIMEOUT_FRIENDLY_MESSAGE;
   }
 
   if (isNetworkError) {
@@ -98,8 +145,8 @@ export function formatAiErrorMessage(options: FormatAiErrorOptions): string {
     return STUDENT_AI_MAINTENANCE_MESSAGE;
   }
 
-  // Preserve clear user-facing validation/quota feedback (HTTP 400 / 429) without exposing technical terms
-  if (typeof status === 'number' && (status === 400 || status === 429)) {
+  // Preserve clear user-facing validation feedback (HTTP 400) without exposing technical terms
+  if (typeof status === 'number' && status === 400) {
     return cleanedRaw;
   }
 
@@ -115,15 +162,18 @@ export async function parseAiResponseError(
   fallbackAdminMessage?: string
 ): Promise<string> {
   let rawError = '';
+  let code = '';
   try {
     const data = await response.json();
     rawError = String(data?.error || data?.message || '').trim();
+    code = typeof data?.code === 'string' ? data.code.trim() : '';
   } catch {
     // Response may be non-JSON (e.g., Vercel HTML error page)
   }
 
   return formatAiErrorMessage({
     rawError,
+    code,
     status: response.status,
     role,
     fallbackAdminMessage,

@@ -13,6 +13,7 @@ import {
 import { examAudioManager } from '../utils/audioManager';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 export interface SpeakerTurn {
   id: string;
@@ -482,7 +483,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
 
     try {
       setLoadingTurnId(turn.id);
-      const res = await fetch('/api/ai/translate', {
+      const res = await aiFetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -514,6 +515,7 @@ export const InteractiveScriptPanel: React.FC<InteractiveScriptPanelProps> = ({
       setLiveTurnTranslations((prev) => ({
         ...prev,
         [turn.id]: `⚠️ ${formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch lượt thoại này.',

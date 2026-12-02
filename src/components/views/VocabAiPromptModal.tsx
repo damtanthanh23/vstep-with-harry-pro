@@ -911,7 +911,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
                         )}
                       </div>
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        Đưa toàn bộ từ vựng vừa nạp vào 1 chủ đề bạn chọn trong 15 chủ đề chuẩn B1.
+                        Đưa toàn bộ từ vựng vừa nạp vào 1 chủ đề bạn chọn trong {B1_OFFICIAL_15_TOPICS.length} chủ đề chuẩn B1.
                       </p>
                     </button>
 
@@ -959,7 +959,7 @@ Trả về DUY NHẤT một JSON hợp lệ theo mẫu:
                         )}
                       </div>
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        Lưu thành bộ từ vựng độc lập, không phụ thuộc 15 chủ đề hay đề thi nào.
+                        Lưu thành bộ từ vựng độc lập, không phụ thuộc {B1_OFFICIAL_15_TOPICS.length} chủ đề hay đề thi nào.
                       </p>
                     </button>
 

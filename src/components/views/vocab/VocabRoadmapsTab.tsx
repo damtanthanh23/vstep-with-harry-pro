@@ -82,10 +82,12 @@ export const VocabRoadmapsTab: React.FC<VocabRoadmapsTabProps> = ({
         id: 'roadmap_b1_master',
         title:
           official15Decks.length > 0
-            ? `Lộ trình Toàn diện 15 Chủ đề B1 (${masterDeckIds.length} chặng)`
+            ? `Lộ trình Toàn diện ${official15Decks.length} Chủ đề B1 (${masterDeckIds.length} chặng)`
             : `Lộ trình Toàn diện B1 (${masterDeckIds.length} chặng)`,
         description:
-          'Bao trọn toàn bộ 15 chủ đề từ vựng cốt lõi cho kỳ thi VSTEP B1-B2-C1.',
+          official15Decks.length > 0
+            ? `Bao trọn toàn bộ ${official15Decks.length} chủ đề từ vựng cốt lõi cho kỳ thi VSTEP B1-B2-C1.`
+            : 'Bao trọn toàn bộ các chủ đề từ vựng cốt lõi cho kỳ thi VSTEP B1-B2-C1.',
         category: 'b1_core',
         badgeText: 'Trọng tâm B1',
         deckIds: masterDeckIds,

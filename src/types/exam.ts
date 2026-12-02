@@ -249,6 +249,7 @@ export interface UserExamAttempt {
   answers?: Record<number, string>;
   writingSubmission?: WritingSubmission;
   speakingSubmission?: SpeakingSubmission;
+  speakingAudioUploadFailed?: number[];
   aiWritingEvaluation?: any;
   aiSpeakingEvaluation?: any;
   aiDiagnosticReport?: any;

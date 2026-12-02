@@ -208,25 +208,31 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
 
   // Cloud Firestore Backup Status & Actions
   const [cloudStatus, setCloudStatus] = useState<B1VocabCloudSummary | null>(null);
+  const [isLoadingCloudStatus, setIsLoadingCloudStatus] = useState<boolean>(true);
   const [isBackingUpCloud, setIsBackingUpCloud] = useState<boolean>(false);
   const [cloudBackupSuccessMessage, setCloudBackupSuccessMessage] = useState<string | null>(null);
 
   // Auto-load status & auto-backup to Firestore on mount if never backed up
   useEffect(() => {
     let isMounted = true;
-    getB1VocabCloudStatus().then((status) => {
-      if (!isMounted) return;
-      setCloudStatus(status);
-      if (!status) {
-        // Automatically perform first-time backup to Firestore
-        backupAllB1VocabToFirestore(currentUserId).then((res) => {
-          if (!isMounted) return;
-          if (res.success) {
-            getB1VocabCloudStatus().then((s) => isMounted && setCloudStatus(s));
-          }
-        });
-      }
-    });
+    setIsLoadingCloudStatus(true);
+    getB1VocabCloudStatus()
+      .then((status) => {
+        if (!isMounted) return;
+        setCloudStatus(status);
+        if (!status) {
+          // Automatically perform first-time backup to Firestore
+          backupAllB1VocabToFirestore(currentUserId).then((res) => {
+            if (!isMounted) return;
+            if (res.success) {
+              getB1VocabCloudStatus().then((s) => isMounted && setCloudStatus(s));
+            }
+          });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingCloudStatus(false);
+      });
 
     fetchCommunityDecksFromCloud().then((commDecks) => {
       if (isMounted) setCloudCommunityDecks(commDecks);
@@ -764,6 +770,14 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     selectedDeckId && personalDecks.some((d) => d.id === selectedDeckId)
   );
 
+  const officialTopicDeckCount = useMemo(
+    () =>
+      adaptedSystemDecks.filter(
+        (d) => d.categoryType === '15_topics' || d.id.startsWith('deck_official_')
+      ).length,
+    [adaptedSystemDecks]
+  );
+
   return (
     <div className="space-y-6">
       {/* Real-time Cloud Database Backup Banner (Admin/Technical Only) */}
@@ -781,7 +795,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
                 </span>
               </div>
               <div className="text-[11px] sm:text-xs text-white/95 font-bold mt-0.5">
-                Toàn bộ 15 Chủ đề chính thức VSTEP B1 & bộ từ vựng cá nhân ({cloudStatus?.totalWords || '850+'} từ) được sao lưu trên database:{' '}
+                Toàn bộ {officialTopicDeckCount} Chủ đề chính thức VSTEP B1 &amp; {isSyncingCloudVocab ? '…' : personalDecks.length} bộ từ vựng cá nhân ({isLoadingCloudStatus || isSyncingCloudVocab ? '…' : allNormalizedItems.length} từ) được sao lưu trên database:{' '}
                 <span className="font-mono font-black text-[#FFC800]">
                   ai-studio-vsteptutor-6c9f7e6d-6d42-4864-9991-780c76d9f4dc
                 </span>
@@ -841,7 +855,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             }`}
           >
             <FolderHeart className="w-4 h-4" />
-            Bộ của tôi ({personalDecks.length})
+            Bộ của tôi ({isSyncingCloudVocab ? '…' : personalDecks.length})
           </button>
 
           <button

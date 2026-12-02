@@ -7,7 +7,7 @@ import {
   query,
   orderBy,
 } from 'firebase/firestore';
-import { ref as storageRef, uploadString, getDownloadURL } from 'firebase/storage';
+import { ref as storageRef, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import {
   db,
   storage,
@@ -28,9 +28,18 @@ import {
   getExpectedMcqCountForParts,
 } from '../types/exam';
 import { WritingTask, SAMPLE_B1_WRITING_TASKS } from '../types/writing';
-import { SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
+import { SpeakingSubmission, SpeakingTask, SAMPLE_VSTEP_SPEAKING_TASKS } from '../types/speaking';
 import { loadTest1Questions } from '../data/test1Loader';
 import { resolveAttemptWritingScore10 } from '../../shared/writingWordCap';
+import {
+  dataUrlToAudioBlob,
+  deletePendingSpeakingAudio,
+  getAudioExtensionFromMime,
+  getPendingSpeakingAudiosForAttempt,
+  getPendingSpeakingAudiosForUser,
+  savePendingSpeakingAudio,
+  SpeakingPartNumber,
+} from '../utils/speakingAudioQueueIdb';
 
 export interface CustomTestPayload {
   id: string;
@@ -581,12 +590,20 @@ export async function saveTestToFirestore(
   }
 }
 
+export interface SpeakingAudioUploadProgress {
+  partNumber: SpeakingPartNumber;
+  percent: number;
+  label: string;
+}
+
 export interface RecordAttemptResult {
   ok: boolean;
   savedToCloud: boolean;
   path?: string;
   errorCode?: string;
   errorMessage?: string;
+  updatedSpeakingSubmission?: SpeakingSubmission;
+  speakingAudioUploadFailed?: number[];
 }
 
 export interface PendingSubmissionQueueItem {
@@ -596,9 +613,14 @@ export interface PendingSubmissionQueueItem {
   queuedAt: number;
   retryCount: number;
   lastError?: string;
+  sessionId?: string;
+  claimDeclined?: boolean;
 }
 
 const PENDING_SUBMISSION_QUEUE_KEY = 'vstep_pending_submission_queue_v1';
+const PENDING_QUEUE_SESSION_ID_KEY = 'vstep_pending_queue_session_id_v1';
+const GUEST_CLAIM_MAX_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours
+const OTHER_UID_QUEUE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 /**
  * Builds a compact summary record (~300 bytes) for `users/{uid}.recentAttempts`.
@@ -637,35 +659,451 @@ export function buildLightweightAttemptSummary(attempt: UserExamAttempt): UserEx
 }
 
 /**
- * Uploads a Speaking Part base64 data URL to Firebase Storage and returns its permanent HTTPS download URL.
- * Returns null if upload fails or times out so submission still proceeds without base64 bloat in Firestore.
+ * Computes dynamic Speaking audio upload timeout based on Blob size:
+ * minimum 30s, +15s per MB, maximum 3 minutes (180s).
+ */
+export function computeSpeakingUploadTimeoutMs(sizeBytes: number): number {
+  const sizeMb = Math.max(0, sizeBytes) / (1024 * 1024);
+  const rawMs = 30_000 + sizeMb * 15_000;
+  return Math.min(180_000, Math.max(30_000, Math.round(rawMs)));
+}
+
+function uploadSpeakingBlobOnce(
+  userId: string,
+  attemptId: string,
+  partNum: SpeakingPartNumber,
+  blob: Blob,
+  mimeType: string,
+  onProgress?: (progress: SpeakingAudioUploadProgress) => void
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      reject(new Error('Thiết bị đang ngoại tuyến (offline).'));
+      return;
+    }
+
+    const safeUser = (userId || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeAttempt = (attemptId || `att_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const cleanMime = mimeType && mimeType.startsWith('audio/') ? mimeType : blob.type || 'audio/webm';
+    const ext = getAudioExtensionFromMime(cleanMime);
+    const audioRef = storageRef(
+      storage,
+      `vstep/speaking_recordings/${safeUser}/${safeAttempt}_part${partNum}.${ext}`
+    );
+
+    const timeoutMs = computeSpeakingUploadTimeoutMs(blob.size);
+    let settled = false;
+
+    onProgress?.({
+      partNumber: partNum,
+      percent: 0,
+      label: `Đang tải ghi âm Part ${partNum}… 0%`,
+    });
+
+    const uploadTask = uploadBytesResumable(audioRef, blob, {
+      contentType: cleanMime,
+    });
+
+    const timeoutHandle = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        uploadTask.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
+      reject(
+        new Error(
+          `Tải ghi âm Part ${partNum} quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`
+        )
+      );
+    }, timeoutMs);
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      fn();
+    };
+
+    uploadTask.on(
+      'state_changed',
+      (snapshot) => {
+        if (settled) return;
+        const pct =
+          snapshot.totalBytes > 0
+            ? Math.min(99, Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100))
+            : 0;
+        onProgress?.({
+          partNumber: partNum,
+          percent: pct,
+          label: `Đang tải ghi âm Part ${partNum}… ${pct}%`,
+        });
+      },
+      (err) => {
+        finish(() => reject(err));
+      },
+      async () => {
+        try {
+          const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+          finish(() => {
+            onProgress?.({
+              partNumber: partNum,
+              percent: 100,
+              label: `Đang tải ghi âm Part ${partNum}… 100%`,
+            });
+            resolve(downloadUrl);
+          });
+        } catch (urlErr) {
+          finish(() => reject(urlErr));
+        }
+      }
+    );
+  });
+}
+
+/**
+ * Uploads a Speaking audio Blob using `uploadBytesResumable` with size-based timeout
+ * (min 30s, +15s/MB, max 3 minutes) and 1 automatic retry on failure.
+ */
+async function uploadSpeakingAudioBlobToStorage(
+  userId: string,
+  attemptId: string,
+  partNum: SpeakingPartNumber,
+  blob: Blob,
+  mimeType: string,
+  onProgress?: (progress: SpeakingAudioUploadProgress) => void
+): Promise<{ url: string | null; error?: string }> {
+  let lastError = 'Lỗi tải lên không xác định';
+  for (let attemptIdx = 0; attemptIdx < 2; attemptIdx++) {
+    try {
+      const url = await uploadSpeakingBlobOnce(
+        userId,
+        attemptId,
+        partNum,
+        blob,
+        mimeType,
+        onProgress
+      );
+      return { url };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err || 'Upload failed');
+      console.warn(
+        `[Speaking Audio Storage Upload] Part ${partNum} attempt ${attemptIdx + 1}/2 failed:`,
+        err
+      );
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (attemptIdx === 0 && !isOffline) {
+        await new Promise((r) => setTimeout(r, 1200));
+      } else {
+        break;
+      }
+    }
+  }
+  return { url: null, error: lastError };
+}
+
+/**
+ * Converts a Speaking Part base64 data URL into a Blob and uploads via `uploadBytesResumable`.
+ * If upload still fails after 1 retry, persists the Blob safely in UID-scoped IndexedDB
+ * so the recording is never lost silently.
  */
 async function uploadSpeakingAudioDataUrlToStorage(
   userId: string,
   attemptId: string,
-  partNum: 1 | 2 | 3,
-  dataUrl: string
-): Promise<string | null> {
-  if (!dataUrl || !dataUrl.startsWith('data:audio')) return null;
+  testId: string,
+  partNum: SpeakingPartNumber,
+  dataUrl: string,
+  onProgress?: (progress: SpeakingAudioUploadProgress) => void
+): Promise<{ url: string | null; failed: boolean; error?: string }> {
+  if (!dataUrl || !dataUrl.startsWith('data:audio')) {
+    return { url: null, failed: false };
+  }
+
+  const decoded = dataUrlToAudioBlob(dataUrl);
+  if (!decoded) {
+    return {
+      url: null,
+      failed: true,
+      error: `Không thể giải mã dữ liệu ghi âm Part ${partNum}.`,
+    };
+  }
+
+  const uploadRes = await uploadSpeakingAudioBlobToStorage(
+    userId,
+    attemptId,
+    partNum,
+    decoded.blob,
+    decoded.mimeType,
+    onProgress
+  );
+
+  if (uploadRes.url) {
+    await deletePendingSpeakingAudio(userId, attemptId, partNum).catch(() => {});
+    return { url: uploadRes.url, failed: false };
+  }
+
+  await savePendingSpeakingAudio({
+    uid: userId,
+    attemptId,
+    testId,
+    partNumber: partNum,
+    blob: decoded.blob,
+    mimeType: decoded.mimeType,
+    lastError: uploadRes.error,
+  });
+
+  return { url: null, failed: true, error: uploadRes.error };
+}
+
+export interface RetryPendingSpeakingAudiosResult {
+  attempted: number;
+  uploaded: number;
+  failed: number;
+  updatedByAttempt: Record<
+    string,
+    {
+      uploadedUrls: Partial<Record<SpeakingPartNumber, string>>;
+      remainingFailedParts: number[];
+    }
+  >;
+}
+
+const activeSpeakingRetryUids = new Set<string>();
+
+function updateLocalAttemptSpeakingAudio(
+  userId: string,
+  attemptId: string,
+  uploadedUrls: Partial<Record<SpeakingPartNumber, string>>,
+  remainingFailedParts: number[]
+): void {
+  if (typeof window === 'undefined') return;
   try {
-    const safeUser = (userId || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeAttempt = (attemptId || `att_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const audioRef = storageRef(
-      storage,
-      `vstep/speaking_recordings/${safeUser}/${safeAttempt}_part${partNum}.webm`
-    );
+    const key = `langcert_attempts_${userId}`;
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        let changed = false;
+        const nextList = list.map((att: UserExamAttempt) => {
+          if (!att || att.attemptId !== attemptId) return att;
+          changed = true;
+          const prevSpk = att.speakingSubmission || {
+            part1Text: '',
+            part1WordCount: 0,
+            part2Text: '',
+            part2WordCount: 0,
+            part3Text: '',
+            part3WordCount: 0,
+          };
+          const nextSpk: SpeakingSubmission = {
+            ...prevSpk,
+            ...(uploadedUrls[1] ? { part1AudioUrl: uploadedUrls[1] } : {}),
+            ...(uploadedUrls[2] ? { part2AudioUrl: uploadedUrls[2] } : {}),
+            ...(uploadedUrls[3] ? { part3AudioUrl: uploadedUrls[3] } : {}),
+          };
+          return {
+            ...att,
+            speakingSubmission: nextSpk,
+            speakingAudioUploadFailed:
+              remainingFailedParts.length > 0 ? remainingFailedParts : [],
+          };
+        });
+        if (changed) {
+          safeWriteLocalStorageWithQuotaGuard(key, JSON.stringify(nextList));
+        }
+      }
+    }
+  } catch {
+    // Ignore local backup errors
+  }
 
-    const uploadTask = (async () => {
-      await uploadString(audioRef, dataUrl, 'data_url');
-      return await getDownloadURL(audioRef);
-    })();
+  // Also patch pending submission queue if this attempt is still waiting for Firestore write
+  try {
+    const queue = getPendingSubmissionQueue();
+    let queueChanged = false;
+    const nextQueue = queue.map((item) => {
+      if (item.attempt?.attemptId !== attemptId) return item;
+      queueChanged = true;
+      const prevSpk = item.attempt.speakingSubmission || {
+        part1Text: '',
+        part1WordCount: 0,
+        part2Text: '',
+        part2WordCount: 0,
+        part3Text: '',
+        part3WordCount: 0,
+      };
+      return {
+        ...item,
+        attempt: {
+          ...item.attempt,
+          speakingSubmission: {
+            ...prevSpk,
+            ...(uploadedUrls[1] ? { part1AudioUrl: uploadedUrls[1] } : {}),
+            ...(uploadedUrls[2] ? { part2AudioUrl: uploadedUrls[2] } : {}),
+            ...(uploadedUrls[3] ? { part3AudioUrl: uploadedUrls[3] } : {}),
+          },
+          speakingAudioUploadFailed:
+            remainingFailedParts.length > 0 ? remainingFailedParts : [],
+        },
+      };
+    });
+    if (queueChanged) {
+      safeWriteLocalStorageWithQuotaGuard(PENDING_SUBMISSION_QUEUE_KEY, JSON.stringify(nextQueue));
+    }
+  } catch {
+    // Ignore queue patch errors
+  }
+}
 
-    const timeoutTask = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000));
-    const url = await Promise.race([uploadTask, timeoutTask]);
-    return url;
-  } catch (err) {
-    console.warn(`[Speaking Audio Storage Upload] Part ${partNum} skipped:`, err);
-    return null;
+/**
+ * Retries uploading Speaking recordings saved in UID-scoped IndexedDB,
+ * updates `speakingSubmission.partXAudioUrl` and `speakingAudioUploadFailed` on the exact
+ * Firestore attempt document `users/{uid}/attempts/{attemptId}`, and removes uploaded records from IndexedDB.
+ */
+export async function retryPendingSpeakingAudiosForUser(
+  userId: string | null | undefined,
+  options?: {
+    attemptId?: string;
+    onProgress?: (progress: SpeakingAudioUploadProgress | null) => void;
+  }
+): Promise<RetryPendingSpeakingAudiosResult> {
+  const empty: RetryPendingSpeakingAudiosResult = {
+    attempted: 0,
+    uploaded: 0,
+    failed: 0,
+    updatedByAttempt: {},
+  };
+  if (!userId || userId === 'guest') return empty;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return empty;
+  if (activeSpeakingRetryUids.has(userId)) return empty;
+
+  activeSpeakingRetryUids.add(userId);
+  try {
+    const pendingRecords = options?.attemptId
+      ? await getPendingSpeakingAudiosForAttempt(userId, options.attemptId)
+      : await getPendingSpeakingAudiosForUser(userId);
+
+    if (pendingRecords.length === 0) return empty;
+
+    const grouped = new Map<string, typeof pendingRecords>();
+    for (const rec of pendingRecords) {
+      const list = grouped.get(rec.attemptId) || [];
+      list.push(rec);
+      grouped.set(rec.attemptId, list);
+    }
+
+    let attempted = 0;
+    let uploaded = 0;
+    let failed = 0;
+    const updatedByAttempt: RetryPendingSpeakingAudiosResult['updatedByAttempt'] = {};
+
+    for (const [attemptId, recs] of grouped.entries()) {
+      const uploadedUrls: Partial<Record<SpeakingPartNumber, string>> = {};
+      const succeededParts: SpeakingPartNumber[] = [];
+      const stillFailedParts: number[] = [];
+
+      for (const rec of recs) {
+        attempted += 1;
+        const res = await uploadSpeakingAudioBlobToStorage(
+          userId,
+          attemptId,
+          rec.partNumber,
+          rec.blob,
+          rec.mimeType,
+          (progress) => options?.onProgress?.(progress)
+        );
+        if (res.url) {
+          uploadedUrls[rec.partNumber] = res.url;
+          succeededParts.push(rec.partNumber);
+        } else {
+          failed += 1;
+          stillFailedParts.push(rec.partNumber);
+        }
+      }
+
+      if (succeededParts.length > 0) {
+        const attemptDocRef = doc(db, 'users', userId, 'attempts', attemptId);
+        let existingSpk: Record<string, any> = {};
+        let existingFailed: number[] = [];
+
+        try {
+          const snap = await getDoc(attemptDocRef);
+          if (snap.exists()) {
+            const data = snap.data() as UserExamAttempt;
+            if (data.speakingSubmission && typeof data.speakingSubmission === 'object') {
+              existingSpk = { ...data.speakingSubmission };
+            }
+            if (Array.isArray(data.speakingAudioUploadFailed)) {
+              existingFailed = data.speakingAudioUploadFailed.filter((n) => typeof n === 'number');
+            }
+          }
+        } catch {
+          // Proceed with merge patch even if read fails
+        }
+
+        const mergedFailedSet = new Set<number>([...existingFailed, ...stillFailedParts]);
+        for (const p of succeededParts) {
+          mergedFailedSet.delete(p);
+        }
+        const remainingFailedParts = Array.from(mergedFailedSet).sort((a, b) => a - b);
+
+        const nextSpk: Record<string, any> = {
+          ...existingSpk,
+          ...(uploadedUrls[1] ? { part1AudioUrl: uploadedUrls[1] } : {}),
+          ...(uploadedUrls[2] ? { part2AudioUrl: uploadedUrls[2] } : {}),
+          ...(uploadedUrls[3] ? { part3AudioUrl: uploadedUrls[3] } : {}),
+        };
+        delete nextSpk.part1AudioDataUrl;
+        delete nextSpk.part2AudioDataUrl;
+        delete nextSpk.part3AudioDataUrl;
+
+        const patchPayload = sanitizeForFirestore({
+          speakingSubmission: nextSpk,
+          speakingAudioUploadFailed: remainingFailedParts,
+        });
+
+        const writeRes = await safeSetDocDetailed(
+          attemptDocRef,
+          patchPayload,
+          { merge: true },
+          15000,
+          true
+        );
+
+        if (writeRes.ok) {
+          uploaded += succeededParts.length;
+          for (const p of succeededParts) {
+            await deletePendingSpeakingAudio(userId, attemptId, p).catch(() => {});
+          }
+          updateLocalAttemptSpeakingAudio(userId, attemptId, uploadedUrls, remainingFailedParts);
+          updatedByAttempt[attemptId] = {
+            uploadedUrls,
+            remainingFailedParts,
+          };
+        } else {
+          // Keep blobs in IndexedDB until Firestore document update succeeds
+          failed += succeededParts.length;
+          const allUnresolved = Array.from(
+            new Set<number>([...remainingFailedParts, ...succeededParts])
+          ).sort((a, b) => a - b);
+          updatedByAttempt[attemptId] = {
+            uploadedUrls: {},
+            remainingFailedParts: allUnresolved,
+          };
+        }
+      } else {
+        updatedByAttempt[attemptId] = {
+          uploadedUrls: {},
+          remainingFailedParts: Array.from(new Set(stillFailedParts)).sort((a, b) => a - b),
+        };
+      }
+    }
+
+    return { attempted, uploaded, failed, updatedByAttempt };
+  } finally {
+    options?.onProgress?.(null);
+    activeSpeakingRetryUids.delete(userId);
   }
 }
 
@@ -772,8 +1210,51 @@ export function safeWriteLocalStorageWithQuotaGuard(key: string, valueStr: strin
 }
 
 /**
- * Pending Submission Queue (localStorage) — guarantees zero lost exam submissions on network/auth/server failure.
+ * Pending Submission Queue (localStorage) — guarantees zero lost exam submissions on network/auth/server failure,
+ * while strictly isolating accounts on shared devices.
  */
+function getCurrentBrowserSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    let existing = sessionStorage.getItem(PENDING_QUEUE_SESSION_ID_KEY);
+    if (!existing) {
+      existing = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(PENDING_QUEUE_SESSION_ID_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return '';
+  }
+}
+
+export function isGuestPendingQueueItem(item: PendingSubmissionQueueItem | null | undefined): boolean {
+  if (!item) return false;
+  const uid = String(item.userId || '').trim();
+  return !uid || uid === 'guest';
+}
+
+/**
+ * Checks the first 2 eligibility rules for claiming a queued guest submission into the signed-in account:
+ * 1) queued in the exact same browser session (marked via sessionStorage);
+ * 2) within 2 hours of queueing (and not already declined by the user).
+ * Rule 3 is explicit confirmation from the user in the UI modal.
+ */
+export function isGuestQueueItemEligibleForClaim(
+  item: PendingSubmissionQueueItem,
+  now: number = Date.now()
+): boolean {
+  if (!isGuestPendingQueueItem(item)) return false;
+  if (item.claimDeclined) return false;
+  const currentSessionId = getCurrentBrowserSessionId();
+  if (!currentSessionId || !item.sessionId || item.sessionId !== currentSessionId) {
+    return false;
+  }
+  const queuedTs = Number(item.queuedAt || item.attempt?.completedAt || 0);
+  if (!Number.isFinite(queuedTs) || queuedTs <= 0) return false;
+  const ageMs = now - queuedTs;
+  return ageMs >= 0 && ageMs <= GUEST_CLAIM_MAX_AGE_MS;
+}
+
 export function getPendingSubmissionQueue(): PendingSubmissionQueueItem[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -786,6 +1267,11 @@ export function getPendingSubmissionQueue(): PendingSubmissionQueueItem[] {
   }
 }
 
+function savePendingSubmissionQueue(items: PendingSubmissionQueueItem[]): void {
+  if (typeof window === 'undefined') return;
+  safeWriteLocalStorageWithQuotaGuard(PENDING_SUBMISSION_QUEUE_KEY, JSON.stringify(items));
+}
+
 export function enqueuePendingSubmission(
   userId: string,
   attempt: UserExamAttempt,
@@ -796,19 +1282,22 @@ export function enqueuePendingSubmission(
   try {
     const queue = getPendingSubmissionQueue();
     const existing = queue.find((item) => item.attempt?.attemptId === attempt.attemptId);
+    const currentSessionId = getCurrentBrowserSessionId();
     const nextItem: PendingSubmissionQueueItem = {
-      userId,
+      userId: userId || 'guest',
       attempt: trimAttemptForFirestore(attempt),
       guestInfo,
       queuedAt: existing?.queuedAt || Date.now(),
       retryCount: (existing?.retryCount || 0) + 1,
       lastError,
+      sessionId: existing?.sessionId || currentSessionId || undefined,
+      ...(existing?.claimDeclined ? { claimDeclined: true } : {}),
     };
     const updated = [
       nextItem,
       ...queue.filter((item) => item.attempt?.attemptId !== attempt.attemptId),
     ].slice(0, 30);
-    safeWriteLocalStorageWithQuotaGuard(PENDING_SUBMISSION_QUEUE_KEY, JSON.stringify(updated));
+    savePendingSubmissionQueue(updated);
   } catch (err) {
     console.error('[Pending Queue] Failed to enqueue submission:', err);
   }
@@ -827,32 +1316,205 @@ export function removePendingSubmission(attemptId: string): void {
   }
 }
 
+export interface FlushPendingSubmissionResult {
+  synced: number;
+  syncedGuestBackground: number;
+  remaining: number;
+  prunedExpired: number;
+  claimableGuestItems: PendingSubmissionQueueItem[];
+}
+
+let activePendingFlushInFlight = false;
+
 /**
- * Flushes all queued submissions in localStorage back to Cloud Firestore (called on app boot, online event, and login).
+ * Flushes queued submissions safely on shared machines:
+ * - Only uploads authenticated items whose `userId === activeUid`.
+ * - Items belonging to a different `uid` are NEVER attempted with the current account;
+ *   they are retained for up to 7 days and pruned once expired.
+ * - Guest items queued in the SAME browser session (sessionStorage) within 2 hours while a user is signed in
+ *   are returned in `claimableGuestItems` so the UI asks explicit user confirmation before assigning them.
+ * - All other guest items (different session, >2h old, declined, or when logged out) are uploaded strictly to `guest_submissions`.
  */
 export async function flushPendingSubmissionQueue(
   activeUid?: string | null
-): Promise<{ synced: number; remaining: number }> {
+): Promise<FlushPendingSubmissionResult> {
+  const emptyResult: FlushPendingSubmissionResult = {
+    synced: 0,
+    syncedGuestBackground: 0,
+    remaining: getPendingSubmissionQueue().length,
+    prunedExpired: 0,
+    claimableGuestItems: [],
+  };
+  if (typeof window === 'undefined') return emptyResult;
+  if (activePendingFlushInFlight) return emptyResult;
+
+  activePendingFlushInFlight = true;
+  try {
+    const now = Date.now();
+    const isAuthenticated = Boolean(activeUid && activeUid !== 'guest');
+    const normalizedActiveUid = isAuthenticated ? String(activeUid) : '';
+
+    // 1. Prune expired items belonging to OTHER accounts (> 7 days). Never prune the active user's own items.
+    const initialQueue = getPendingSubmissionQueue();
+    if (initialQueue.length === 0) {
+      return {
+        synced: 0,
+        syncedGuestBackground: 0,
+        remaining: 0,
+        prunedExpired: 0,
+        claimableGuestItems: [],
+      };
+    }
+
+    let prunedExpired = 0;
+    const retainedQueue = initialQueue.filter((item) => {
+      if (!item || !item.attempt?.attemptId) {
+        prunedExpired += 1;
+        return false;
+      }
+      if (isGuestPendingQueueItem(item)) return true;
+      if (isAuthenticated && item.userId === normalizedActiveUid) return true;
+      // Different authenticated uid: keep up to 7 days, then delete
+      const queuedTs = Number(item.queuedAt || item.attempt?.completedAt || 0);
+      if (queuedTs > 0 && now - queuedTs > OTHER_UID_QUEUE_MAX_AGE_MS) {
+        prunedExpired += 1;
+        return false;
+      }
+      return true;
+    });
+
+    if (prunedExpired > 0) {
+      savePendingSubmissionQueue(retainedQueue);
+    }
+
+    // Collect eligible guest items for explicit user confirmation even if currently offline
+    const claimableGuestItems: PendingSubmissionQueueItem[] = isAuthenticated
+      ? retainedQueue.filter((item) => isGuestQueueItemEligibleForClaim(item, now))
+      : [];
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return {
+        synced: 0,
+        syncedGuestBackground: 0,
+        remaining: retainedQueue.length,
+        prunedExpired,
+        claimableGuestItems,
+      };
+    }
+
+    let synced = 0;
+    let syncedGuestBackground = 0;
+
+    for (const item of retainedQueue) {
+      if (isGuestPendingQueueItem(item)) {
+        if (isAuthenticated && isGuestQueueItemEligibleForClaim(item, now)) {
+          // Wait for explicit user confirmation in the UI modal before saving
+          continue;
+        }
+        // Not eligible for claim (or currently signed out): send via guest_submissions flow
+        const res = await recordUserAttempt('guest', item.attempt, item.guestInfo);
+        if (res.savedToCloud) {
+          removePendingSubmission(item.attempt.attemptId);
+          if (isAuthenticated) {
+            syncedGuestBackground += 1;
+          } else {
+            synced += 1;
+          }
+        }
+        continue;
+      }
+
+      // Authenticated item: ONLY flush if userId matches the currently signed-in account
+      if (!isAuthenticated || item.userId !== normalizedActiveUid) {
+        continue;
+      }
+
+      const res = await recordUserAttempt(normalizedActiveUid, item.attempt, item.guestInfo);
+      if (res.savedToCloud) {
+        removePendingSubmission(item.attempt.attemptId);
+        synced += 1;
+      }
+    }
+
+    const remaining = getPendingSubmissionQueue().length;
+    return {
+      synced,
+      syncedGuestBackground,
+      remaining,
+      prunedExpired,
+      claimableGuestItems,
+    };
+  } finally {
+    activePendingFlushInFlight = false;
+  }
+}
+
+/**
+ * Resolves a pending guest submission after the signed-in user responds to the confirmation modal:
+ * - `'claim'`: re-verifies same session + <= 2h, then saves under `activeUid` (`users/{uid}/attempts/{attemptId}`).
+ * - `'keep_guest'`: sends via `guest_submissions` flow and clears claim eligibility so it never re-prompts.
+ */
+export async function resolvePendingGuestSubmissionClaim(
+  attemptId: string,
+  decision: 'claim' | 'keep_guest',
+  activeUid?: string | null
+): Promise<{
+  ok: boolean;
+  savedToCloud: boolean;
+  decision: 'claim' | 'keep_guest';
+  errorMessage?: string;
+}> {
   const queue = getPendingSubmissionQueue();
-  if (queue.length === 0) return { synced: 0, remaining: 0 };
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { synced: 0, remaining: queue.length };
+  const item = queue.find((q) => q.attempt?.attemptId === attemptId);
+  if (!item) {
+    return { ok: true, savedToCloud: false, decision };
   }
 
-  let synced = 0;
-  for (const item of queue) {
-    const targetUid =
-      activeUid && activeUid !== 'guest' && (!item.userId || item.userId === 'guest')
-        ? activeUid
-        : item.userId;
-    const res = await recordUserAttempt(targetUid, item.attempt, item.guestInfo);
+  const now = Date.now();
+  const canClaim =
+    decision === 'claim' &&
+    Boolean(activeUid && activeUid !== 'guest') &&
+    isGuestQueueItemEligibleForClaim(item, now);
+
+  if (canClaim && activeUid) {
+    const res = await recordUserAttempt(activeUid, item.attempt, item.guestInfo);
     if (res.savedToCloud) {
-      removePendingSubmission(item.attempt.attemptId);
-      synced += 1;
+      removePendingSubmission(attemptId);
+      return { ok: true, savedToCloud: true, decision: 'claim' };
     }
+    // Still offline or transient error: bind to activeUid in queue so it won't be lost and auto-syncs later
+    const latestQueue = getPendingSubmissionQueue().map((q) =>
+      q.attempt?.attemptId === attemptId ? { ...q, userId: activeUid } : q
+    );
+    savePendingSubmissionQueue(latestQueue);
+    return {
+      ok: false,
+      savedToCloud: false,
+      decision: 'claim',
+      errorMessage: res.errorMessage,
+    };
   }
-  const remaining = getPendingSubmissionQueue().length;
-  return { synced, remaining };
+
+  // Declined (or no longer eligible for claim): route strictly to guest_submissions
+  const res = await recordUserAttempt('guest', item.attempt, item.guestInfo);
+  if (res.savedToCloud) {
+    removePendingSubmission(attemptId);
+    return { ok: true, savedToCloud: true, decision: 'keep_guest' };
+  }
+
+  // Offline fallback: mark claimDeclined so modal won't re-prompt and next flush sends to guest_submissions
+  const latestQueue = getPendingSubmissionQueue().map((q) =>
+    q.attempt?.attemptId === attemptId
+      ? { ...q, userId: 'guest', claimDeclined: true, sessionId: undefined }
+      : q
+  );
+  savePendingSubmissionQueue(latestQueue);
+  return {
+    ok: false,
+    savedToCloud: false,
+    decision: 'keep_guest',
+    errorMessage: res.errorMessage,
+  };
 }
 
 const FULL_VSTEP_12_PARTS = [
@@ -1007,31 +1669,65 @@ export function summarizeAttemptsForMockAndPractice(
 export async function recordUserAttempt(
   userId: string,
   attempt: UserExamAttempt,
-  guestInfo?: { name?: string; email?: string; phone?: string }
+  guestInfo?: { name?: string; email?: string; phone?: string },
+  options?: {
+    onSpeakingUploadProgress?: (progress: SpeakingAudioUploadProgress | null) => void;
+  }
 ): Promise<RecordAttemptResult> {
   const isGuest = !userId || userId === 'guest';
   const effectiveUserId = isGuest ? 'guest' : userId;
 
-  // 1. Upload any recorded Speaking base64 audio to Firebase Storage first so Firestore only gets clean URLs
+  // 1. Upload any recorded Speaking audio Blobs via uploadBytesResumable (sequential for mobile stability + live progress)
   let attemptWithUploadedAudio: UserExamAttempt = attempt;
+  const failedSpeakingPartsSet = new Set<number>(
+    Array.isArray(attempt.speakingAudioUploadFailed)
+      ? attempt.speakingAudioUploadFailed.filter((n) => typeof n === 'number')
+      : []
+  );
+
   if (attempt.speakingSubmission && !isGuest) {
     const spk = { ...attempt.speakingSubmission };
-    const [p1Url, p2Url, p3Url] = await Promise.all([
-      spk.part1AudioDataUrl
-        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 1, spk.part1AudioDataUrl)
-        : Promise.resolve(null),
-      spk.part2AudioDataUrl
-        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 2, spk.part2AudioDataUrl)
-        : Promise.resolve(null),
-      spk.part3AudioDataUrl
-        ? uploadSpeakingAudioDataUrlToStorage(effectiveUserId, attempt.attemptId, 3, spk.part3AudioDataUrl)
-        : Promise.resolve(null),
-    ]);
-    if (p1Url) spk.part1AudioUrl = p1Url;
-    if (p2Url) spk.part2AudioUrl = p2Url;
-    if (p3Url) spk.part3AudioUrl = p3Url;
-    attemptWithUploadedAudio = { ...attempt, speakingSubmission: spk };
+    const partEntries: Array<{
+      partNum: SpeakingPartNumber;
+      dataUrl?: string;
+      urlKey: 'part1AudioUrl' | 'part2AudioUrl' | 'part3AudioUrl';
+    }> = [
+      { partNum: 1, dataUrl: spk.part1AudioDataUrl, urlKey: 'part1AudioUrl' },
+      { partNum: 2, dataUrl: spk.part2AudioDataUrl, urlKey: 'part2AudioUrl' },
+      { partNum: 3, dataUrl: spk.part3AudioDataUrl, urlKey: 'part3AudioUrl' },
+    ];
+
+    try {
+      for (const entry of partEntries) {
+        if (!entry.dataUrl || !entry.dataUrl.startsWith('data:audio')) continue;
+        const uploadRes = await uploadSpeakingAudioDataUrlToStorage(
+          effectiveUserId,
+          attempt.attemptId,
+          attempt.testId,
+          entry.partNum,
+          entry.dataUrl,
+          (progress) => options?.onSpeakingUploadProgress?.(progress)
+        );
+        if (uploadRes.url) {
+          spk[entry.urlKey] = uploadRes.url;
+          failedSpeakingPartsSet.delete(entry.partNum);
+        } else if (uploadRes.failed) {
+          failedSpeakingPartsSet.add(entry.partNum);
+        }
+      }
+    } finally {
+      options?.onSpeakingUploadProgress?.(null);
+    }
+
+    const failedParts = Array.from(failedSpeakingPartsSet).sort((a, b) => a - b);
+    attemptWithUploadedAudio = {
+      ...attempt,
+      speakingSubmission: spk,
+      ...(failedParts.length > 0 ? { speakingAudioUploadFailed: failedParts } : {}),
+    };
   }
+
+  const speakingAudioUploadFailed = Array.from(failedSpeakingPartsSet).sort((a, b) => a - b);
 
   // 2. Always strip base64 audio & enforce <900KB JSON size before persistence
   const safePayload = trimAttemptForFirestore(attemptWithUploadedAudio);
@@ -1059,6 +1755,8 @@ export async function recordUserAttempt(
       savedToCloud: false,
       errorCode: 'write-disabled',
       errorMessage: 'Không thể ghi lên cơ sở dữ liệu lúc này.',
+      updatedSpeakingSubmission: safePayload.speakingSubmission,
+      speakingAudioUploadFailed,
     };
   }
 
@@ -1094,11 +1792,19 @@ export async function recordUserAttempt(
         path: guestRes.path,
         errorCode: guestRes.errorCode,
         errorMessage: guestRes.errorMessage || 'Chưa lưu được bài khách lên hệ thống.',
+        updatedSpeakingSubmission: safePayload.speakingSubmission,
+        speakingAudioUploadFailed,
       };
     }
 
     removePendingSubmission(attempt.attemptId);
-    return { ok: true, savedToCloud: true, path: guestRes.path };
+    return {
+      ok: true,
+      savedToCloud: true,
+      path: guestRes.path,
+      updatedSpeakingSubmission: safePayload.speakingSubmission,
+      speakingAudioUploadFailed,
+    };
   }
 
   // 5. Authenticated Student Path: Save FULL attempt to `users/{userId}/attempts/{attemptId}`
@@ -1113,6 +1819,8 @@ export async function recordUserAttempt(
       path: attemptRes.path,
       errorCode: attemptRes.errorCode,
       errorMessage: attemptRes.errorMessage || 'Chưa lưu được bài thi lên Cloud Firestore.',
+      updatedSpeakingSubmission: safePayload.speakingSubmission,
+      speakingAudioUploadFailed,
     };
   }
 
@@ -1301,7 +2009,13 @@ export async function recordUserAttempt(
     console.error(`[Firestore User Summary Error] users/${userId}:`, err);
   }
 
-  return { ok: true, savedToCloud: true, path: attemptRes.path };
+  return {
+    ok: true,
+    savedToCloud: true,
+    path: attemptRes.path,
+    updatedSpeakingSubmission: safePayload.speakingSubmission,
+    speakingAudioUploadFailed,
+  };
 }
 
 /**
@@ -1431,27 +2145,28 @@ export async function backfillLeaderboardFromExistingUsers(): Promise<{
 }
 
 /**
- * Automatically migrates any guest attempts, pending queued attempts, or unsynced offline submissions
- * to Cloud Firestore whenever a student logs in or opens the app.
+ * Syncs the signed-in user's OWN local attempts (`langcert_attempts_${userId}`) to Cloud Firestore.
+ * NEVER auto-merges `langcert_attempts_guest` (shared-device isolation) and leaves queued items in
+ * `vstep_pending_submission_queue_v1` to `flushPendingSubmissionQueue` so the user gets explicit sync feedback.
  */
 export async function syncLocalAttemptsToFirestore(userId: string): Promise<number> {
   if (!userId || userId === 'guest' || !canWriteToFirestore()) return 0;
   let count = 0;
   try {
-    // 1. Flush explicit pending submission queue first
-    const queueFlush = await flushPendingSubmissionQueue(userId);
-    count += queueFlush.synced;
-
     const userKey = `langcert_attempts_${userId}`;
-    const guestKey = 'langcert_attempts_guest';
     const localUserRaw = localStorage.getItem(userKey);
-    const guestRaw = localStorage.getItem(guestKey);
-
     const userList: UserExamAttempt[] = localUserRaw ? JSON.parse(localUserRaw) : [];
-    const guestList: UserExamAttempt[] = guestRaw ? JSON.parse(guestRaw) : [];
 
-    const allLocal = [...userList, ...guestList];
-    if (allLocal.length === 0) return count;
+    // Exclude attempts still sitting in the explicit pending queue so App.tsx flushes & announces them
+    const queuedAttemptIds = new Set<string>(
+      getPendingSubmissionQueue()
+        .map((q) => q.attempt?.attemptId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
+    const eligibleLocal = userList.filter(
+      (att) => att && att.attemptId && !queuedAttemptIds.has(att.attemptId)
+    );
+    if (eligibleLocal.length === 0) return count;
 
     // Check remote attempts
     const attSnap = await getDocs(collection(db, 'users', userId, 'attempts'));
@@ -1462,7 +2177,7 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
       remoteAttempts.push(d.data() as UserExamAttempt);
     });
 
-    for (const att of allLocal) {
+    for (const att of eligibleLocal) {
       if (att && att.attemptId && !remoteIds.has(att.attemptId)) {
         const safePayload = trimAttemptForFirestore(att);
         const res = await safeSetDocDetailed(
@@ -1478,15 +2193,6 @@ export async function syncLocalAttemptsToFirestore(userId: string): Promise<numb
           count++;
         }
       }
-    }
-
-    if (guestList.length > 0) {
-      const mergedLocal = [
-        ...userList,
-        ...guestList.filter((g) => !userList.some((u) => u.attemptId === g.attemptId)),
-      ];
-      safeWriteLocalStorageWithQuotaGuard(userKey, JSON.stringify(mergedLocal));
-      localStorage.removeItem(guestKey);
     }
 
     if (remoteAttempts.length > 0) {

@@ -56,6 +56,7 @@ import {
 } from '../services/vocabCloudService';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 type UserPassageHighlight = ExamUserHighlight;
 
@@ -403,7 +404,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
         isSavedSrs: false,
       });
 
-      fetch('/api/ai/quick-vocab-lookup', {
+      aiFetch('/api/ai/quick-vocab-lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -721,7 +722,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
     if (!text.trim() || (liveTranslations[key] && !liveTranslations[key].startsWith('⚠️ '))) return;
     try {
       setLoadingTransKey(key);
-      const res = await fetch('/api/ai/translate', {
+      const res = await aiFetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -750,6 +751,7 @@ export const QuestionStage: React.FC<QuestionStageProps> = ({
       setLiveTranslations((prev) => ({
         ...prev,
         [key]: `⚠️ ${formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch lúc này.',

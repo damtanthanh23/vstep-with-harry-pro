@@ -46,6 +46,7 @@ import {
   ComputedStreakStatus,
 } from '../../services/streakService';
 import { loadUserVocabState } from '../../services/vocabStorageService';
+import { OFFICIAL_15_B1_TOPICS } from '../../data/b1Official15TopicsData';
 import {
   getMistakeRecords,
   MISTAKES_UPDATED_EVENT,
@@ -267,6 +268,14 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
     Boolean(currentUser?.uid && currentUser.uid !== 'guest')
   );
   const [showSkillAnalytics, setShowSkillAnalytics] = useState<boolean>(true);
+  const officialVocabCounts = useMemo(() => {
+    const topicCount = OFFICIAL_15_B1_TOPICS.length;
+    const wordCount = OFFICIAL_15_B1_TOPICS.reduce(
+      (sum, topic) => sum + (Array.isArray(topic.words) ? topic.words.length : 0),
+      0
+    );
+    return { topicCount, wordCount };
+  }, []);
 
   useEffect(() => {
     const uid = currentUser?.uid || 'guest';
@@ -1184,7 +1193,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
                       ? `Bạn có ${dueSrsCount} từ vựng đã đến lịch lặp lại ngắt quãng (SRS) hôm nay.`
                       : enrolledSrsCount > 0
                       ? `Tuyệt vời! Bạn đã ôn hết toàn bộ ${enrolledSrsCount} từ vựng đến hạn hôm nay.`
-                      : 'Khởi động kho 450+ từ vựng B1-B2 theo 15 chủ đề để nạp vào lịch SRS.'}
+                      : `Khởi động kho ${officialVocabCounts.wordCount} từ vựng B1-B2 theo ${officialVocabCounts.topicCount} chủ đề để nạp vào lịch SRS.`}
                   </p>
                 </div>
                 <button

@@ -113,10 +113,15 @@ import {
   fetchPracticeAuditLogs,
   flushPendingSubmissionQueue,
   getPendingSubmissionQueue,
+  resolvePendingGuestSubmissionClaim,
+  retryPendingSpeakingAudiosForUser,
+  PendingSubmissionQueueItem,
   RecordAttemptResult,
+  SpeakingAudioUploadProgress,
   isEligibleFullMockExamAttempt,
   computeAttemptVstepBand,
 } from './services/examService';
+import { getPendingSpeakingAudiosForAttempt } from './utils/speakingAudioQueueIdb';
 import { waitForAuthReady, FIRESTORE_ERROR_EVENT } from './firebase';
 import { getPartRelativeNumber } from './types/exam';
 import { FeedbackModal, FeedbackContextData } from './components/FeedbackModal';
@@ -444,6 +449,13 @@ export default function App() {
   // Explicit Cloud Submission Persistence Status & Error Toast
   const [submissionSaveStatus, setSubmissionSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [submissionSaveError, setSubmissionSaveError] = useState<string | null>(null);
+  const [speakingUploadProgress, setSpeakingUploadProgress] = useState<SpeakingAudioUploadProgress | null>(null);
+  const [speakingAudioUploadFailed, setSpeakingAudioUploadFailed] = useState<number[]>([]);
+  const [isRetryingSpeakingAudio, setIsRetryingSpeakingAudio] = useState<boolean>(false);
+  const activeAttemptIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeAttemptIdRef.current = activeAttemptId;
+  }, [activeAttemptId]);
   const lastSubmissionPayloadRef = useRef<{
     attempt: UserExamAttempt;
     guestInfo?: { name?: string; email?: string };
@@ -453,6 +465,8 @@ export default function App() {
     message: string;
     type: 'error' | 'success' | 'info';
   } | null>(null);
+  const [pendingGuestClaimItems, setPendingGuestClaimItems] = useState<PendingSubmissionQueueItem[]>([]);
+  const [isResolvingGuestClaim, setIsResolvingGuestClaim] = useState<boolean>(false);
 
   // Strict Fullscreen & Tab-Switch Proctoring State
   const [strictExamMode, setStrictExamMode] = useState<boolean>(true);
@@ -920,17 +934,46 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [firestoreToast]);
 
-  // Auto-flush any locally queued unsynced exam submissions on boot, auth login, and network reconnect
+  // Auto-flush any locally queued unsynced exam submissions & failed Speaking audio recordings on boot, auth login, and network reconnect
   useEffect(() => {
     const runQueueFlush = async () => {
       const queued = getPendingSubmissionQueue();
-      if (queued.length === 0) return;
-      const res = await flushPendingSubmissionQueue(currentUser?.uid);
-      if (res.synced > 0) {
-        setFirestoreToast({
-          type: 'success',
-          message: `Đã tự động đồng bộ ${res.synced} bài nộp đang chờ lên Cloud thành công.`,
-        });
+      if (queued.length > 0) {
+        const res = await flushPendingSubmissionQueue(currentUser?.uid);
+        if (res.synced > 0) {
+          setFirestoreToast({
+            type: 'success',
+            message: `Đã gửi ${res.synced} bài nộp chưa gửi được trước đó`,
+          });
+        }
+        if (currentUser?.uid && res.claimableGuestItems.length > 0) {
+          setPendingGuestClaimItems(res.claimableGuestItems);
+        } else if (!currentUser?.uid) {
+          setPendingGuestClaimItems([]);
+        }
+      } else {
+        setPendingGuestClaimItems([]);
+      }
+
+      if (currentUser?.uid) {
+        const audioRes = await retryPendingSpeakingAudiosForUser(currentUser.uid);
+        if (audioRes.uploaded > 0) {
+          const currentActiveId = activeAttemptIdRef.current;
+          if (currentActiveId && audioRes.updatedByAttempt[currentActiveId]) {
+            const patch = audioRes.updatedByAttempt[currentActiveId];
+            setSpeakingSubmission((prev) => ({
+              ...prev,
+              ...(patch.uploadedUrls[1] ? { part1AudioUrl: patch.uploadedUrls[1] } : {}),
+              ...(patch.uploadedUrls[2] ? { part2AudioUrl: patch.uploadedUrls[2] } : {}),
+              ...(patch.uploadedUrls[3] ? { part3AudioUrl: patch.uploadedUrls[3] } : {}),
+            }));
+            setSpeakingAudioUploadFailed(patch.remainingFailedParts);
+          }
+          setFirestoreToast({
+            type: 'success',
+            message: `Đã tự động tải lên ${audioRes.uploaded} file ghi âm Speaking đang chờ và cập nhật vào bài làm.`,
+          });
+        }
       }
     };
 
@@ -943,6 +986,45 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
     };
   }, [currentUser?.uid]);
+
+  const handleResolveGuestClaimDecision = useCallback(
+    async (decision: 'claim' | 'keep_guest') => {
+      const targetItem = pendingGuestClaimItems[0];
+      if (!targetItem || isResolvingGuestClaim) return;
+
+      setIsResolvingGuestClaim(true);
+      try {
+        const res = await resolvePendingGuestSubmissionClaim(
+          targetItem.attempt.attemptId,
+          decision,
+          currentUser?.uid
+        );
+        setPendingGuestClaimItems((prev) =>
+          prev.filter((item) => item.attempt.attemptId !== targetItem.attempt.attemptId)
+        );
+        if (res.savedToCloud) {
+          setFirestoreToast({
+            type: 'success',
+            message:
+              res.decision === 'claim'
+                ? 'Đã gửi 1 bài nộp chưa gửi được trước đó'
+                : 'Đã gửi bài thi làm khi chưa đăng nhập ở chế độ khách.',
+          });
+        } else if (res.errorMessage) {
+          setFirestoreToast({
+            type: 'info',
+            message:
+              res.decision === 'claim'
+                ? 'Chưa có mạng — bài thi đã được gắn vào tài khoản của bạn và sẽ tự gửi lại khi có mạng.'
+                : 'Chưa có mạng — bài thi sẽ tự gửi ở chế độ khách khi có mạng.',
+          });
+        }
+      } finally {
+        setIsResolvingGuestClaim(false);
+      }
+    },
+    [pendingGuestClaimItems, isResolvingGuestClaim, currentUser?.uid]
+  );
 
   // Keep a mutable ref of rapidly changing timer/navigation state so auto-save never re-triggers on 1-second clock ticks
   const liveSessionMetricsRef = useRef({
@@ -2143,6 +2225,23 @@ export default function App() {
       }
     );
     setSpeakingSubmission(attempt.speakingSubmission || EMPTY_SPEAKING_SUBMISSION);
+    const initialFailedParts = Array.isArray(attempt.speakingAudioUploadFailed)
+      ? attempt.speakingAudioUploadFailed.filter((n) => typeof n === 'number')
+      : [];
+    setSpeakingAudioUploadFailed(initialFailedParts);
+    setSpeakingUploadProgress(null);
+    if (currentUser?.uid && attempt.attemptId) {
+      getPendingSpeakingAudiosForAttempt(currentUser.uid, attempt.attemptId)
+        .then((pending) => {
+          if (pending.length > 0 && activeAttemptIdRef.current === attempt.attemptId) {
+            const merged = Array.from(
+              new Set<number>([...initialFailedParts, ...pending.map((p) => p.partNumber)])
+            ).sort((a, b) => a - b);
+            setSpeakingAudioUploadFailed(merged);
+          }
+        })
+        .catch(() => {});
+    }
     if (attempt.selectedParts && attempt.selectedParts.length > 0) {
       setSelectedPartsForSession(attempt.selectedParts);
     } else {
@@ -2167,6 +2266,8 @@ export default function App() {
     setActiveSpeakingAiEval(undefined);
     setActiveAiDiagnostic(null);
     setActiveTeacherFeedback(undefined);
+    setSpeakingUploadProgress(null);
+    setSpeakingAudioUploadFailed([]);
     setTabSwitchCount(0);
     setIsTabWarningModalOpen(false);
     if (examMode === 'exam' && strictExamMode) {
@@ -2865,6 +2966,8 @@ export default function App() {
     // Show Results screen immediately with explicit "Đang lưu bài lên hệ thống..." status
     setSubmissionSaveStatus('saving');
     setSubmissionSaveError(null);
+    setSpeakingUploadProgress(null);
+    setSpeakingAudioUploadFailed([]);
     setCurrentScreen('results');
     clearSessionLocalAudioOverrides();
 
@@ -2882,14 +2985,38 @@ export default function App() {
       const saveResult: RecordAttemptResult = await recordUserAttempt(
         effectiveUid,
         attempt,
-        guestInfo
+        guestInfo,
+        {
+          onSpeakingUploadProgress: (progress) => setSpeakingUploadProgress(progress),
+        }
       );
+
+      setSpeakingUploadProgress(null);
+      if (saveResult.updatedSpeakingSubmission) {
+        const upSpk = saveResult.updatedSpeakingSubmission;
+        setSpeakingSubmission((prev) => ({
+          ...prev,
+          ...(upSpk.part1AudioUrl ? { part1AudioUrl: upSpk.part1AudioUrl } : {}),
+          ...(upSpk.part2AudioUrl ? { part2AudioUrl: upSpk.part2AudioUrl } : {}),
+          ...(upSpk.part3AudioUrl ? { part3AudioUrl: upSpk.part3AudioUrl } : {}),
+        }));
+      }
+      const failedParts = Array.isArray(saveResult.speakingAudioUploadFailed)
+        ? saveResult.speakingAudioUploadFailed
+        : [];
+      setSpeakingAudioUploadFailed(failedParts);
 
       if (saveResult.savedToCloud) {
         setSubmissionSaveStatus('saved');
         setSubmissionSaveError(null);
         // ONLY clear in-progress drafts AFTER Firestore confirms write success!
         clearSubmittedTestDrafts(effectiveUid, selectedTestId);
+        if (failedParts.length > 0) {
+          setFirestoreToast({
+            type: 'error',
+            message: `Ghi âm Speaking (${failedParts.map((p) => `Part ${p}`).join(', ')}) chưa tải lên được và đã lưu tạm trên máy. Hãy bấm "Tải lại ghi âm".`,
+          });
+        }
       } else {
         // Keep drafts intact so student never loses work!
         setSubmissionSaveStatus('error');
@@ -2904,6 +3031,7 @@ export default function App() {
       }
     } catch (err) {
       console.error('[App] Unexpected error in submitExamAndSave:', err);
+      setSpeakingUploadProgress(null);
       setSubmissionSaveStatus('error');
       const errMsg = err instanceof Error ? err.message : String(err);
       setSubmissionSaveError(errMsg);
@@ -2919,6 +3047,7 @@ export default function App() {
     if (!payload) return;
     setSubmissionSaveStatus('saving');
     setSubmissionSaveError(null);
+    setSpeakingUploadProgress(null);
 
     let effectiveUid = currentUser?.uid || '';
     if (!effectiveUid) {
@@ -2927,7 +3056,23 @@ export default function App() {
     }
 
     try {
-      const res = await recordUserAttempt(effectiveUid, payload.attempt, payload.guestInfo);
+      const res = await recordUserAttempt(effectiveUid, payload.attempt, payload.guestInfo, {
+        onSpeakingUploadProgress: (progress) => setSpeakingUploadProgress(progress),
+      });
+      setSpeakingUploadProgress(null);
+      if (res.updatedSpeakingSubmission) {
+        const upSpk = res.updatedSpeakingSubmission;
+        setSpeakingSubmission((prev) => ({
+          ...prev,
+          ...(upSpk.part1AudioUrl ? { part1AudioUrl: upSpk.part1AudioUrl } : {}),
+          ...(upSpk.part2AudioUrl ? { part2AudioUrl: upSpk.part2AudioUrl } : {}),
+          ...(upSpk.part3AudioUrl ? { part3AudioUrl: upSpk.part3AudioUrl } : {}),
+        }));
+      }
+      if (Array.isArray(res.speakingAudioUploadFailed)) {
+        setSpeakingAudioUploadFailed(res.speakingAudioUploadFailed);
+      }
+
       if (res.savedToCloud) {
         setSubmissionSaveStatus('saved');
         setSubmissionSaveError(null);
@@ -2941,10 +3086,78 @@ export default function App() {
         setSubmissionSaveError(res.errorMessage || 'Thử lưu lại chưa thành công. Vui lòng kiểm tra kết nối mạng.');
       }
     } catch (err) {
+      setSpeakingUploadProgress(null);
       setSubmissionSaveStatus('error');
       setSubmissionSaveError(err instanceof Error ? err.message : String(err));
     }
   }, [currentUser?.uid, clearSubmittedTestDrafts]);
+
+  const handleRetrySpeakingAudioUpload = useCallback(async () => {
+    if (isRetryingSpeakingAudio) return;
+    let effectiveUid = currentUser?.uid || '';
+    if (!effectiveUid) {
+      const hydratedUser = await waitForAuthReady(4000);
+      effectiveUid = hydratedUser?.uid || '';
+    }
+    if (!effectiveUid) {
+      setFirestoreToast({
+        type: 'error',
+        message: 'Vui lòng đăng nhập lại để tải lên bản ghi âm Speaking.',
+      });
+      return;
+    }
+
+    setIsRetryingSpeakingAudio(true);
+    setSpeakingUploadProgress(null);
+    try {
+      const targetAttemptId = activeAttemptIdRef.current || undefined;
+      const res = await retryPendingSpeakingAudiosForUser(effectiveUid, {
+        attemptId: targetAttemptId,
+        onProgress: (progress) => setSpeakingUploadProgress(progress),
+      });
+
+      if (targetAttemptId && res.updatedByAttempt[targetAttemptId]) {
+        const patch = res.updatedByAttempt[targetAttemptId];
+        setSpeakingSubmission((prev) => ({
+          ...prev,
+          ...(patch.uploadedUrls[1] ? { part1AudioUrl: patch.uploadedUrls[1] } : {}),
+          ...(patch.uploadedUrls[2] ? { part2AudioUrl: patch.uploadedUrls[2] } : {}),
+          ...(patch.uploadedUrls[3] ? { part3AudioUrl: patch.uploadedUrls[3] } : {}),
+        }));
+        setSpeakingAudioUploadFailed(patch.remainingFailedParts);
+      }
+
+      if (res.attempted === 0) {
+        setFirestoreToast({
+          type: 'info',
+          message: 'Không tìm thấy file ghi âm tạm trong trình duyệt này (có thể bạn đã đổi thiết bị hoặc đã tải lên xong).',
+        });
+      } else if (res.failed === 0 && res.uploaded > 0) {
+        setFirestoreToast({
+          type: 'success',
+          message: `Đã tải lên lại ${res.uploaded} file ghi âm Speaking và cập nhật bài làm thành công!`,
+        });
+      } else if (res.uploaded > 0 && res.failed > 0) {
+        setFirestoreToast({
+          type: 'info',
+          message: `Đã tải lên ${res.uploaded} phần, còn ${res.failed} phần chưa tải được. Vui lòng thử lại khi mạng ổn định.`,
+        });
+      } else {
+        setFirestoreToast({
+          type: 'error',
+          message: 'Tải lại ghi âm chưa thành công. Vui lòng kiểm tra kết nối mạng và thử lại.',
+        });
+      }
+    } catch (err) {
+      setFirestoreToast({
+        type: 'error',
+        message: `Lỗi khi tải lại ghi âm: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setSpeakingUploadProgress(null);
+      setIsRetryingSpeakingAudio(false);
+    }
+  }, [currentUser?.uid, isRetryingSpeakingAudio]);
 
   const handleConfirmSubmit = (guestInfo?: { name?: string; email?: string }) => {
     void submitExamAndSave(guestInfo);
@@ -3151,9 +3364,68 @@ export default function App() {
   }, [inProgressMap, currentUser, isDraftOwnedByUser]);
 
   const renderFirestoreToast = () => {
-    if (!firestoreToast && !swUpdateAvailable) return null;
+    const activeGuestClaim = currentUser?.uid ? pendingGuestClaimItems[0] : undefined;
+    if (!firestoreToast && !swUpdateAvailable && !activeGuestClaim) return null;
+
+    const guestClaimTimeLabel = activeGuestClaim
+      ? (() => {
+          const d = new Date(activeGuestClaim.queuedAt || activeGuestClaim.attempt.completedAt || Date.now());
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mm = String(d.getMinutes()).padStart(2, '0');
+          return `${hh}:${mm}`;
+        })()
+      : '';
+    const guestClaimTestTitle =
+      activeGuestClaim?.attempt?.testTitle || activeGuestClaim?.attempt?.testId || 'Bài thi VSTEP';
+
     return (
       <>
+        {activeGuestClaim && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[140] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border-2 border-amber-300 dark:border-amber-700 border-b-4 border-b-amber-500 p-5 sm:p-6 shadow-2xl space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    Xác nhận lưu bài thi làm ở chế độ khách
+                  </h3>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 mt-1.5 leading-relaxed">
+                    Có 1 bài thi làm khi chưa đăng nhập lúc {guestClaimTimeLabel} ({guestClaimTestTitle}) – lưu vào tài khoản của bạn?
+                  </p>
+                  {pendingGuestClaimItems.length > 1 && (
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Còn {pendingGuestClaimItems.length} bài thi khách đang chờ xác nhận trong phiên này.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isResolvingGuestClaim}
+                  onClick={() => handleResolveGuestClaimDecision('keep_guest')}
+                  className="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black border-b-3 border-slate-300 dark:border-slate-950 disabled:opacity-60 cursor-pointer transition-colors"
+                >
+                  Không, gửi ở chế độ khách
+                </button>
+                <button
+                  type="button"
+                  disabled={isResolvingGuestClaim}
+                  onClick={() => handleResolveGuestClaimDecision('claim')}
+                  className="btn-duo-green px-4 py-2.5 rounded-2xl text-xs font-black disabled:opacity-60 cursor-pointer"
+                >
+                  {isResolvingGuestClaim ? 'Đang lưu…' : 'Đồng ý, lưu vào tài khoản'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {firestoreToast && (
           <div
             role="alert"
@@ -4134,6 +4406,10 @@ export default function App() {
             saveStatus={submissionSaveStatus}
             saveError={submissionSaveError}
             onRetrySave={handleRetrySaveSubmission}
+            speakingUploadProgress={speakingUploadProgress}
+            speakingAudioUploadFailed={speakingAudioUploadFailed}
+            isRetryingSpeakingAudio={isRetryingSpeakingAudio}
+            onRetrySpeakingAudioUpload={handleRetrySpeakingAudioUpload}
             writingSubmission={hasWritingInSession ? writingSubmission : undefined}
             writingTasks={activeTestMetadata.writingTasks || SAMPLE_B1_WRITING_TASKS}
             writingScores={writingScores}

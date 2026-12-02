@@ -28,6 +28,7 @@ import { GlobalSelectionDictionaryPopover } from '../GlobalSelectionDictionaryPo
 import { recordStudyActivity } from '../../services/streakService';
 import { useAuth } from '../../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../../utils/aiErrorHelper';
+import { aiFetch, isAiTimeoutError } from '../../utils/aiFetch';
 import { getVstepCefrEstimate } from '../../../shared/writingWordCap';
 
 interface WritingSpeakingPracticeViewProps {
@@ -230,14 +231,10 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
-
     try {
-      const resp = await fetch('/api/ai/writing-coach', {
+      const resp = await aiFetch('/api/ai/writing-coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
         body: JSON.stringify({
           partNumber: task.partNumber,
           title: task.title,
@@ -259,16 +256,15 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
       recordStudyActivity(`Luyện viết tại chỗ & chấm AI: ${task.title}`, currentUser?.uid);
     } catch (err: any) {
-      const isTimeout = err?.name === 'AbortError';
+      const isTimeout = err?.name === 'AbortError' || isAiTimeoutError(err);
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: isTimeout
-          ? formatAiErrorMessage({ role: userProfile?.role, isTimeout: true })
+          ? formatAiErrorMessage({ error: err, role: userProfile?.role, isTimeout: true })
           : err?.message ||
-            formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true }),
+            formatAiErrorMessage({ error: err, role: userProfile?.role, isNetworkError: true }),
       }));
     } finally {
-      clearTimeout(timeoutId);
       setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: false }));
     }
   };
@@ -300,9 +296,6 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: true }));
     setSandboxErrors((prev) => ({ ...prev, [sandboxKey]: '' }));
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
-
     try {
       const promptSummary =
         task.partNumber === 1
@@ -315,10 +308,9 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
               task.mindMap?.nodes || []
             ).join(', ')}`;
 
-      const resp = await fetch('/api/ai/speaking-coach', {
+      const resp = await aiFetch('/api/ai/speaking-coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
         body: JSON.stringify({
           partNumber: task.partNumber,
           title: task.title,
@@ -338,16 +330,15 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       setSandboxResults((prev) => ({ ...prev, [sandboxKey]: data }));
       recordStudyActivity(`Luyện nói tại chỗ & chấm AI: ${task.title}`, currentUser?.uid);
     } catch (err: any) {
-      const isTimeout = err?.name === 'AbortError';
+      const isTimeout = err?.name === 'AbortError' || isAiTimeoutError(err);
       setSandboxErrors((prev) => ({
         ...prev,
         [sandboxKey]: isTimeout
-          ? formatAiErrorMessage({ role: userProfile?.role, isTimeout: true })
+          ? formatAiErrorMessage({ error: err, role: userProfile?.role, isTimeout: true })
           : err?.message ||
-            formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true }),
+            formatAiErrorMessage({ error: err, role: userProfile?.role, isNetworkError: true }),
       }));
     } finally {
-      clearTimeout(timeoutId);
       setSandboxLoading((prev) => ({ ...prev, [sandboxKey]: false }));
     }
   };
@@ -721,9 +712,19 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                         )}
 
                         {errorMsg && (
-                          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
-                            <AlertCircle className="h-4 w-4 shrink-0" />
-                            <span>{errorMsg}</span>
+                          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <AlertCircle className="h-4 w-4 shrink-0" />
+                              <span>{errorMsg}</span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isLoadingAi}
+                              onClick={() => handleRunWritingAiSandbox(task, sandboxKey, true)}
+                              className="shrink-0 rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-900/50 px-2.5 py-1 text-xs font-black text-rose-700 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              Thử lại
+                            </button>
                           </div>
                         )}
 
@@ -1254,9 +1255,19 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                         )}
 
                         {errorMsg && (
-                          <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5">
-                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                            <span>{errorMsg}</span>
+                          <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span>{errorMsg}</span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isLoadingAi}
+                              onClick={() => handleRunSpeakingAiSandbox(task, sandboxKey, true)}
+                              className="shrink-0 rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-900/50 px-2.5 py-1 text-xs font-black text-rose-700 dark:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-900 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              Thử lại
+                            </button>
                           </div>
                         )}
 

@@ -65,6 +65,7 @@ import { QuickSaveVocabModal } from './QuickSaveVocabModal';
 import { playDictionaryAudio } from '../utils/dictionaryAudio';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 interface ResultsViewProps {
   questions: Question[];
@@ -115,6 +116,14 @@ interface ResultsViewProps {
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   saveError?: string | null;
   onRetrySave?: () => void;
+  speakingUploadProgress?: {
+    partNumber: number;
+    percent: number;
+    label: string;
+  } | null;
+  speakingAudioUploadFailed?: number[];
+  isRetryingSpeakingAudio?: boolean;
+  onRetrySpeakingAudioUpload?: () => void;
   onRetake: () => void;
   onBackToTests: () => void;
   onOpenFeedback?: () => void;
@@ -184,6 +193,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   saveStatus = 'idle',
   saveError,
   onRetrySave,
+  speakingUploadProgress = null,
+  speakingAudioUploadFailed = [],
+  isRetryingSpeakingAudio = false,
+  onRetrySpeakingAudioUpload,
   onRetake,
   onBackToTests,
   onOpenFeedback,
@@ -304,7 +317,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setIsGradingWritingAi(true);
     setWritingAiError(null);
     try {
-      const response = await fetch('/api/ai/grade-writing', {
+      const response = await aiFetch('/api/ai/grade-writing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -346,6 +359,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       console.warn('AI Writing Examiner fallback to strict deterministic rubric:', err);
       setWritingAiError(
         formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage:
@@ -388,7 +402,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setIsGradingSpeakingAi(true);
     setSpeakingAiError(null);
     try {
-      const response = await fetch('/api/ai/grade-speaking', {
+      const response = await aiFetch('/api/ai/grade-speaking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -429,6 +443,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       console.warn('AI Speaking Examiner fallback to strict deterministic rubric:', err);
       setSpeakingAiError(
         formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage:
@@ -816,7 +831,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       writingSubmission,
     };
     try {
-      const response = await fetch('/api/ai/diagnostic', {
+      const response = await aiFetch('/api/ai/diagnostic', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(diagPayload),
@@ -839,6 +854,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       console.warn('Network issue reaching server AI diagnostic:', err);
       setAiError(
         formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI để tạo báo cáo chẩn đoán năng lực.',
@@ -1086,17 +1102,27 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <AlertTriangle className="h-5 w-5" />
                 )}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-xs sm:text-sm font-black">
                   {saveStatus === 'saving'
-                    ? 'Đang lưu bài lên hệ thống…'
+                    ? speakingUploadProgress?.label || 'Đang lưu bài lên hệ thống…'
                     : saveStatus === 'saved'
                     ? '✓ Đã lưu lên hệ thống thành công'
                     : '✗ Chưa lưu được lên hệ thống – Bản nháp vẫn được giữ an toàn trên máy'}
                 </p>
+                {saveStatus === 'saving' && speakingUploadProgress && (
+                  <div className="mt-2 w-full max-w-md h-2 rounded-full bg-sky-200/80 dark:bg-sky-900 overflow-hidden">
+                    <div
+                      className="h-full bg-sky-600 dark:bg-sky-400 rounded-full transition-all duration-200"
+                      style={{ width: `${Math.max(4, Math.min(100, speakingUploadProgress.percent))}%` }}
+                    />
+                  </div>
+                )}
                 <p className="text-[11px] font-semibold opacity-85 mt-0.5 leading-snug">
                   {saveStatus === 'saving'
-                    ? 'Vui lòng chờ giây lát để kết quả và bài viết/nói được đồng bộ về tài khoản và báo cáo giáo viên.'
+                    ? speakingUploadProgress
+                      ? 'Vui lòng giữ trang mở trong giây lát để bản ghi âm Speaking được tải lên máy chủ đầy đủ.'
+                      : 'Vui lòng chờ giây lát để kết quả và bài viết/nói được đồng bộ về tài khoản và báo cáo giáo viên.'
                     : saveStatus === 'saved'
                     ? 'Kết quả thi của bạn đã được ghi nhận vào hồ sơ học tập và giáo viên có thể xem ngay.'
                     : saveError || 'Kết nối mạng hoặc máy chủ đang gặp sự cố. Bài làm của bạn đã được đưa vào hàng chờ đồng bộ tự động.'}
@@ -1111,6 +1137,58 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               >
                 <RefreshCw className="h-4 w-4" />
                 <span>Thử lưu lại ngay</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Standalone Speaking Audio Retry Progress Banner (when retrying after initial save) */}
+        {isRetryingSpeakingAudio && speakingUploadProgress && saveStatus !== 'saving' && (
+          <div className="rounded-3xl p-4 sm:p-5 border-2 border-b-4 bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800 border-b-sky-400 text-sky-900 dark:text-sky-100 flex items-center gap-3 shadow-xs">
+            <div className="h-10 w-10 rounded-2xl bg-sky-500 text-white flex items-center justify-center shrink-0">
+              <RefreshCw className="h-5 w-5 animate-spin" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs sm:text-sm font-black">{speakingUploadProgress.label}</p>
+              <div className="mt-2 w-full max-w-md h-2 rounded-full bg-sky-200/80 dark:bg-sky-900 overflow-hidden">
+                <div
+                  className="h-full bg-sky-600 dark:bg-sky-400 rounded-full transition-all duration-200"
+                  style={{ width: `${Math.max(4, Math.min(100, speakingUploadProgress.percent))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Speaking Audio Upload Failure Warning + Manual Retry */}
+        {speakingAudioUploadFailed.length > 0 && (
+          <div className="rounded-3xl p-4 sm:p-5 border-2 border-b-4 bg-amber-50 dark:bg-amber-950/50 border-amber-400 dark:border-amber-700 border-b-amber-500 text-amber-950 dark:text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black">
+                  Chưa tải lên được file ghi âm Speaking ({speakingAudioUploadFailed.map((p) => `Part ${p}`).join(', ')})
+                </p>
+                <p className="text-[11px] font-semibold opacity-90 mt-0.5 leading-snug">
+                  Bản ghi âm đã được lưu an toàn trên thiết bị này. Hãy bấm &ldquo;Tải lại ghi âm&rdquo; khi mạng ổn định để gửi lên cho giáo viên (hệ thống cũng sẽ tự gửi lại khi mở ứng dụng lúc có mạng).
+                </p>
+              </div>
+            </div>
+            {onRetrySpeakingAudioUpload && (
+              <button
+                type="button"
+                disabled={isRetryingSpeakingAudio}
+                onClick={onRetrySpeakingAudioUpload}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white px-4 py-2.5 text-xs font-black border-b-4 border-amber-800 active:border-b-0 active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`h-4 w-4 ${isRetryingSpeakingAudio ? 'animate-spin' : ''}`} />
+                <span>
+                  {isRetryingSpeakingAudio
+                    ? speakingUploadProgress?.label || 'Đang tải lại ghi âm…'
+                    : 'Tải lại ghi âm'}
+                </span>
               </button>
             )}
           </div>
@@ -2803,13 +2881,30 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             ))}
                           </div>
 
-                          {/* Audio playback if recorded */}
+                          {/* Audio playback if recorded, or upload-failed warning */}
                           {item.audioUrl && (
                             <div className="rounded-2xl bg-[#FFDADC]/50 dark:bg-rose-950/30 p-3 border-2 border-[#FF4B4B] dark:border-rose-800 border-b-3 border-b-[#EA2B2B]">
                               <span className="block text-xs font-black uppercase text-[#EA2B2B] dark:text-rose-300 mb-1.5">
                                 🎙️ Bản thu âm của thí sinh:
                               </span>
                               <audio src={item.audioUrl} controls className="h-8 w-full" />
+                            </div>
+                          )}
+                          {speakingAudioUploadFailed.includes(idx + 1) && (
+                            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 p-3 border-2 border-amber-400 dark:border-amber-700 text-xs flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold text-amber-900 dark:text-amber-200">
+                                Chưa tải lên được ghi âm Part {idx + 1} (đã lưu tạm trên máy).
+                              </span>
+                              {onRetrySpeakingAudioUpload && (
+                                <button
+                                  type="button"
+                                  disabled={isRetryingSpeakingAudio}
+                                  onClick={onRetrySpeakingAudioUpload}
+                                  className="rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-[11px] font-black text-white cursor-pointer"
+                                >
+                                  {isRetryingSpeakingAudio ? 'Đang tải…' : 'Tải lại ghi âm'}
+                                </button>
+                              )}
                             </div>
                           )}
 

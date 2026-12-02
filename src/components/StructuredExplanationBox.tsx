@@ -5,6 +5,7 @@ import { parseScriptIntoSpeakerTurns } from './InteractiveTranscriptModal';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModal';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 interface StructuredExplanationBoxProps {
   explanation?: string; // Deprecated & ignored: explanations are completely removed
@@ -77,7 +78,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
     try {
       setIsTranslatingQuestion(true);
       setTranslateError(null);
-      const res = await fetch('/api/ai/translate', {
+      const res = await aiFetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -102,6 +103,7 @@ export const StructuredExplanationBox: React.FC<StructuredExplanationBoxProps> =
       console.error('Error translating question and options:', err);
       setTranslateError(
         formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI để dịch câu hỏi.',

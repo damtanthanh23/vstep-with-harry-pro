@@ -30,6 +30,7 @@ import {
 import { examAudioManager } from '../utils/audioManager';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch, isAiTimeoutError } from '../utils/aiFetch';
 import { getVstepCefrEstimate, VstepCefrEstimate } from '../../shared/writingWordCap';
 
 interface InStageSpeakingCoachResult {
@@ -654,7 +655,6 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
     coachAbortRef.current?.abort();
     const controller = new AbortController();
     coachAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
     try {
       let promptSummary = task.title || `Speaking Part ${task.partNumber}`;
@@ -668,7 +668,7 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
         promptSummary = `${task.topicStatement || ''}\nMind-map: ${(task.mindMap?.nodes || []).join(', ')}\nFollow-up: ${(task.followUpQuestions || []).join(' ')}`;
       }
 
-      const response = await fetch('/api/ai/coach-speaking', {
+      const response = await aiFetch('/api/ai/coach-speaking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -694,15 +694,17 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
         [activePartIndex]: data,
       }));
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        setCoachError(formatAiErrorMessage({ role: userProfile?.role, isTimeout: true }));
+      if (isAiTimeoutError(err)) {
+        setCoachError(formatAiErrorMessage({ error: err, role: userProfile?.role, isTimeout: true }));
+      } else if (err?.name === 'AbortError') {
+        // Superseded by a newer coach request or unmount — stay silent
       } else {
         setCoachError(
-          err?.message || formatAiErrorMessage({ role: userProfile?.role, isNetworkError: true })
+          err?.message ||
+            formatAiErrorMessage({ error: err, role: userProfile?.role, isNetworkError: true })
         );
       }
     } finally {
-      window.clearTimeout(timeoutId);
       if (coachAbortRef.current === controller) {
         coachAbortRef.current = null;
       }
@@ -1284,8 +1286,16 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
               )}
 
               {coachError && (
-                <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs font-bold text-amber-900 dark:text-amber-200">
-                  {coachError}
+                <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 flex-wrap">
+                  <span>{coachError}</span>
+                  <button
+                    type="button"
+                    disabled={isCoaching}
+                    onClick={() => runSpeakingAiCoach(true)}
+                    className="shrink-0 rounded-xl border border-amber-400 dark:border-amber-600 bg-white dark:bg-amber-900/50 px-3 py-1 text-xs font-black text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
                 </div>
               )}
 

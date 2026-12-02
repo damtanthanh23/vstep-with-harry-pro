@@ -180,11 +180,18 @@ export interface UserExamAttempt {
     part1AudioDataUrl?: string;
     part2AudioDataUrl?: string;
     part3AudioDataUrl?: string;
+    part1AudioUrl?: string;
+    part2AudioUrl?: string;
+    part3AudioUrl?: string;
     part1DurationSec?: number;
     part2DurationSec?: number;
     part3DurationSec?: number;
+    part1DurationSeconds?: number;
+    part2DurationSeconds?: number;
+    part3DurationSeconds?: number;
     overallBand?: number;
   };
+  speakingAudioUploadFailed?: number[];
   aiWritingEvaluation?: any;
   aiSpeakingEvaluation?: any;
   aiDiagnosticReport?: any;

@@ -36,6 +36,7 @@ import {
 import { fetchUserAttempts } from '../../services/examService';
 import { useAuth } from '../../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../../utils/aiErrorHelper';
+import { aiFetch } from '../../utils/aiFetch';
 import { examAudioManager } from '../../utils/audioManager';
 import { StructuredExplanationBox } from '../StructuredExplanationBox';
 import { QuickSaveVocabModal, QuickSaveVocabPayload } from '../QuickSaveVocabModal';
@@ -378,7 +379,7 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
       '';
 
     try {
-      const res = await fetch('/api/ai/explain-mistake', {
+      const res = await aiFetch('/api/ai/explain-mistake', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -405,10 +406,11 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
           [record.key]: msg,
         }));
       }
-    } catch {
+    } catch (err) {
       setAiExplainErrors((prev) => ({
         ...prev,
         [record.key]: formatAiErrorMessage({
+          error: err,
           role: userProfile?.role,
           isNetworkError: true,
           fallbackAdminMessage: 'Không thể kết nối máy chủ AI giải thích câu sai.',
@@ -733,8 +735,16 @@ export const MistakeNotebookView: React.FC<MistakeNotebookViewProps> = ({
 
         {/* AI Distractor Trap Error Notice */}
         {aiExplainErrors[record.key] && (
-          <div className="mt-4 rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-200">
-            {aiExplainErrors[record.key]}
+          <div className="mt-4 rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2 flex-wrap">
+            <span>{aiExplainErrors[record.key]}</span>
+            <button
+              type="button"
+              disabled={loadingAiExplainKey === record.key}
+              onClick={() => handleRequestAiMistakeExplanation(record)}
+              className="shrink-0 rounded-xl border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-900/50 px-3 py-1 text-xs font-black text-rose-700 dark:text-rose-100 hover:bg-rose-100 dark:hover:bg-rose-900 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              Thử lại
+            </button>
           </div>
         )}
 

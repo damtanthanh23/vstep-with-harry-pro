@@ -23,6 +23,7 @@ import { playDictionaryAudio } from '../../../utils/dictionaryAudio';
 import { adaptVocabItem } from '../../../utils/vocabEngine';
 import { useAuth } from '../../../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../../../utils/aiErrorHelper';
+import { aiFetch } from '../../../utils/aiFetch';
 
 interface VocabAiModalProps {
   isOpen: boolean;
@@ -94,15 +95,15 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
   // Fetch real quota on open
   useEffect(() => {
     if (!isOpen) return;
-    const safeUser = userId || 'guest';
-    fetch(`/api/ai/vocab-quota?userId=${encodeURIComponent(safeUser)}`)
-      .then((r) => r.json())
+    aiFetch('/api/ai/vocab-quota')
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
+        if (!data) return;
         if (typeof data.remaining === 'number') setQuotaRemaining(data.remaining);
         if (typeof data.limit === 'number') setQuotaLimit(data.limit);
       })
       .catch(() => {
-        // Keep current quota display if offline
+        // Keep current quota display if offline or unauthenticated
       });
   }, [isOpen, userId]);
 
@@ -159,7 +160,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
     setError(null);
     try {
       const imageUrl = await ensureLargeImageUploadedUrl();
-      const res = await fetch('/api/ai/ocr-preview', {
+      const res = await aiFetch('/api/ai/ocr-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -261,12 +262,11 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
         activeTab === 'image' && !ocrText.trim()
           ? await ensureLargeImageUploadedUrl()
           : undefined;
-      const response = await fetch('/api/ai/generate-vocab', {
+      const response = await aiFetch('/api/ai/generate-vocab', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          userId: userId || 'guest',
           requestId,
           mode: activeTab,
           topic: customTopic.trim() || topic,
@@ -290,6 +290,7 @@ export const VocabAiModal: React.FC<VocabAiModalProps> = ({
         throw new Error(
           formatAiErrorMessage({
             rawError: data.error || data.message,
+            code: typeof data.code === 'string' ? data.code : undefined,
             status: response.status,
             role: userProfile?.role,
             fallbackAdminMessage: 'Không thể tạo từ vựng lúc này.',

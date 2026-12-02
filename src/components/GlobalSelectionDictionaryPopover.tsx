@@ -5,6 +5,7 @@ import { QuickSaveVocabModal, QuickSaveVocabPayload } from './QuickSaveVocabModa
 import { B1_VOCAB_LIST } from '../data/b1VocabData';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { aiFetch } from '../utils/aiFetch';
 
 interface QuickDictResult {
   word: string;
@@ -144,7 +145,7 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
             setDictResult(null);
             setDictError(null);
             setIsLookingUp(true);
-            fetch('/api/ai/quick-vocab-lookup', {
+            aiFetch('/api/ai/quick-vocab-lookup', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -176,9 +177,10 @@ export const GlobalSelectionDictionaryPopover: React.FC<GlobalSelectionDictionar
                   setDictResult(res);
                 }
               })
-              .catch(() => {
+              .catch((err) => {
                 setDictError(
                   formatAiErrorMessage({
+                    error: err,
                     role: userProfile?.role,
                     isNetworkError: true,
                     fallbackAdminMessage: 'Không thể kết nối máy chủ AI để tra từ.',

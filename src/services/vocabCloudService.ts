@@ -479,17 +479,26 @@ export function computeVocabStatsFromPartition(
     (a, b) => b.masteredWords + b.learningWords - (a.masteredWords + a.learningWords)
   );
 
+  const officialTopicCount = OFFICIAL_15_B1_TOPICS.length;
+  const officialWordCount = OFFICIAL_15_B1_TOPICS.reduce(
+    (sum, t) => sum + (Array.isArray(t.words) ? t.words.length : 0),
+    0
+  );
+
   const latestSession = sessionHistory[0];
   const lastStudiedDeckName =
     latestSession?.scopeTitle ||
     decksSummary[0]?.name ||
-    (masteredKeys.size > 0 || learningKeys.size > 0 ? '15 Chủ đề chuẩn B1' : '');
+    (masteredKeys.size > 0 || learningKeys.size > 0
+      ? `${officialTopicCount} Chủ đề chuẩn B1`
+      : '');
 
   const totalWordsInCatalog = referenceDecks.reduce(
     (sum, d) => sum + (d.itemCount || (Array.isArray(d.items) ? d.items.length : 0)),
     0
   );
-  const effectiveTotalWords = totalWordsInCatalog > 0 ? totalWordsInCatalog : 850;
+  const effectiveTotalWords =
+    totalWordsInCatalog > 0 ? totalWordsInCatalog : officialWordCount;
   levelBreakdown.lv0 = Math.max(
     levelBreakdown.lv0,
     Math.max(0, effectiveTotalWords - masteredKeys.size - learningKeys.size)
@@ -498,7 +507,7 @@ export function computeVocabStatsFromPartition(
   const recentSessions = sessionHistory.slice(0, 12).map((s: any, idx: number) => ({
     sessionId: s.sessionId || `sess_${idx}_${s.savedAt || now}`,
     mode: s.mode || 'flashcard',
-    deckTitle: s.scopeTitle || lastStudiedDeckName || '15 Chủ đề chuẩn B1',
+    deckTitle: s.scopeTitle || lastStudiedDeckName || `${officialTopicCount} Chủ đề chuẩn B1`,
     scoreEarned: Number(s.pointsEarned || s.scoreEarned || (s.correctCount || 0) * 10) || 0,
     accuracy: Number(s.accuracy ?? (s.totalQuestions > 0 ? Math.round((s.correctCount / s.totalQuestions) * 100) : 100)) || 0,
     totalWords: Number(s.totalQuestions || s.totalWords || (Array.isArray(s.attempts) ? s.attempts.length : 10)) || 10,
@@ -510,7 +519,7 @@ export function computeVocabStatsFromPartition(
     totalWords: effectiveTotalWords,
     masteredCount: masteredKeys.size,
     learningCount: learningKeys.size,
-    totalDecks: referenceDecks.length || 15,
+    totalDecks: referenceDecks.length || officialTopicCount,
     lastStudiedDeckName: lastStudiedDeckName || undefined,
     lastStudiedAt: latestTimestamp > 0 ? latestTimestamp : undefined,
     totalCoins: typeof state.pointsBalance === 'number' ? state.pointsBalance : undefined,
