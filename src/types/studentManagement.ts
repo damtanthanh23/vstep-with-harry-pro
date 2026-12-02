@@ -200,6 +200,7 @@ export interface UserExamAttempt {
 }
 
 export interface InProgressAttempt {
+  userId?: string;
   testId: string;
   testTitle?: string;
   mode?: 'exam' | 'practice';

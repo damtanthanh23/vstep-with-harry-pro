@@ -584,12 +584,46 @@ export default function App() {
         if (Array.isArray(parsedDel)) setDeletedTestIds(parsedDel);
       }
 
-      const rawInProg = localStorage.getItem('langcert_in_progress_map');
-      if (rawInProg) {
-        const parsedMap = JSON.parse(rawInProg);
-        if (parsedMap && typeof parsedMap === 'object') {
-          setInProgressMap(parsedMap);
+      // One-time cleanup of legacy shared (non-UID-scoped) draft keys so accounts on shared devices stay isolated.
+      // Does NOT migrate shared keys into any UID; UID-scoped drafts were already persisted in parallel.
+      const LEGACY_SHARED_DRAFTS_CLEANED_KEY = 'vstep_legacy_shared_drafts_cleaned_v1';
+      if (!localStorage.getItem(LEGACY_SHARED_DRAFTS_CLEANED_KEY)) {
+        const legacyExactKeys = ['langcert_in_progress_map', 'vstep_active_exam_session_v1'];
+        legacyExactKeys.forEach((k) => {
+          try {
+            localStorage.removeItem(k);
+          } catch {
+            // Ignore
+          }
+        });
+
+        const scopedPrefixes = [
+          'langcert_inprogress_',
+          'langcert_writing_draft_',
+          'langcert_speaking_draft_',
+        ];
+        const allKeys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k) allKeys.push(k);
         }
+        allKeys.forEach((k) => {
+          const matchedPrefix = scopedPrefixes.find((p) => k.startsWith(p));
+          if (!matchedPrefix) return;
+          const rest = k.slice(matchedPrefix.length);
+          const sepIdx = rest.indexOf('_');
+          const firstSeg = sepIdx > 0 ? rest.slice(0, sepIdx) : '';
+          const isUidScoped =
+            sepIdx > 0 && (firstSeg === 'guest' || /^[A-Za-z0-9]{20,}$/.test(firstSeg));
+          if (!isUidScoped) {
+            try {
+              localStorage.removeItem(k);
+            } catch {
+              // Ignore
+            }
+          }
+        });
+        localStorage.setItem(LEGACY_SHARED_DRAFTS_CLEANED_KEY, '1');
       }
     } catch (e) {
       console.warn('Could not read local backups:', e);
@@ -643,29 +677,75 @@ export default function App() {
 
   const inProgressStorageKey = `langcert_in_progress_map_${currentUser?.uid || 'guest'}`;
 
-  // Load user's completed attempts & in-progress attempts from Firestore when logged in
+  // Track whether the user dismissed the reload recovery banner during this browser session
+  const RECOVERY_BANNER_DISMISSED_KEY = 'vstep_dismissed_recovery_banner_v1';
+  const [dismissedRecoveryBanner, setDismissedRecoveryBanner] = useState<boolean>(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.sessionStorage.getItem(RECOVERY_BANNER_DISMISSED_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const handleDismissRecoveryBanner = useCallback(() => {
+    setDismissedRecoveryBanner(true);
+    try {
+      window.sessionStorage.setItem(RECOVERY_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const prevDraftUidRef = useRef<string | null>(null);
+
+  const isDraftOwnedByUser = useCallback(
+    (draft: InProgressAttempt | null | undefined, expectedUid: string): draft is InProgressAttempt => {
+      if (!draft || !draft.testId) return false;
+      if (draft.userId && draft.userId !== expectedUid) return false;
+      return true;
+    },
+    []
+  );
+
+  // Load user's completed attempts & in-progress attempts strictly scoped to currentUser.uid.
+  // On logout or account switch, immediately clear previous account's inProgressMap & scores from state.
   useEffect(() => {
-    if (!currentUser) {
+    const nextUid = currentUser?.uid || null;
+    const switchedOrLoggedOut = prevDraftUidRef.current !== null && prevDraftUidRef.current !== nextUid;
+    prevDraftUidRef.current = nextUid;
+
+    setInProgressMap({});
+    setCompletedScoresMap({});
+    setTestAttemptSummariesMap({});
+
+    if (switchedOrLoggedOut) {
       try {
-        const guestRaw = localStorage.getItem('langcert_in_progress_map_guest');
-        setInProgressMap(guestRaw ? JSON.parse(guestRaw) : {});
+        window.sessionStorage.removeItem(RECOVERY_BANNER_DISMISSED_KEY);
       } catch {
-        setInProgressMap({});
+        // Ignore
       }
+      setDismissedRecoveryBanner(false);
+    }
+
+    if (!currentUser) {
       return;
     }
 
-    const userMapKey = `langcert_in_progress_map_${currentUser.uid}`;
-    const clearedMap = getClearedInProgressTimestamps(currentUser.uid);
-    let localUserMap: Record<string, InProgressAttempt> = {};
+    let cancelled = false;
+    const activeUid = currentUser.uid;
+    const userMapKey = `langcert_in_progress_map_${activeUid}`;
+    const clearedMap = getClearedInProgressTimestamps(activeUid);
+    const localUserMap: Record<string, InProgressAttempt> = {};
     try {
-      const rawUserMap = localStorage.getItem(userMapKey) || localStorage.getItem('langcert_in_progress_map');
+      const rawUserMap = localStorage.getItem(userMapKey);
       if (rawUserMap) {
         const parsed = JSON.parse(rawUserMap);
         if (parsed && typeof parsed === 'object') {
           Object.entries(parsed as Record<string, InProgressAttempt>).forEach(([tId, draft]) => {
-            if (draft && (draft.savedAt || 0) > (clearedMap[tId] || 0)) {
-              localUserMap[tId] = draft;
+            if (isDraftOwnedByUser(draft, activeUid) && (draft.savedAt || 0) > (clearedMap[tId] || 0)) {
+              localUserMap[tId] = { ...draft, userId: draft.userId || activeUid };
             }
           });
           setInProgressMap(localUserMap);
@@ -676,9 +756,10 @@ export default function App() {
     }
 
     Promise.all([
-      fetchUserAttempts(currentUser.uid).catch(() => [] as UserExamAttempt[]),
-      fetchUserInProgressMap(currentUser.uid).catch(() => ({} as Record<string, InProgressAttempt>)),
+      fetchUserAttempts(activeUid).catch(() => [] as UserExamAttempt[]),
+      fetchUserInProgressMap(activeUid).catch(() => ({} as Record<string, InProgressAttempt>)),
     ]).then(([attempts, remoteMap]) => {
+      if (cancelled) return;
       const scores: Record<string, number> = {};
       const summaries: Record<string, TestAttemptCardSummary> = {};
       const latestCompletedAtByTest: Record<string, number> = {};
@@ -769,7 +850,7 @@ export default function App() {
             };
           }
 
-          if (!candidate) return;
+          if (!isDraftOwnedByUser(candidate, activeUid)) return;
           const savedAt = candidate.savedAt || 0;
           const clearedAt = latestClearedMap[tId] || 0;
           const completedAt = latestCompletedAtByTest[tId] || 0;
@@ -777,23 +858,21 @@ export default function App() {
           // Discard ghost drafts that are older than a completed submission or explicit restart
           if (savedAt <= clearedAt || (completedAt > 0 && savedAt <= completedAt + 5000)) {
             try {
-              localStorage.removeItem(`langcert_inprogress_${currentUser.uid}_${tId}`);
-              localStorage.removeItem(`langcert_inprogress_${tId}`);
+              localStorage.removeItem(`langcert_inprogress_${activeUid}_${tId}`);
             } catch {
               // Ignore
             }
             if (rAttempt) {
-              clearInProgressAttemptFromFirestore(currentUser.uid, tId).catch(() => {});
+              clearInProgressAttemptFromFirestore(activeUid, tId).catch(() => {});
             }
             return;
           }
 
-          merged[tId] = candidate;
+          merged[tId] = { ...candidate, userId: activeUid };
         });
 
         try {
           localStorage.setItem(userMapKey, JSON.stringify(merged));
-          localStorage.setItem('langcert_in_progress_map', JSON.stringify(merged));
         } catch {
           // Ignore
         }
@@ -805,14 +884,18 @@ export default function App() {
           if (latestDraft && latestDraft.testId) {
             const remoteSavedAt = remoteMap[latestDraft.testId]?.savedAt || 0;
             if ((latestDraft.savedAt || 0) > remoteSavedAt) {
-              saveInProgressAttemptToFirestore(currentUser.uid, latestDraft).catch(() => {});
+              saveInProgressAttemptToFirestore(activeUid, latestDraft).catch(() => {});
             }
           }
         }
         return merged;
       });
     });
-  }, [currentUser]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, isDraftOwnedByUser]);
 
   // Listen to global Firestore write error events and surface a visible toast instead of failing silently
   useEffect(() => {
@@ -892,6 +975,7 @@ export default function App() {
       customTests.find((t) => t.id === selectedTestId) ||
       TESTS_LIST.find((t) => t.id === selectedTestId);
     return {
+      userId: currentUser?.uid || 'guest',
       testId: selectedTestId,
       testTitle: matchedTest?.title || 'Đề thi VSTEP',
       mode: examMode,
@@ -915,6 +999,7 @@ export default function App() {
       savedAt: Date.now(),
     };
   }, [
+    currentUser?.uid,
     selectedTestId,
     customTests,
     examMode,
@@ -932,27 +1017,6 @@ export default function App() {
   // Track last cloud sync timestamp so Firestore writes are throttled to at most once every 45 seconds
   const lastCloudSyncAtRef = useRef<number>(0);
   const pendingCloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Track whether the user dismissed the reload recovery banner during this browser session
-  const RECOVERY_BANNER_DISMISSED_KEY = 'vstep_dismissed_recovery_banner_v1';
-  const [dismissedRecoveryBanner, setDismissedRecoveryBanner] = useState<boolean>(() => {
-    try {
-      return (
-        typeof window !== 'undefined' &&
-        window.sessionStorage.getItem(RECOVERY_BANNER_DISMISSED_KEY) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
-  const handleDismissRecoveryBanner = useCallback(() => {
-    setDismissedRecoveryBanner(true);
-    try {
-      window.sessionStorage.setItem(RECOVERY_BANNER_DISMISSED_KEY, '1');
-    } catch {
-      // Ignore storage error
-    }
-  }, []);
 
   // Helper to check if current exam session has any meaningful user progress worth saving
   const hasAnyExamProgress = useMemo(() => {
@@ -1049,30 +1113,19 @@ export default function App() {
           `langcert_writing_draft_${uidPrefix}_${selectedTestId}`,
           JSON.stringify(snap.writingSubmission)
         );
-        localStorage.setItem(
-          `langcert_writing_draft_${selectedTestId}`,
-          JSON.stringify(snap.writingSubmission)
-        );
       }
       if (hasSpeakingAny && snap.speakingSubmission) {
         localStorage.setItem(
           `langcert_speaking_draft_${uidPrefix}_${selectedTestId}`,
           JSON.stringify(snap.speakingSubmission)
         );
-        localStorage.setItem(
-          `langcert_speaking_draft_${selectedTestId}`,
-          JSON.stringify(snap.speakingSubmission)
-        );
       }
       localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-      localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
       localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
-      localStorage.setItem('vstep_active_exam_session_v1', JSON.stringify(snap));
       const rawMap = localStorage.getItem(inProgressStorageKey);
       const parsedMap = rawMap ? JSON.parse(rawMap) : {};
       parsedMap[selectedTestId] = snap;
       localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
-      localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
     } catch {
       // Ignore storage quota errors during emergency recovery
     }
@@ -1131,31 +1184,20 @@ export default function App() {
             `langcert_writing_draft_${uidPrefix}_${selectedTestId}`,
             JSON.stringify(snap.writingSubmission)
           );
-          localStorage.setItem(
-            `langcert_writing_draft_${selectedTestId}`,
-            JSON.stringify(snap.writingSubmission)
-          );
         }
         if (hasSpeakingAny && snap.speakingSubmission) {
           localStorage.setItem(
             `langcert_speaking_draft_${uidPrefix}_${selectedTestId}`,
             JSON.stringify(snap.speakingSubmission)
           );
-          localStorage.setItem(
-            `langcert_speaking_draft_${selectedTestId}`,
-            JSON.stringify(snap.speakingSubmission)
-          );
         }
 
         localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-        localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
         localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
-        localStorage.setItem('vstep_active_exam_session_v1', JSON.stringify(snap));
         const rawMap = localStorage.getItem(inProgressStorageKey);
         const parsedMap = rawMap ? JSON.parse(rawMap) : {};
         parsedMap[selectedTestId] = snap;
         localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
-        localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
       } catch {
         // Ignore storage quota errors
       }
@@ -1226,14 +1268,11 @@ export default function App() {
     const uidPrefix = currentUser?.uid || 'guest';
     try {
       localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-      localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
       localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
-      localStorage.setItem('vstep_active_exam_session_v1', JSON.stringify(snap));
       const rawMap = localStorage.getItem(inProgressStorageKey);
       const parsedMap = rawMap ? JSON.parse(rawMap) : {};
       parsedMap[selectedTestId] = snap;
       localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
-      localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
     } catch {
       // Ignore
     }
@@ -1261,12 +1300,11 @@ export default function App() {
     const uidPrefix = currentUser?.uid || 'guest';
     try {
       localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-      localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
+      localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
       const rawMap = localStorage.getItem(inProgressStorageKey);
       const parsedMap = rawMap ? JSON.parse(rawMap) : {};
       parsedMap[selectedTestId] = snap;
       localStorage.setItem(inProgressStorageKey, JSON.stringify(parsedMap));
-      localStorage.setItem('langcert_in_progress_map', JSON.stringify(parsedMap));
     } catch {
       // Ignore
     }
@@ -1948,8 +1986,9 @@ export default function App() {
       return;
     }
 
+    const uidPrefix = currentUser.uid;
     const saved = inProgressMap[testId];
-    if (!saved) {
+    if (!saved || !isDraftOwnedByUser(saved, uidPrefix)) {
       handleRequestStartTest(testId);
       return;
     }
@@ -1979,8 +2018,7 @@ export default function App() {
     );
     setIsScratchpadOpen(false);
     setIsShortcutsModalOpen(false);
-    const uidPrefix = currentUser?.uid || 'guest';
-    // Restore writing submission from saved attempt or dedicated local draft backup
+    // Restore writing submission from saved attempt or UID-scoped local draft backup only
     let restoredWriting: WritingSubmission =
       saved.writingSubmission ||
       (saved as any).writingDraft || {
@@ -1990,9 +2028,7 @@ export default function App() {
         task2WordCount: 0,
       };
     try {
-      const rawDraft =
-        localStorage.getItem(`langcert_writing_draft_${uidPrefix}_${testId}`) ||
-        localStorage.getItem(`langcert_writing_draft_${testId}`);
+      const rawDraft = localStorage.getItem(`langcert_writing_draft_${uidPrefix}_${testId}`);
       if (rawDraft) {
         const parsedDraft: WritingSubmission = JSON.parse(rawDraft);
         if (
@@ -2009,9 +2045,7 @@ export default function App() {
     let restoredSpeaking: SpeakingSubmission =
       saved.speakingSubmission || (saved as any).speakingDraft || EMPTY_SPEAKING_SUBMISSION;
     try {
-      const rawSpeakingDraft =
-        localStorage.getItem(`langcert_speaking_draft_${uidPrefix}_${testId}`) ||
-        localStorage.getItem(`langcert_speaking_draft_${testId}`);
+      const rawSpeakingDraft = localStorage.getItem(`langcert_speaking_draft_${uidPrefix}_${testId}`);
       if (rawSpeakingDraft) {
         const parsedSpeakingDraft: SpeakingSubmission = JSON.parse(rawSpeakingDraft);
         if (
@@ -2061,20 +2095,23 @@ export default function App() {
       return;
     }
 
-    const uidPrefix = currentUser?.uid || 'guest';
+    const uidPrefix = currentUser.uid;
     markInProgressClearedLocally(uidPrefix, testId);
     setInProgressMap((prev) => {
       const next = { ...prev };
       delete next[testId];
       try {
         localStorage.setItem(inProgressStorageKey, JSON.stringify(next));
-        localStorage.setItem('langcert_in_progress_map', JSON.stringify(next));
         localStorage.removeItem(`langcert_inprogress_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_inprogress_${testId}`);
         localStorage.removeItem(`langcert_writing_draft_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_writing_draft_${testId}`);
         localStorage.removeItem(`langcert_speaking_draft_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_speaking_draft_${testId}`);
+        const rawActive = localStorage.getItem(`vstep_active_exam_session_v1_${uidPrefix}`);
+        if (rawActive) {
+          const parsedActive = JSON.parse(rawActive);
+          if (parsedActive?.testId === testId) {
+            localStorage.removeItem(`vstep_active_exam_session_v1_${uidPrefix}`);
+          }
+        }
       } catch {
         // Ignore
       }
@@ -2223,13 +2260,16 @@ export default function App() {
       delete next[testId];
       try {
         localStorage.setItem(inProgressStorageKey, JSON.stringify(next));
-        localStorage.setItem('langcert_in_progress_map', JSON.stringify(next));
         localStorage.removeItem(`langcert_inprogress_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_inprogress_${testId}`);
         localStorage.removeItem(`langcert_writing_draft_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_writing_draft_${testId}`);
         localStorage.removeItem(`langcert_speaking_draft_${uidPrefix}_${testId}`);
-        localStorage.removeItem(`langcert_speaking_draft_${testId}`);
+        const rawActive = localStorage.getItem(`vstep_active_exam_session_v1_${uidPrefix}`);
+        if (rawActive) {
+          const parsedActive = JSON.parse(rawActive);
+          if (parsedActive?.testId === testId) {
+            localStorage.removeItem(`vstep_active_exam_session_v1_${uidPrefix}`);
+          }
+        }
       } catch {
         // Ignore
       }
@@ -2294,9 +2334,8 @@ export default function App() {
         const updated = { ...prev, [selectedTestId]: snap };
         try {
           localStorage.setItem(inProgressStorageKey, JSON.stringify(updated));
-          localStorage.setItem('langcert_in_progress_map', JSON.stringify(updated));
           localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-          localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
+          localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
         } catch {
           // Ignore
         }
@@ -2326,9 +2365,8 @@ export default function App() {
       const updated = { ...prev, [selectedTestId]: snap };
       try {
         localStorage.setItem(inProgressStorageKey, JSON.stringify(updated));
-        localStorage.setItem('langcert_in_progress_map', JSON.stringify(updated));
         localStorage.setItem(`langcert_inprogress_${uidPrefix}_${selectedTestId}`, JSON.stringify(snap));
-        localStorage.setItem(`langcert_inprogress_${selectedTestId}`, JSON.stringify(snap));
+        localStorage.setItem(`vstep_active_exam_session_v1_${uidPrefix}`, JSON.stringify(snap));
       } catch {
         // Ignore
       }
@@ -2647,15 +2685,10 @@ export default function App() {
         delete next[testIdToClear];
         try {
           localStorage.setItem(inProgressStorageKey, JSON.stringify(next));
-          localStorage.setItem('langcert_in_progress_map', JSON.stringify(next));
           localStorage.removeItem(`langcert_inprogress_${uidPrefix}_${testIdToClear}`);
-          localStorage.removeItem(`langcert_inprogress_${testIdToClear}`);
           localStorage.removeItem(`langcert_writing_draft_${uidPrefix}_${testIdToClear}`);
-          localStorage.removeItem(`langcert_writing_draft_${testIdToClear}`);
           localStorage.removeItem(`langcert_speaking_draft_${uidPrefix}_${testIdToClear}`);
-          localStorage.removeItem(`langcert_speaking_draft_${testIdToClear}`);
           localStorage.removeItem(`vstep_active_exam_session_v1_${uidPrefix}`);
-          localStorage.removeItem('vstep_active_exam_session_v1');
         } catch {
           // Ignore storage cleanup errors
         }
@@ -3085,31 +3118,37 @@ export default function App() {
     return [h, m, s].map((v) => v.toString().padStart(2, '0')).join(':');
   };
 
-  // Detect recoverable active exam session after page reload (within last 24 hours)
+  // Detect recoverable active exam session after page reload (within last 24 hours).
+  // Strictly scoped to the currently logged-in user; never shows drafts when logged out.
   const recoverableExamSession = useMemo((): InProgressAttempt | null => {
+    if (!currentUser) return null;
+    const activeUid = currentUser.uid;
     const MAX_AGE_MS = 24 * 60 * 60 * 1000;
     const entries = Object.values(inProgressMap).filter(
-      (item) => item && item.testId && Date.now() - (item.savedAt || 0) <= MAX_AGE_MS
+      (item) =>
+        isDraftOwnedByUser(item, activeUid) && Date.now() - (item.savedAt || 0) <= MAX_AGE_MS
     );
     if (entries.length > 0) {
       return entries.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))[0];
     }
-    const uidPrefix = currentUser?.uid || 'guest';
     try {
-      const rawSession =
-        localStorage.getItem(`vstep_active_exam_session_v1_${uidPrefix}`) ||
-        localStorage.getItem('vstep_active_exam_session_v1');
+      const rawSession = localStorage.getItem(`vstep_active_exam_session_v1_${activeUid}`);
       if (rawSession) {
         const parsed: InProgressAttempt = JSON.parse(rawSession);
-        if (parsed && parsed.testId && Date.now() - (parsed.savedAt || 0) <= MAX_AGE_MS) {
-          return parsed;
+        const clearedMap = getClearedInProgressTimestamps(activeUid);
+        if (
+          isDraftOwnedByUser(parsed, activeUid) &&
+          Date.now() - (parsed.savedAt || 0) <= MAX_AGE_MS &&
+          (parsed.savedAt || 0) > (clearedMap[parsed.testId] || 0)
+        ) {
+          return { ...parsed, userId: parsed.userId || activeUid };
         }
       }
     } catch {
       // Ignore
     }
     return null;
-  }, [inProgressMap, currentUser]);
+  }, [inProgressMap, currentUser, isDraftOwnedByUser]);
 
   const renderFirestoreToast = () => {
     if (!firestoreToast && !swUpdateAvailable) return null;
@@ -3180,7 +3219,7 @@ export default function App() {
   };
 
   const renderReloadRecoveryBanner = (variant: 'landing' | 'selection' = 'selection') => {
-    if (!recoverableExamSession || dismissedRecoveryBanner) return null;
+    if (!currentUser || !recoverableExamSession || dismissedRecoveryBanner) return null;
 
     const answeredCnt = Object.values(recoverableExamSession.answers || {}).filter(
       (v) => v && v.trim().length > 0

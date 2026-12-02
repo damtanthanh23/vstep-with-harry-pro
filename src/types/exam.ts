@@ -137,6 +137,7 @@ export interface ExamUserHighlight {
 export type ExamScratchpadNotesMap = Record<string, string>;
 
 export interface InProgressAttempt {
+  userId?: string;
   testId: string;
   testTitle?: string;
   mode: 'exam' | 'practice';

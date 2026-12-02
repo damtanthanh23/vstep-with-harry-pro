@@ -1980,6 +1980,7 @@ export async function saveInProgressAttemptToFirestore(
     const trimmed = trimInProgressForFirestore(attempt);
     const enrichedAttempt: InProgressAttempt = {
       ...trimmed,
+      userId,
       writingDraft: trimmed.writingSubmission || trimmed.writingDraft,
       speakingDraft: trimmed.speakingSubmission || trimmed.speakingDraft,
       timeRemainingSeconds: trimmed.timeRemainingSeconds ?? trimmed.remainingSeconds ?? 0,
@@ -2047,10 +2048,11 @@ export async function fetchUserInProgressMap(
       const data = d.data() as InProgressAttempt;
       const tId = data?.testId || d.id;
       if (data && tId) {
+        if (data.userId && data.userId !== userId) return;
         const clearedAt = clearedMap[tId] || 0;
         const savedAt = data.savedAt || data.lastUpdatedAt || 0;
         if (savedAt >= clearedAt) {
-          map[tId] = { ...data, testId: tId };
+          map[tId] = { ...data, testId: tId, userId: data.userId || userId };
         }
       }
     });
@@ -2851,20 +2853,26 @@ export async function savePracticeAnswerImmediately(
     updatedAudit.push(auditEntry);
     localStorage.setItem(localAuditKey, JSON.stringify(updatedAudit));
 
-    // Also update inProgressMap in localStorage immediately
+    // Also update UID-scoped inProgressMap in localStorage immediately (never write to shared key)
     const inProgressKey = `langcert_in_progress_map_${safeUid}`;
     const rawInProg = localStorage.getItem(inProgressKey);
     const inProgMap = rawInProg ? JSON.parse(rawInProg) : {};
-    const currentInProg = inProgMap[testId] || {
-      testId,
-      mode: 'practice',
-      answers: {},
-      practiceAuditLogs: [],
-      practiceLockedAnswers: {},
-      elapsedSeconds: 0,
-      totalPausedSeconds: 0,
-      savedAt: now,
-    };
+    const existingDraft = inProgMap[testId];
+    const currentInProg =
+      existingDraft && (!existingDraft.userId || existingDraft.userId === safeUid)
+        ? existingDraft
+        : {
+            userId: safeUid,
+            testId,
+            mode: 'practice',
+            answers: {},
+            practiceAuditLogs: [],
+            practiceLockedAnswers: {},
+            elapsedSeconds: 0,
+            totalPausedSeconds: 0,
+            savedAt: now,
+          };
+    currentInProg.userId = safeUid;
     currentInProg.answers = { ...currentInProg.answers, [qId]: answer };
     currentInProg.practiceLockedAnswers = {
       ...(currentInProg.practiceLockedAnswers || {}),
@@ -2874,7 +2882,6 @@ export async function savePracticeAnswerImmediately(
     currentInProg.lastUpdatedAt = now;
     inProgMap[testId] = currentInProg;
     localStorage.setItem(inProgressKey, JSON.stringify(inProgMap));
-    localStorage.setItem('langcert_in_progress_map', JSON.stringify(inProgMap));
   } catch {
     // Ignore localStorage errors
   }
