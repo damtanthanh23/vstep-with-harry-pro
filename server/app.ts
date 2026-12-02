@@ -4,7 +4,12 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
-import { applyWritingWordCountCap, countWritingWords } from '../shared/writingWordCap.js';
+import {
+  applyWritingWordCountCap,
+  countWritingWords,
+  getVstepCefrEstimate,
+  roundToHalf,
+} from '../shared/writingWordCap.js';
 
 dotenv.config();
 
@@ -1097,7 +1102,9 @@ Hãy trả về kết quả định dạng JSON với cấu trúc:
 app.post('/api/ai/coach-writing', requireGeminiKey, async (req, res) => {
   const { taskNumber = 1, promptText = '', studentText = '', minWords = 120, sampleAnswer = '' } = req.body || {};
   const cleanText = String(studentText || '').trim();
-  const wordCount = cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0;
+  const isTask1 = Number(taskNumber) === 1;
+  const resolvedMinWords = Math.max(1, Math.round(Number(minWords) || (isTask1 ? 120 : 250)));
+  const wordCount = countWritingWords(cleanText);
 
   if (wordCount < 5) {
     return res.status(400).json({
@@ -1106,16 +1113,22 @@ app.post('/api/ai/coach-writing', requireGeminiKey, async (req, res) => {
   }
 
   try {
-    const isTask1 = Number(taskNumber) === 1;
     const systemInstruction = `Bạn là Giám khảo Chấm thi Viết VSTEP B1–B2–C1 Cấp cao (Bộ Giáo dục & Đào tạo).
 Nhiệm vụ của bạn là chấm thử và sửa lỗi chi tiết cho ${
       isTask1 ? 'Writing Task 1 (Thư / Email, tối thiểu 120 từ)' : 'Writing Task 2 (Bài luận Essay, tối thiểu 250 từ)'
     }.
-Chấm theo 4 tiêu chí chuẩn VSTEP (mỗi tiêu chí từ 0.0 đến 3.0 điểm, tổng 12 điểm quy đổi sang thang 10.0):
-1. taskFulfillment (0-3): Mức độ hoàn thành yêu cầu đề bài và độ dài (${wordCount}/${minWords} từ).
+Chấm theo 4 tiêu chí chuẩn VSTEP (mỗi tiêu chí từ 0.0 đến 3.0 điểm, tổng 12 điểm quy đổi sang thang 10.0, làm tròn 0.5):
+1. taskFulfillment (0-3): Mức độ hoàn thành yêu cầu đề bài và độ dài (${wordCount}/${resolvedMinWords} từ).
 2. organization (0-3): Bố cục chia đoạn, mạch lạc và từ nối (Linking words).
 3. vocabulary (0-3): Vốn từ vựng, collocations học thuật.
 4. grammar (0-3): Độ đa dạng cấu trúc câu và chính xác ngữ pháp.
+
+QUY TẮC TRẦN ĐIỂM BẮT BUỘC THEO SỐ TỪ (so với yêu cầu tối thiểu ${resolvedMinWords} từ):
+- Dưới 20 từ: taskFulfillment = 0, overallBand10 tối đa 1.0/10.
+- Dưới 50% số từ tối thiểu: taskFulfillment = 0, overallBand10 tối đa 2.0/10.
+- Từ 50% đến dưới 65% số từ tối thiểu: overallBand10 tối đa 3.5/10.
+- Từ 65% đến dưới 90% số từ tối thiểu: overallBand10 tối đa 6.0/10.
+- Quy đổi cefrEstimate bắt buộc theo overallBand10: < 4.0 là "Chưa đạt B1", 4.0–5.5 là "B1", 6.0–8.0 là "B2", ≥ 8.5 là "C1".
 
 QUAN TRỌNG:
 - Trong mảng "sentenceCorrections", hãy trích xuất 2 đến 5 câu nguyên văn ("original") từ bài làm của học viên có lỗi ngữ pháp/từ vựng hoặc còn đơn giản (A2/B1), viết lại thành câu nâng cấp chuẩn B2–C1 ("improved") và giải thích rõ bằng tiếng Việt ("reasonVi"). Chuỗi "original" PHẢI khớp chính xác với một câu hoặc mệnh đề có trong bài làm của học viên để học viên bấm 1 chạm thay thế vào bài.
@@ -1126,7 +1139,7 @@ QUAN TRỌNG:
 ${String(promptText).slice(0, 1500)}
 """
 
-Bài làm hiện tại của học viên (${wordCount} từ / yêu cầu tối thiểu ${minWords} từ):
+Bài làm hiện tại của học viên (${wordCount} từ / yêu cầu tối thiểu ${resolvedMinWords} từ):
 """
 ${cleanText.slice(0, 3500)}
 """
@@ -1184,17 +1197,61 @@ Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấ
 
     const parsed = JSON.parse(response.text || '{}');
     const c = parsed.criteria || {};
-    const tf = Math.min(3, Math.max(0, Number(c.taskFulfillment ?? 1.5)));
-    const org = Math.min(3, Math.max(0, Number(c.organization ?? 1.5)));
-    const voc = Math.min(3, Math.max(0, Number(c.vocabulary ?? 1.5)));
-    const gra = Math.min(3, Math.max(0, Number(c.grammar ?? 1.5)));
-    const computedBand10 = Number((((tf + org + voc + gra) / 12) * 10).toFixed(1));
-    const finalBand10 =
-      typeof parsed.overallBand10 === 'number' && parsed.overallBand10 > 0
-        ? Number(Math.min(10, Math.max(0, parsed.overallBand10)).toFixed(1))
+    const clamp3 = (val: unknown, fb = 1.5) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.min(3, Math.max(0, n)) : fb;
+    };
+    let tf = clamp3(c.taskFulfillment);
+    let org = clamp3(c.organization);
+    let voc = clamp3(c.vocabulary);
+    let gra = clamp3(c.grammar);
+
+    const computedBand10 = roundToHalf((((tf + org + voc + gra) / 12) * 10));
+    const parsedOverallNum = Number(parsed.overallBand10);
+    const aiBand10 =
+      Number.isFinite(parsedOverallNum) && parsedOverallNum > 0
+        ? roundToHalf(Math.min(10, Math.max(0, parsedOverallNum)))
         : computedBand10;
-    const cefrEstimate =
-      finalBand10 >= 8.5 ? 'C1' : finalBand10 >= 6.0 ? 'B2' : 'B1';
+
+    const wordCap = applyWritingWordCountCap({
+      wordCount,
+      minWords: resolvedMinWords,
+      taskFulfilment: Math.round(tf),
+      grammar: Math.round(gra),
+      vocabulary: Math.round(voc),
+      organization: Math.round(org),
+    });
+
+    if (wordCount < resolvedMinWords * 0.5) {
+      tf = 0;
+    }
+    if (wordCount < 20) {
+      tf = 0;
+      org = Math.min(org, 0.5);
+      gra = Math.min(gra, 0.5);
+      voc = Math.min(voc, 1.0);
+    }
+
+    const finalBand10 =
+      wordCap.scoreCap10 !== null ? Math.min(aiBand10, wordCap.scoreCap10) : aiBand10;
+    const cefrEstimate = getVstepCefrEstimate(finalBand10);
+
+    let summaryVi =
+      String(parsed.summaryVi || '').trim() ||
+      `Bài viết đạt khoảng ${finalBand10.toFixed(1)}/10.0 (${cefrEstimate}). Hãy xem các gợi ý sửa câu bên dưới để nâng cấp từ vựng và cấu trúc ngữ pháp.`;
+    const wasCapped =
+      wordCap.scoreCap10 !== null &&
+      Boolean(wordCap.wordPenaltyReasonVi) &&
+      (aiBand10 > wordCap.scoreCap10 || wordCount < resolvedMinWords * 0.5);
+    if (
+      wasCapped &&
+      wordCap.wordPenaltyReasonVi &&
+      !summaryVi.includes('yêu cầu tối thiểu') &&
+      !summaryVi.includes('dưới 20 từ') &&
+      !summaryVi.includes('giới hạn ở')
+    ) {
+      summaryVi = `${summaryVi} ${wordCap.wordPenaltyReasonVi}`;
+    }
 
     return res.json({
       overallBand10: finalBand10,
@@ -1205,9 +1262,7 @@ Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấ
         vocabulary: Number(voc.toFixed(1)),
         grammar: Number(gra.toFixed(1)),
       },
-      summaryVi:
-        parsed.summaryVi ||
-        `Bài viết đạt khoảng ${finalBand10}/10.0 (${cefrEstimate}). Hãy xem các gợi ý sửa câu bên dưới để nâng cấp từ vựng và cấu trúc ngữ pháp.`,
+      summaryVi,
       sentenceCorrections: Array.isArray(parsed.sentenceCorrections)
         ? parsed.sentenceCorrections.slice(0, 6)
         : [],
@@ -1254,6 +1309,7 @@ Chấm theo 4 nhóm tiêu chí VSTEP (mỗi tiêu chí 0.0 - 3.0 điểm, quy đ
 4. grammar (0-3): Đa dạng cấu trúc câu phức và chính xác ngữ pháp khi nói.
 
 QUAN TRỌNG:
+- Quy đổi cefrEstimate bắt buộc theo overallBand10 (làm tròn 0.5): < 4.0 là "Chưa đạt B1", 4.0–5.5 là "B1", 6.0–8.0 là "B2", ≥ 8.5 là "C1".
 - Trong "sentenceCorrections", trích xuất 2 đến 5 câu hoặc cụm từ nguyên văn ("original") từ bài nói của học viên, sửa lỗi và nâng cấp thành câu nói tự nhiên chuẩn B2–C1 ("improved"), kèm giải thích ngắn gọn bằng tiếng Việt ("reasonVi"). Chuỗi "original" PHẢI khớp chính xác với đoạn văn bản trong bài làm của học viên để bấm 1 chạm thay thế.
 - Trong "upgradedSample", viết lại bài nói mẫu hoàn chỉnh chuẩn VSTEP B2–C1 phát triển từ chính ý tưởng của học viên.`;
 
@@ -1320,17 +1376,21 @@ Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài
 
     const parsed = JSON.parse(response.text || '{}');
     const c = parsed.criteria || {};
-    const tf = Math.min(3, Math.max(0, Number(c.taskFulfillment ?? 1.5)));
-    const org = Math.min(3, Math.max(0, Number(c.organization ?? 1.5)));
-    const voc = Math.min(3, Math.max(0, Number(c.vocabulary ?? 1.5)));
-    const gra = Math.min(3, Math.max(0, Number(c.grammar ?? 1.5)));
-    const computedBand10 = Number((((tf + org + voc + gra) / 12) * 10).toFixed(1));
+    const clamp3 = (val: unknown, fb = 1.5) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.min(3, Math.max(0, n)) : fb;
+    };
+    const tf = clamp3(c.taskFulfillment);
+    const org = clamp3(c.organization);
+    const voc = clamp3(c.vocabulary);
+    const gra = clamp3(c.grammar);
+    const computedBand10 = roundToHalf((((tf + org + voc + gra) / 12) * 10));
+    const parsedOverallNum = Number(parsed.overallBand10);
     const finalBand10 =
-      typeof parsed.overallBand10 === 'number' && parsed.overallBand10 > 0
-        ? Number(Math.min(10, Math.max(0, parsed.overallBand10)).toFixed(1))
+      Number.isFinite(parsedOverallNum) && parsedOverallNum > 0
+        ? roundToHalf(Math.min(10, Math.max(0, parsedOverallNum)))
         : computedBand10;
-    const cefrEstimate =
-      finalBand10 >= 8.5 ? 'C1' : finalBand10 >= 6.0 ? 'B2' : 'B1';
+    const cefrEstimate = getVstepCefrEstimate(finalBand10);
 
     return res.json({
       overallBand10: finalBand10,
@@ -1343,7 +1403,7 @@ Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài
       },
       summaryVi:
         parsed.summaryVi ||
-        `Bài nói đạt khoảng ${finalBand10}/10.0 (${cefrEstimate}). Bạn có thể nghe phát âm và áp dụng các câu nâng cấp bên dưới.`,
+        `Bài nói đạt khoảng ${finalBand10.toFixed(1)}/10.0 (${cefrEstimate}). Bạn có thể nghe phát âm và áp dụng các câu nâng cấp bên dưới.`,
       sentenceCorrections: Array.isArray(parsed.sentenceCorrections)
         ? parsed.sentenceCorrections.slice(0, 6)
         : [],
@@ -1981,18 +2041,20 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
     const p2 = normalizePart(parsed.part2Criteria, !part2Text, 2, p2Task.sampleAnswer || '');
     const p3 = normalizePart(parsed.part3Criteria, !part3Text, 3, p3Task.sampleAnswer || '');
     const overallBand10 = roundHalf(p1.total10 * 0.25 + p2.total10 * 0.35 + p3.total10 * 0.4);
+    const cefrEstimate = getVstepCefrEstimate(overallBand10);
 
     const payload = {
       part1Score: p1.total10,
       part2Score: p2.total10,
       part3Score: p3.total10,
       overallBand10,
+      cefrEstimate,
       part1Criteria: p1,
       part2Criteria: p2,
       part3Criteria: p3,
       overallBandComment:
         parsed.overallBandComment ||
-        `Tổng điểm Speaking VSTEP đạt ${overallBand10.toFixed(1)}/10.0 (Part 1: ${p1.total10.toFixed(1)} · Part 2: ${p2.total10.toFixed(1)} · Part 3: ${p3.total10.toFixed(1)}).`,
+        `Tổng điểm Speaking VSTEP đạt ${overallBand10.toFixed(1)}/10.0 — ${cefrEstimate} (Part 1: ${p1.total10.toFixed(1)} · Part 2: ${p2.total10.toFixed(1)} · Part 3: ${p3.total10.toFixed(1)}).`,
       isAiGraded: true,
     };
     setServerCache(cacheKey, payload);
@@ -2591,7 +2653,9 @@ app.post('/api/ai/writing-coach', requireGeminiKey, async (req, res) => {
   } = req.body || {};
 
   const cleanText = String(studentText || '').trim();
-  const wordCount = cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0;
+  const isTask1 = Number(partNumber) === 1;
+  const resolvedMinWords = Math.max(1, Math.round(Number(minWords) || (isTask1 ? 120 : 250)));
+  const wordCount = countWritingWords(cleanText);
 
   if (wordCount < 5) {
     return res.status(400).json({
@@ -2600,16 +2664,21 @@ app.post('/api/ai/writing-coach', requireGeminiKey, async (req, res) => {
   }
 
   try {
-    const isTask1 = Number(partNumber) === 1;
     const systemInstruction = `Bạn là Giám khảo Chấm thi Viết VSTEP B1–B2–C1 Cấp cao (Bộ GD&ĐT).
-Chấm bài ${isTask1 ? 'Writing Task 1 (Thư/Email, ≥120 từ)' : 'Writing Task 2 (Bài luận Essay, ≥250 từ)'} trên thang điểm 10.0 cho từng tiêu chí (taskFulfillment, organization, vocabulary, grammar) và điểm tổng overallScore (thang 10.0, làm tròn 0.5).
+Chấm bài ${isTask1 ? 'Writing Task 1 (Thư/Email, ≥120 từ)' : 'Writing Task 2 (Bài luận Essay, ≥250 từ)'} trên thang điểm 0.0–10.0 cho từng tiêu chí (taskFulfillment, organization, vocabulary, grammar) và điểm tổng overallScore (thang 0.0–10.0, làm tròn 0.5).
+QUY TẮC TRẦN ĐIỂM BẮT BUỘC THEO SỐ TỪ (hiện tại ${wordCount}/${resolvedMinWords} từ):
+- Dưới 20 từ: taskFulfillment = 0, overallScore tối đa 1.0/10.
+- Dưới 50% số từ tối thiểu: taskFulfillment = 0, overallScore tối đa 2.0/10.
+- Từ 50% đến dưới 65% số từ tối thiểu: overallScore tối đa 3.5/10.
+- Từ 65% đến dưới 90% số từ tối thiểu: overallScore tối đa 6.0/10.
+- Quy đổi bậc VSTEP: < 4.0 là Chưa đạt B1, 4.0–5.5 là B1, 6.0–8.0 là B2, ≥ 8.5 là C1.
 Trả về nhận xét chi tiết bằng tiếng Việt (overallFeedbackVi), danh sách 2-5 câu cần sửa lỗi hoặc nâng cấp (sentenceCorrections: original, improved, explanationVi), và 3 bài mẫu hoàn chỉnh phân hóa theo 3 cấp độ: sampleB1 (Band 4.0-5.5), sampleB2 (Band 6.0-8.0), sampleC1 (Band 8.5-10.0).`;
 
     const userPrompt = `Đề bài (${title}):
 ${stimulusText}
 ${Array.isArray(bulletPoints) && bulletPoints.length > 0 ? bulletPoints.join('\n') : ''}
 
-Bài làm của học viên (${wordCount}/${minWords} từ):
+Bài làm của học viên (${wordCount}/${resolvedMinWords} từ):
 """
 ${cleanText.slice(0, 3500)}
 """`;
@@ -2666,7 +2735,79 @@ ${cleanText.slice(0, 3500)}
     });
 
     const parsed = JSON.parse(response.text || '{}');
-    return res.json(parsed);
+    const c = parsed.criteria || {};
+    const clamp10 = (val: unknown, fb = 0) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? roundToHalf(Math.min(10, Math.max(0, n))) : fb;
+    };
+
+    let tf10 = clamp10(c.taskFulfillment, 0);
+    let org10 = clamp10(c.organization, 0);
+    let voc10 = clamp10(c.vocabulary, 0);
+    let gra10 = clamp10(c.grammar, 0);
+
+    const parsedOverallNum = Number(parsed.overallScore);
+    const aiScore10 = Number.isFinite(parsedOverallNum)
+      ? roundToHalf(Math.min(10, Math.max(0, parsedOverallNum)))
+      : roundToHalf((tf10 + org10 + voc10 + gra10) / 4);
+
+    const wordCap = applyWritingWordCountCap({
+      wordCount,
+      minWords: resolvedMinWords,
+      taskFulfilment: Math.round((tf10 / 10) * 3),
+      grammar: Math.round((gra10 / 10) * 3),
+      vocabulary: Math.round((voc10 / 10) * 3),
+      organization: Math.round((org10 / 10) * 3),
+    });
+
+    if (wordCount < resolvedMinWords * 0.5) {
+      tf10 = 0;
+    }
+    if (wordCount < 20) {
+      tf10 = 0;
+      org10 = Math.min(org10, 1.5);
+      gra10 = Math.min(gra10, 1.5);
+      voc10 = Math.min(voc10, 2.5);
+    }
+
+    const finalScore10 =
+      wordCap.scoreCap10 !== null ? Math.min(aiScore10, wordCap.scoreCap10) : aiScore10;
+    const cefrEstimate = getVstepCefrEstimate(finalScore10);
+
+    let overallFeedbackVi = String(parsed.overallFeedbackVi || '').trim();
+    const wasCapped =
+      wordCap.scoreCap10 !== null &&
+      Boolean(wordCap.wordPenaltyReasonVi) &&
+      (aiScore10 > wordCap.scoreCap10 || wordCount < resolvedMinWords * 0.5);
+    if (
+      wasCapped &&
+      wordCap.wordPenaltyReasonVi &&
+      !overallFeedbackVi.includes('yêu cầu tối thiểu') &&
+      !overallFeedbackVi.includes('dưới 20 từ') &&
+      !overallFeedbackVi.includes('giới hạn ở')
+    ) {
+      overallFeedbackVi = overallFeedbackVi
+        ? `${overallFeedbackVi} ${wordCap.wordPenaltyReasonVi}`
+        : wordCap.wordPenaltyReasonVi;
+    }
+
+    return res.json({
+      overallScore: finalScore10,
+      cefrEstimate,
+      criteria: {
+        taskFulfillment: tf10,
+        organization: org10,
+        vocabulary: voc10,
+        grammar: gra10,
+      },
+      overallFeedbackVi,
+      sentenceCorrections: Array.isArray(parsed.sentenceCorrections)
+        ? parsed.sentenceCorrections.slice(0, 6)
+        : [],
+      sampleB1: String(parsed.sampleB1 || ''),
+      sampleB2: String(parsed.sampleB2 || ''),
+      sampleC1: String(parsed.sampleC1 || ''),
+    });
   } catch (err: any) {
     console.warn('Error in /api/ai/writing-coach:', err);
     return res.status(err?.statusCode || 500).json({
@@ -2689,7 +2830,8 @@ app.post('/api/ai/speaking-coach', requireGeminiKey, async (req, res) => {
   try {
     const pNum = Number(partNumber) || 1;
     const systemInstruction = `Bạn là Giám khảo Chấm thi Nói VSTEP B1–B2–C1 Cấp cao (Bộ GD&ĐT).
-Chấm bài Speaking Part ${pNum} (${title}) dựa trên transcript học viên trên thang 10.0 cho 5 tiêu chí (grammar, vocabulary, pronunciation, fluency, discourse) và overallScore (thang 10.0).
+Chấm bài Speaking Part ${pNum} (${title}) dựa trên transcript học viên trên thang 0.0–10.0 cho 5 tiêu chí (grammar, vocabulary, pronunciation, fluency, discourse) và overallScore (thang 0.0–10.0, làm tròn 0.5).
+Quy đổi bậc VSTEP: < 4.0 là Chưa đạt B1, 4.0–5.5 là B1, 6.0–8.0 là B2, ≥ 8.5 là C1.
 Trả về nhận xét chi tiết bằng tiếng Việt (overallFeedbackVi), danh sách 2-5 câu nói cần nâng cấp (sentenceCorrections: original, improved, explanationVi), và 3 bài nói mẫu phân hóa theo 3 cấp độ: sampleB1, sampleB2, sampleC1.`;
 
     const userPrompt = `Đề bài Speaking Part ${pNum} (${title}):
@@ -2753,7 +2895,40 @@ ${cleanText.slice(0, 3000)}
     });
 
     const parsed = JSON.parse(response.text || '{}');
-    return res.json(parsed);
+    const c = parsed.criteria || {};
+    const clamp10 = (val: unknown, fb = 0) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? roundToHalf(Math.min(10, Math.max(0, n))) : fb;
+    };
+    const grammar = clamp10(c.grammar, 0);
+    const vocabulary = clamp10(c.vocabulary, 0);
+    const pronunciation = clamp10(c.pronunciation, 0);
+    const fluency = clamp10(c.fluency, 0);
+    const discourse = clamp10(c.discourse, 0);
+    const parsedOverallNum = Number(parsed.overallScore);
+    const overallScore = Number.isFinite(parsedOverallNum)
+      ? roundToHalf(Math.min(10, Math.max(0, parsedOverallNum)))
+      : roundToHalf((grammar + vocabulary + pronunciation + fluency + discourse) / 5);
+    const cefrEstimate = getVstepCefrEstimate(overallScore);
+
+    return res.json({
+      overallScore,
+      cefrEstimate,
+      criteria: {
+        grammar,
+        vocabulary,
+        pronunciation,
+        fluency,
+        discourse,
+      },
+      overallFeedbackVi: String(parsed.overallFeedbackVi || '').trim(),
+      sentenceCorrections: Array.isArray(parsed.sentenceCorrections)
+        ? parsed.sentenceCorrections.slice(0, 6)
+        : [],
+      sampleB1: String(parsed.sampleB1 || ''),
+      sampleB2: String(parsed.sampleB2 || ''),
+      sampleC1: String(parsed.sampleC1 || ''),
+    });
   } catch (err: any) {
     console.warn('Error in /api/ai/speaking-coach:', err);
     return res.status(err?.statusCode || 500).json({

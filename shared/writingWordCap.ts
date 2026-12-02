@@ -34,8 +34,25 @@ export function countWritingWords(text: string | null | undefined): number {
     .filter((w) => w.length > 0).length;
 }
 
-function roundToHalf(value: number): number {
+export function roundToHalf(value: number): number {
   return Math.round(value * 2) / 2;
+}
+
+export type VstepCefrEstimate = 'Chưa đạt B1' | 'B1' | 'B2' | 'C1';
+
+/**
+ * Canonical VSTEP 10-point CEFR band mapping:
+ * - < 4.0: Chưa đạt B1
+ * - 4.0–5.5: B1
+ * - 6.0–8.0: B2
+ * - >= 8.5: C1
+ */
+export function getVstepCefrEstimate(score10: number): VstepCefrEstimate {
+  const safe = Number.isFinite(score10) ? score10 : 0;
+  if (safe >= 8.5) return 'C1';
+  if (safe >= 6.0) return 'B2';
+  if (safe >= 4.0) return 'B1';
+  return 'Chưa đạt B1';
 }
 
 function clampCriterion(value: number): number {

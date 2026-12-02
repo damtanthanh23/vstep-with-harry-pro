@@ -1805,7 +1805,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                 ? 'Bậc 4 (B2)'
                                 : results.listeningScore10 >= 4.0
                                 ? 'Bậc 3 (B1)'
-                                : 'Dưới B1 (< 4.0)'}
+                                : 'Chưa đạt B1 (< 4.0)'}
                             </td>
                           </tr>
                           <tr className="bg-slate-50/60">
@@ -1825,7 +1825,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                 ? 'Bậc 4 (B2)'
                                 : results.readingScore10 >= 4.0
                                 ? 'Bậc 3 (B1)'
-                                : 'Dưới B1 (< 4.0)'}
+                                : 'Chưa đạt B1 (< 4.0)'}
                             </td>
                           </tr>
                           {results.writing && (
@@ -1846,7 +1846,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                   ? 'Bậc 4 (B2)'
                                   : (results.writingScore10 ?? 0) >= 4.0
                                   ? 'Bậc 3 (B1)'
-                                  : 'Dưới B1 (< 4.0)'}
+                                  : 'Chưa đạt B1 (< 4.0)'}
                               </td>
                             </tr>
                           )}
@@ -1868,7 +1868,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                   ? 'Bậc 4 (B2)'
                                   : (results.speakingScore10 ?? 0) >= 4.0
                                   ? 'Bậc 3 (B1)'
-                                  : 'Dưới B1 (< 4.0)'}
+                                  : 'Chưa đạt B1 (< 4.0)'}
                               </td>
                             </tr>
                           )}

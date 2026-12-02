@@ -24,10 +24,11 @@ import { WritingTask, WritingSubmission, SAMPLE_B1_WRITING_TASKS } from '../type
 import { examAudioManager } from '../utils/audioManager';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
+import { getVstepCefrEstimate, VstepCefrEstimate } from '../../shared/writingWordCap';
 
 interface InStageWritingCoachResult {
   overallBand10: number;
-  cefrEstimate: 'B1' | 'B2' | 'C1';
+  cefrEstimate: VstepCefrEstimate | string;
   criteria: {
     taskFulfillment: number;
     organization: number;
@@ -1033,14 +1034,30 @@ export const WritingSectionStage: React.FC<WritingSectionStageProps> = ({
                         {activeCoachResult.overallBand10.toFixed(1)}/10
                       </span>
                     </div>
-                    <div className="rounded-2xl bg-[#8438C8] text-white px-3.5 py-2 text-center">
-                      <span className="block text-xs font-black uppercase opacity-80">
-                        Trình độ
-                      </span>
-                      <span className="font-mono text-lg font-black tabular-nums">
-                        {activeCoachResult.cefrEstimate}
-                      </span>
-                    </div>
+                    {(() => {
+                      const cefrLabel = getVstepCefrEstimate(activeCoachResult.overallBand10);
+                      const isBelowB1 = activeCoachResult.overallBand10 < 4.0;
+                      return (
+                        <div
+                          className={`rounded-2xl px-3.5 py-2 text-center ${
+                            isBelowB1
+                              ? 'bg-slate-700 text-white'
+                              : 'bg-[#8438C8] text-white'
+                          }`}
+                        >
+                          <span className="block text-xs font-black uppercase opacity-80">
+                            Trình độ
+                          </span>
+                          <span
+                            className={`font-mono font-black tabular-nums ${
+                              isBelowB1 ? 'text-xs sm:text-sm' : 'text-lg'
+                            }`}
+                          >
+                            {cefrLabel}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

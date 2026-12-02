@@ -28,6 +28,7 @@ import { GlobalSelectionDictionaryPopover } from '../GlobalSelectionDictionaryPo
 import { recordStudyActivity } from '../../services/streakService';
 import { useAuth } from '../../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../../utils/aiErrorHelper';
+import { getVstepCefrEstimate } from '../../../shared/writingWordCap';
 
 interface WritingSpeakingPracticeViewProps {
   tests: TestMetadata[];
@@ -755,22 +756,39 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                                 <span className="text-xs font-black uppercase text-slate-400 block">
                                   Điểm VSTEP Writing AI Chấm
                                 </span>
-                                <span className="text-xl font-black text-[#8B3FD9] dark:text-purple-300 tabular-nums">
-                                  {aiRes.overallScore ?? aiRes.score ?? 6.5}/10
-                                </span>
+                                <div className="flex items-center gap-2 mt-0.5">
+                                  <span className="text-xl font-black text-[#8B3FD9] dark:text-purple-300 tabular-nums">
+                                    {Number(aiRes.overallScore ?? aiRes.score ?? 0).toFixed(1)}/10
+                                  </span>
+                                  {(() => {
+                                    const s10 = Number(aiRes.overallScore ?? aiRes.score ?? 0);
+                                    const cefr = getVstepCefrEstimate(s10);
+                                    return (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${
+                                          s10 < 4.0
+                                            ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                            : 'bg-purple-100 dark:bg-purple-900/60 text-[#8B3FD9] dark:text-purple-200'
+                                        }`}
+                                      >
+                                        {cefr}
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
                               </div>
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-bold tabular-nums">
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                                  Task: <strong>{aiRes.criteria?.taskFulfillment ?? 6.5}</strong>
+                                  Task: <strong>{Number(aiRes.criteria?.taskFulfillment ?? 0).toFixed(1)}</strong>
                                 </span>
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                                  Mạch lạc: <strong>{aiRes.criteria?.organization ?? 6.5}</strong>
+                                  Mạch lạc: <strong>{Number(aiRes.criteria?.organization ?? 0).toFixed(1)}</strong>
                                 </span>
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                                  Từ vựng: <strong>{aiRes.criteria?.vocabulary ?? 6.5}</strong>
+                                  Từ vựng: <strong>{Number(aiRes.criteria?.vocabulary ?? 0).toFixed(1)}</strong>
                                 </span>
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                                  Ngữ pháp: <strong>{aiRes.criteria?.grammar ?? 6.5}</strong>
+                                  Ngữ pháp: <strong>{Number(aiRes.criteria?.grammar ?? 0).toFixed(1)}</strong>
                                 </span>
                               </div>
                             </div>
@@ -1273,13 +1291,30 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
                         {/* AI Speaking Result */}
                         {aiRes && (
                           <div className="pt-2.5 border-t border-rose-200 dark:border-slate-700 space-y-2.5 text-xs">
-                            <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-rose-200 dark:border-slate-700">
+                            <div className="flex items-center justify-between gap-2 flex-wrap bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-rose-200 dark:border-slate-700">
                               <span className="font-black text-slate-600 dark:text-slate-300">
                                 Điểm Speaking AI:
                               </span>
-                              <span className="text-lg font-black text-[#EA2B2B] dark:text-rose-400 tabular-nums">
-                                {aiRes.overallScore ?? aiRes.score ?? 6.5}/10
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-lg font-black text-[#EA2B2B] dark:text-rose-400 tabular-nums">
+                                  {Number(aiRes.overallScore ?? aiRes.score ?? 0).toFixed(1)}/10
+                                </span>
+                                {(() => {
+                                  const s10 = Number(aiRes.overallScore ?? aiRes.score ?? 0);
+                                  const cefr = getVstepCefrEstimate(s10);
+                                  return (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${
+                                        s10 < 4.0
+                                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                          : 'bg-rose-100 dark:bg-rose-900/60 text-[#EA2B2B] dark:text-rose-200'
+                                      }`}
+                                    >
+                                      {cefr}
+                                    </span>
+                                  );
+                                })()}
+                              </div>
                             </div>
 
                             {aiRes.overallFeedbackVi && (

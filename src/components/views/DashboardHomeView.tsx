@@ -597,14 +597,14 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
     if (score >= 8.5) return { label: 'Bậc 5 (C1)', color: 'bg-amber-300 text-slate-950' };
     if (score >= 6.0) return { label: 'Bậc 4 (B2)', color: 'bg-lime-200 text-slate-950' };
     if (score >= 4.0) return { label: 'Bậc 3 (B1)', color: 'bg-sky-200 text-slate-950' };
-    return { label: 'Dưới B1 (<4.0)', color: 'bg-slate-200 text-slate-900' };
+    return { label: 'Chưa đạt B1 (<4.0)', color: 'bg-slate-200 text-slate-900' };
   };
 
   const getSkillLevelLabel = (score: number) => {
     if (score >= 8.5) return 'Bậc 5 - C1';
     if (score >= 6.0) return 'Bậc 4 - B2';
     if (score >= 4.0) return 'Bậc 3 - B1';
-    return 'Dưới B1';
+    return 'Chưa đạt B1';
   };
 
   const overallBadge = getLevelBadgeForScore(targetScores.overall);

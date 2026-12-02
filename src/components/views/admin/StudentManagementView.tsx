@@ -575,7 +575,7 @@ try {
     if (score >= 8.5) return 'Bậc 5 (C1)';
     if (score >= 6.0) return 'Bậc 4 (B2)';
     if (score >= 4.0) return 'Bậc 3 (B1)';
-    return 'Dưới chuẩn B1';
+    return 'Chưa đạt B1';
   };
 
   const getRoleBadge = (role: string, email?: string) => {
