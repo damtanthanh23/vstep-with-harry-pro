@@ -75,19 +75,7 @@ function addDaysToKey(dateKey: string, deltaDays: number): string {
 export function loadRawStreakStorage(explicitUid?: string | null): StudyStreakStorage {
   const key = getStreakKeyForUser(explicitUid);
   try {
-    let raw = localStorage.getItem(key);
-    if (!raw) {
-      // One-time migration from legacy shared key if present
-      const legacyRaw = localStorage.getItem(LEGACY_STREAK_STORAGE_KEY);
-      if (legacyRaw) {
-        raw = legacyRaw;
-        try {
-          localStorage.setItem(key, legacyRaw);
-        } catch {
-          // Ignore
-        }
-      }
-    }
+    const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.activeDates)) {
@@ -140,7 +128,6 @@ function saveRawStreakStorage(
 
   try {
     localStorage.setItem(key, JSON.stringify(normalized));
-    localStorage.setItem(LEGACY_VOCAB_STREAK_KEY, String(computed.currentStreak));
   } catch (e) {
     console.warn('Could not save streak storage:', e);
   }

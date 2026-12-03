@@ -186,7 +186,7 @@ async function requireFirebaseUser(
         ? payload.role.trim().toLowerCase()
         : undefined;
     const isAdminOrStaff =
-      email === ADMIN_EXEMPT_EMAIL ||
+      (email === ADMIN_EXEMPT_EMAIL && payload.email_verified === true) ||
       tokenRole === 'admin' ||
       tokenRole === 'co_teacher' ||
       payload.admin === true;
@@ -548,6 +548,8 @@ async function callGemini(options: {
         contents: options.contents,
         config: safeConfig,
       });
+      // Prevent late rejections after timeoutPromise wins Promise.race from crashing Node
+      genPromise.catch(() => {});
 
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         timerId = setTimeout(() => {

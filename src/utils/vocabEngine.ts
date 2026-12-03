@@ -488,11 +488,7 @@ export function generateQuizQuestionForItem(
   const usedDisplayLabels = new Set<string>();
 
   const correctLabel =
-    subMode === 'word_to_meaning'
-      ? targetItem.meaningVi
-      : subMode === 'context_cloze' && targetItem.cloze
-      ? targetItem.cloze.answerText
-      : targetItem.word;
+    subMode === 'word_to_meaning' ? targetItem.meaningVi : targetItem.word;
 
   usedDisplayLabels.add(
     subMode === 'word_to_meaning'

@@ -721,6 +721,14 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     return due;
   }, [vocabState.srsMap]);
 
+  const officialTopicDeckCount = useMemo(
+    () =>
+      adaptedSystemDecks.filter(
+        (d) => d.categoryType === '15_topics' || d.id.startsWith('deck_official_')
+      ).length,
+    [adaptedSystemDecks]
+  );
+
   // If Game Runner is active, render VocabGameRunner full-width
   if (activeGameConfig) {
     return (
@@ -768,14 +776,6 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   const activeDeckItems = selectedDeckId ? normalizedByDeckId[selectedDeckId] || [] : [];
   const isPersonalActiveDeck = Boolean(
     selectedDeckId && personalDecks.some((d) => d.id === selectedDeckId)
-  );
-
-  const officialTopicDeckCount = useMemo(
-    () =>
-      adaptedSystemDecks.filter(
-        (d) => d.categoryType === '15_topics' || d.id.startsWith('deck_official_')
-      ).length,
-    [adaptedSystemDecks]
   );
 
   return (

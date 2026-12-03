@@ -20,7 +20,8 @@ import { Question, TestMetadata } from '../types/exam';
 import { normalizeImportedExamData } from '../services/examService';
 import { useAuth } from '../context/AuthContext';
 import { formatAiErrorMessage, parseAiResponseError } from '../utils/aiErrorHelper';
-import { aiFetch } from '../utils/aiFetch';
+import { aiFetch, isAiTimeoutError } from '../utils/aiFetch';
+import { PDF_TOO_LONG_MESSAGE } from '../../shared/aiDeadlines';
 
 interface AiPdfUploadModalProps {
   isOpen: boolean;
@@ -178,7 +179,9 @@ export const AiPdfUploadModal: React.FC<AiPdfUploadModalProps> = ({
     } catch (err) {
       console.error('Error parsing exam:', err);
       setErrorMessage(
-        err instanceof Error && err.message
+        isAiTimeoutError(err)
+          ? PDF_TOO_LONG_MESSAGE
+          : err instanceof Error && err.message
           ? err.message
           : formatAiErrorMessage({
               role: userProfile?.role,

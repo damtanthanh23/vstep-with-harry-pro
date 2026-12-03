@@ -137,6 +137,7 @@ export interface ComprehensiveExamResult {
  * Helper to round a 0-10 score to the nearest 0.5 according to official VSTEP rules
  */
 export function roundToHalf(value: number): number {
+  if (!Number.isFinite(value)) return 0;
   return Math.round(Math.max(0, Math.min(10, value)) * 2) / 2;
 }
 
@@ -150,12 +151,13 @@ export function roundToHalf(value: number): number {
  */
 export function mapScoreToCEFR(scoreInput: number, directScore10?: number): CEFRLevelInfo {
   // Support both 0-10 VSTEP score and 0-100 percentage input seamlessly
+  const safeScoreInput = Number.isFinite(scoreInput) ? scoreInput : 0;
   const raw10 =
-    typeof directScore10 === 'number'
+    typeof directScore10 === 'number' && Number.isFinite(directScore10)
       ? directScore10
-      : scoreInput <= 10
-      ? scoreInput
-      : scoreInput / 10;
+      : safeScoreInput <= 10
+      ? safeScoreInput
+      : safeScoreInput / 10;
   const vstep10 = roundToHalf(raw10);
 
   if (vstep10 < 4.0) {
@@ -905,17 +907,19 @@ export function calculateExamResults(
 
   if (writingScores) {
     // task1Score & task2Score are 0-12 from rubric; prefer explicit 0-10 score10 (e.g. when word-count cap applies)
+    const rawT1Score = Number.isFinite(writingScores.task1Score) ? writingScores.task1Score : 0;
+    const rawT2Score = Number.isFinite(writingScores.task2Score) ? writingScores.task2Score : 0;
     const t1_10 =
-      typeof writingScores.task1Score10 === 'number'
-        ? writingScores.task1Score10
-        : (writingScores.task1Score / 12) * 10;
+      typeof writingScores.task1Score10 === 'number' && Number.isFinite(writingScores.task1Score10)
+        ? Math.max(0, Math.min(10, writingScores.task1Score10))
+        : Math.max(0, Math.min(10, (rawT1Score / 12) * 10));
     const t2_10 =
-      typeof writingScores.task2Score10 === 'number'
-        ? writingScores.task2Score10
-        : (writingScores.task2Score / 12) * 10;
+      typeof writingScores.task2Score10 === 'number' && Number.isFinite(writingScores.task2Score10)
+        ? Math.max(0, Math.min(10, writingScores.task2Score10))
+        : Math.max(0, Math.min(10, (rawT2Score / 12) * 10));
     const writingExact10 = (t1_10 + t2_10 * 2) / 3;
     const writingScore10 = roundToHalf(writingExact10);
-    const writingRaw = writingScores.task1Score + writingScores.task2Score;
+    const writingRaw = rawT1Score + rawT2Score;
 
     writingReport = {
       rawScore: writingRaw,
@@ -933,12 +937,17 @@ export function calculateExamResults(
   }
 
   if (speakingScores) {
-    const p1 = Number(speakingScores.part1Score10 ?? speakingScores.part1Score ?? 0);
-    const p2 = Number(speakingScores.part2Score10 ?? speakingScores.part2Score ?? 0);
-    const p3 = Number(speakingScores.part3Score10 ?? speakingScores.part3Score ?? 0);
+    const rawP1 = Number(speakingScores.part1Score10 ?? speakingScores.part1Score ?? 0);
+    const rawP2 = Number(speakingScores.part2Score10 ?? speakingScores.part2Score ?? 0);
+    const rawP3 = Number(speakingScores.part3Score10 ?? speakingScores.part3Score ?? 0);
+    const p1 = Number.isFinite(rawP1) ? Math.max(0, Math.min(10, rawP1)) : 0;
+    const p2 = Number.isFinite(rawP2) ? Math.max(0, Math.min(10, rawP2)) : 0;
+    const p3 = Number.isFinite(rawP3) ? Math.max(0, Math.min(10, rawP3)) : 0;
     const speakingExact10 =
-      typeof speakingScores.overallBand10 === 'number' && speakingScores.overallBand10 > 0
-        ? speakingScores.overallBand10
+      typeof speakingScores.overallBand10 === 'number' &&
+      Number.isFinite(speakingScores.overallBand10) &&
+      speakingScores.overallBand10 > 0
+        ? Math.max(0, Math.min(10, speakingScores.overallBand10))
         : (p1 + p2 + p3 * 1.5) / 3.5;
     const speakingScore10 = roundToHalf(speakingExact10);
     const speakingRaw = Math.round((p1 + p2 + p3) * 10) / 10;

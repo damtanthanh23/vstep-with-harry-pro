@@ -358,9 +358,10 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
       audioUrl: string | undefined;
       audioDataUrl: string | undefined;
       durationSec: number;
-    }>
+    }>,
+    targetPartIndex?: 0 | 1 | 2
   ) => {
-    const partIdx = activePartIndexRef.current;
+    const partIdx = targetPartIndex !== undefined ? targetPartIndex : activePartIndexRef.current;
     const latest = submissionRef.current;
     const nextText =
       partial.text !== undefined ? partial.text : localTextsRef.current[partIdx];
@@ -489,6 +490,8 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
   const startRecordingSession = async () => {
     if (isReviewMode) return;
     setMicError(null);
+    const recordingPartIndex: 0 | 1 | 2 = activePartIndexRef.current;
+    const recordingPartNumber = (recordingPartIndex + 1) as 1 | 2 | 3;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
@@ -532,13 +535,16 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
           const blob = new Blob(audioChunksRef.current, { type: mimeType });
           const { playableUrl, persistentDataUrl } = await persistSpeakingAudioBlob(
             blob,
-            task.partNumber
+            recordingPartNumber
           );
-          updateCurrentPartSubmission({
-            audioUrl: playableUrl,
-            audioDataUrl: persistentDataUrl,
-            durationSec: Math.max(1, elapsed),
-          });
+          updateCurrentPartSubmission(
+            {
+              audioUrl: playableUrl,
+              audioDataUrl: persistentDataUrl,
+              durationSec: Math.max(1, elapsed),
+            },
+            recordingPartIndex
+          );
         }
       };
 
@@ -563,10 +569,9 @@ export const SpeakingSectionStage: React.FC<SpeakingSectionStageProps> = ({
             }
           }
           if (newTranscript.trim()) {
-            const partIdx = activePartIndexRef.current;
-            const currentVal = localTextsRef.current[partIdx] || '';
+            const currentVal = localTextsRef.current[recordingPartIndex] || '';
             const combined = (currentVal ? currentVal.trim() + ' ' : '') + newTranscript.trim();
-            updateCurrentPartSubmission({ text: combined });
+            updateCurrentPartSubmission({ text: combined }, recordingPartIndex);
           }
         };
 

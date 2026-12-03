@@ -151,6 +151,9 @@ export async function aiFetch(
           });
         }
       } catch {
+        if (didTimeout) {
+          throw new AiTimeoutError(AI_TIMEOUT_FRIENDLY_MESSAGE);
+        }
         // Fall through and return original 401 response
       }
     }

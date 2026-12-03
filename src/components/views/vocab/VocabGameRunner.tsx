@@ -1882,11 +1882,31 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                 )}{' '}
                 — {currentItem.meaningVi}
               </div>
-              {currentItem.exampleEn && (
-                <div className="text-xs opacity-85 italic">
-                  Ví dụ: &ldquo;{currentItem.exampleEn}&rdquo;
-                </div>
-              )}
+              {(() => {
+                const isContextCloze =
+                  currentStepMode === 'quiz' && currentQuizQuestion?.subMode === 'context_cloze';
+                const cloze = currentItem.cloze;
+                if (cloze && cloze.textWithBlank.includes('_____') && cloze.answerText) {
+                  const blankIdx = cloze.textWithBlank.indexOf('_____');
+                  const before = cloze.textWithBlank.slice(0, blankIdx);
+                  const after = cloze.textWithBlank.slice(blankIdx + '_____'.length);
+                  return (
+                    <div className="text-xs opacity-90 italic">
+                      {isContextCloze ? 'Câu đầy đủ: ' : 'Ví dụ: '}&ldquo;{before}
+                      <strong className="font-extrabold not-italic">{cloze.answerText}</strong>
+                      {after}&rdquo;
+                    </div>
+                  );
+                }
+                if (currentItem.exampleEn) {
+                  return (
+                    <div className="text-xs opacity-85 italic">
+                      Ví dụ: &ldquo;{currentItem.exampleEn}&rdquo;
+                    </div>
+                  );
+                }
+                return null;
+              })()}
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-center shrink-0">

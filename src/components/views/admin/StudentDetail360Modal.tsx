@@ -426,18 +426,6 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
-  const zodiac = student.birthDate ? getZodiacFromBirthDate(student.birthDate) : null;
-  const isOnline = isUserOnline(student);
-  const goals: UserTargetScores = student.targetScores || {
-    overall: 6.5,
-    listening: 6.5,
-    reading: 6.5,
-    writing: 6.5,
-    speaking: 6.5,
-  };
-
   // Compute analytics strictly from eligible full mock exam attempts for averages/max/pass rates
   const analytics = useMemo(() => {
     const examAttempts = attempts.filter((a) => isEligibleFullMockExamAttempt(a));
@@ -551,7 +539,7 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
     if (hasLoadedInProgress) {
       return null;
     }
-    if (student.activeDraftSummary && student.activeDraftSummary.testId) {
+    if (student?.activeDraftSummary && student.activeDraftSummary.testId) {
       return {
         testId: student.activeDraftSummary.testId,
         testTitle: student.activeDraftSummary.testTitle,
@@ -566,7 +554,19 @@ export const StudentDetail360Modal: React.FC<StudentDetail360ModalProps> = ({
       } as InProgressAttempt;
     }
     return null;
-  }, [inProgressMap, hasLoadedInProgress, student.activeDraftSummary]);
+  }, [inProgressMap, hasLoadedInProgress, student?.activeDraftSummary]);
+
+  if (!isOpen) return null;
+
+  const zodiac = student.birthDate ? getZodiacFromBirthDate(student.birthDate) : null;
+  const isOnline = isUserOnline(student);
+  const goals: UserTargetScores = student.targetScores || {
+    overall: 6.5,
+    listening: 6.5,
+    reading: 6.5,
+    writing: 6.5,
+    speaking: 6.5,
+  };
 
   const handleApplyRole = async (newRole: UserRole) => {
     if (!onRoleChange || isUpdatingRole) return;

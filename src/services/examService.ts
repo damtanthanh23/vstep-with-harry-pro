@@ -1026,10 +1026,14 @@ export async function retryPendingSpeakingAudiosForUser(
         const attemptDocRef = doc(db, 'users', userId, 'attempts', attemptId);
         let existingSpk: Record<string, any> = {};
         let existingFailed: number[] = [];
+        let docExists = false;
+        let readSucceeded = false;
 
         try {
           const snap = await getDoc(attemptDocRef);
+          readSucceeded = true;
           if (snap.exists()) {
+            docExists = true;
             const data = snap.data() as UserExamAttempt;
             if (data.speakingSubmission && typeof data.speakingSubmission === 'object') {
               existingSpk = { ...data.speakingSubmission };
@@ -1048,30 +1052,44 @@ export async function retryPendingSpeakingAudiosForUser(
         }
         const remainingFailedParts = Array.from(mergedFailedSet).sort((a, b) => a - b);
 
-        const nextSpk: Record<string, any> = {
-          ...existingSpk,
-          ...(uploadedUrls[1] ? { part1AudioUrl: uploadedUrls[1] } : {}),
-          ...(uploadedUrls[2] ? { part2AudioUrl: uploadedUrls[2] } : {}),
-          ...(uploadedUrls[3] ? { part3AudioUrl: uploadedUrls[3] } : {}),
-        };
-        delete nextSpk.part1AudioDataUrl;
-        delete nextSpk.part2AudioDataUrl;
-        delete nextSpk.part3AudioDataUrl;
+        // If the attempt hasn't been written to Firestore yet because it's still waiting in the
+        // offline pending submission queue, patch the queue & local backup directly so we never
+        // create a partial skeleton doc in Firestore before flushPendingSubmissionQueue runs.
+        const isQueuedOffline =
+          readSucceeded &&
+          !docExists &&
+          getPendingSubmissionQueue().some((q) => q.attempt?.attemptId === attemptId);
 
-        const patchPayload = sanitizeForFirestore({
-          speakingSubmission: nextSpk,
-          speakingAudioUploadFailed: remainingFailedParts,
-        });
+        let writeOk = false;
+        if (isQueuedOffline) {
+          writeOk = true;
+        } else {
+          const nextSpk: Record<string, any> = {
+            ...existingSpk,
+            ...(uploadedUrls[1] ? { part1AudioUrl: uploadedUrls[1] } : {}),
+            ...(uploadedUrls[2] ? { part2AudioUrl: uploadedUrls[2] } : {}),
+            ...(uploadedUrls[3] ? { part3AudioUrl: uploadedUrls[3] } : {}),
+          };
+          delete nextSpk.part1AudioDataUrl;
+          delete nextSpk.part2AudioDataUrl;
+          delete nextSpk.part3AudioDataUrl;
 
-        const writeRes = await safeSetDocDetailed(
-          attemptDocRef,
-          patchPayload,
-          { merge: true },
-          15000,
-          true
-        );
+          const patchPayload = sanitizeForFirestore({
+            speakingSubmission: nextSpk,
+            speakingAudioUploadFailed: remainingFailedParts,
+          });
 
-        if (writeRes.ok) {
+          const writeRes = await safeSetDocDetailed(
+            attemptDocRef,
+            patchPayload,
+            { merge: true },
+            15000,
+            true
+          );
+          writeOk = writeRes.ok;
+        }
+
+        if (writeOk) {
           uploaded += succeededParts.length;
           for (const p of succeededParts) {
             await deletePendingSpeakingAudio(userId, attemptId, p).catch(() => {});

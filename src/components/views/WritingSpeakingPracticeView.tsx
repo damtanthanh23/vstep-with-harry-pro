@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   PenTool,
   Mic,
@@ -145,6 +145,32 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
     return trimmed ? trimmed.split(/\s+/).length : 0;
   };
 
+  // Stop active SpeechRecognition cleanly on unmount or when switching tabs/tests
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+      setRecordingKey(null);
+    }
+  }, [activeSkillTab, selectedTestId]);
+
   const handleStartSpeechDictation = (sandboxKey: string) => {
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -157,14 +183,18 @@ export const WritingSpeakingPracticeView: React.FC<WritingSpeakingPracticeViewPr
       return;
     }
 
-    if (recordingKey === sandboxKey && recognitionRef.current) {
+    if (recognitionRef.current) {
+      const wasSameKey = recordingKey === sandboxKey;
       try {
         recognitionRef.current.stop();
       } catch {
         // ignore
       }
+      recognitionRef.current = null;
       setRecordingKey(null);
-      return;
+      if (wasSameKey) {
+        return;
+      }
     }
 
     try {

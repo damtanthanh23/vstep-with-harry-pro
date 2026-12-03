@@ -27,9 +27,7 @@ function getStorageKey(uid?: string | null): string {
 
 export function getMistakeRecords(uid?: string | null): MistakeRecord[] {
   try {
-    const raw =
-      localStorage.getItem(getStorageKey(uid)) ||
-      (uid ? localStorage.getItem(getStorageKey('guest')) : null);
+    const raw = localStorage.getItem(getStorageKey(uid));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
