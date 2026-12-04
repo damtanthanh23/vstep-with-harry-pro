@@ -67,6 +67,11 @@ import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 const StudentDetail360Modal = lazyWithRetry(() =>
   import('./StudentDetail360Modal').then((m) => ({ default: m.StudentDetail360Modal }))
 );
+const VocabAssignmentsAdminSection = lazyWithRetry(() =>
+  import('./VocabAssignmentsAdminSection').then((m) => ({
+    default: m.VocabAssignmentsAdminSection,
+  }))
+);
 import { getZodiacFromBirthDate } from '../ZodiacPixelMascot';
 import firebaseConfig from '../../../../firebase-applet-config.json';
 import {
@@ -94,7 +99,7 @@ type ActivityFilterType =
 
 export const StudentManagementView: React.FC<StudentManagementViewProps> = ({ onOpenTest }) => {
   const { currentUser, userProfile, isAdmin, isSuperAdmin, isCoTeacher, canManageExams } = useAuth();
-  const [activeMainTab, setActiveMainTab] = useState<'registered' | 'guest'>('registered');
+  const [activeMainTab, setActiveMainTab] = useState<'registered' | 'guest' | 'vocab_assignments'>('registered');
   const [guestSubmissions, setGuestSubmissions] = useState<GuestSubmission[]>([]);
   const [realStudents, setRealStudents] = useState<UserProfile[]>([]);
   const [showDemoStudents, setShowDemoStudents] = useState<boolean>(false);
@@ -962,9 +967,25 @@ try {
             </span>
           )}
         </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('vocab_assignments')}
+            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center gap-2 active:border-b-0 active:translate-y-1 ${
+              activeMainTab === 'vocab_assignments'
+                ? 'bg-indigo-600 text-white border-2 border-indigo-600 border-b-4 border-b-indigo-800'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border-2 border-[#E5E5E5] dark:border-slate-800 border-b-4 border-b-[#CECECE] dark:border-b-slate-950'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" />
+            <span>3. Giao bài từ vựng</span>
+          </button>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
+      {activeMainTab !== 'vocab_assignments' && (
       <div className="rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 border-2 border-[#E5E5E5] dark:border-slate-800 border-b-4 border-b-[#CECECE] dark:border-b-slate-950 space-y-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {/* Search Input */}
@@ -1149,8 +1170,23 @@ try {
           </label>
         </div>
       </div>
+      )}
 
-      {activeMainTab === 'guest' ? (
+      {activeMainTab === 'vocab_assignments' && isAdmin ? (
+        <React.Suspense
+          fallback={
+            <div className="rounded-3xl bg-white dark:bg-slate-900 p-8 text-center text-sm font-bold text-slate-500 border-2 border-slate-200 dark:border-slate-800">
+              Đang tải mục Giao bài từ vựng...
+            </div>
+          }
+        >
+          <VocabAssignmentsAdminSection
+            students={allStudents}
+            currentUserUid={currentUser?.uid || ''}
+            onShowToast={showToast}
+          />
+        </React.Suspense>
+      ) : activeMainTab === 'guest' ? (
         /* Guest Submissions Section */
         <div>
           <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 p-4 border border-amber-200 dark:border-amber-800 mb-5 flex items-start gap-3">

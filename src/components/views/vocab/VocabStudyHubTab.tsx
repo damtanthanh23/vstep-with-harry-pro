@@ -12,6 +12,7 @@ import {
   X,
   ArrowRight,
   Sparkles,
+  Settings,
 } from 'lucide-react';
 import { UserVocabDeck } from '../../../types/vocab';
 import { NormalizedVocabItem } from '../../../utils/vocabEngine';
@@ -28,6 +29,7 @@ export interface VocabStudyHubTabProps {
   vocabState: UserVocabPartitionState;
   onSelectDeck: (deckId: string) => void;
   onOpenGlobalSrsModal: () => void;
+  onOpenGameSettings?: () => void;
   onReplaySavedSessionSubset: (params: {
     session: VocabSavedSession;
     subsetType: 'wrong' | 'incomplete';
@@ -51,6 +53,7 @@ export const VocabStudyHubTab: React.FC<VocabStudyHubTabProps> = ({
   vocabState,
   onSelectDeck,
   onOpenGlobalSrsModal,
+  onOpenGameSettings,
   onReplaySavedSessionSubset,
 }) => {
   const [inspectingSession, setInspectingSession] = useState<VocabSavedSession | null>(null);
@@ -159,18 +162,30 @@ export const VocabStudyHubTab: React.FC<VocabStudyHubTabProps> = ({
       </div>
 
       {/* 2. Quick Deck Directory */}
-      <div className="bg-white border-2 border-[#E5E5E5] border-b-4 border-b-[#CECECE] rounded-3xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#58CC02]" />
-              Chọn nhanh bộ từ để luyện tập ({allDecks.length} bộ)
+      <div className="bg-white dark:bg-slate-900 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-800 rounded-3xl p-5 space-y-4">
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#58CC02] shrink-0" />
+              <span>Chọn chế độ học &amp; bộ từ ({allDecks.length} bộ)</span>
             </h2>
-            <p className="text-xs font-semibold text-slate-500">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               Nhấn vào bất kỳ bộ từ nào để mở 6 chế độ học (Thẻ từ, Trắc nghiệm, Nghe, Gõ từ, Ghép
               cặp, Đặc biệt)
             </p>
           </div>
+          {onOpenGameSettings && (
+            <button
+              type="button"
+              onClick={onOpenGameSettings}
+              title="Cài đặt game & âm thanh"
+              aria-label="Cài đặt game và âm thanh"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-[#E5E5E5] dark:border-slate-700 border-b-3 border-b-[#CECECE] dark:border-b-slate-800 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-extrabold transition-all cursor-pointer active:border-b-2 active:translate-y-0.5 shrink-0"
+            >
+              <Settings className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <span className="hidden sm:inline">Cài đặt game</span>
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-80 overflow-y-auto pr-1">

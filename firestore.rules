@@ -288,5 +288,96 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
       allow write: if isOwner(userId) || isAdmin();
     }
+
+    function isValidVocabAssignment(data) {
+      return data.keys().hasAll([
+          'title',
+          'deckIds',
+          'mode',
+          'minAccuracy',
+          'dueAt',
+          'assignedTo',
+          'createdBy',
+          'createdAt',
+          'active'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'deckIds',
+          'mode',
+          'minAccuracy',
+          'dueAt',
+          'assignedTo',
+          'createdBy',
+          'createdAt',
+          'active'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.deckIds is list
+        && data.deckIds.size() >= 1
+        && data.deckIds.size() <= 50
+        && data.mode in ['any', 'quiz', 'spell', 'dictation', 'match', 'mixed', 'flashcard', 'flappy', 'monkey']
+        && data.minAccuracy is number
+        && data.minAccuracy >= 0
+        && data.minAccuracy <= 100
+        && data.dueAt is number
+        && data.dueAt > 0
+        && (data.assignedTo == 'all' || (data.assignedTo is list && data.assignedTo.size() <= 500))
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.active is bool;
+    }
+
+    function isValidVocabAssignmentProgress(data) {
+      return data.keys().hasAll([
+          'status',
+          'bestAccuracy',
+          'sessions',
+          'lastSessionAt',
+          'passedAt'
+        ])
+        && data.keys().hasOnly([
+          'status',
+          'bestAccuracy',
+          'sessions',
+          'lastSessionAt',
+          'passedAt',
+          'displayName'
+        ])
+        && data.status in ['in_progress', 'passed']
+        && data.bestAccuracy is number
+        && data.bestAccuracy >= 0
+        && data.bestAccuracy <= 100
+        && data.sessions is number
+        && data.sessions >= 0
+        && data.sessions <= 100000
+        && data.lastSessionAt is number
+        && data.lastSessionAt > 0
+        && (data.passedAt == null || data.passedAt is number)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120));
+    }
+
+    // Teacher-assigned vocabulary tasks (Signed-in read; Admin-only create/update/delete)
+    match /vocab_assignments/{assignmentId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(assignmentId) && isValidVocabAssignment(request.resource.data);
+      allow delete: if isAdmin() && isValidId(assignmentId);
+
+      // Per-student progress (Student reads/writes only own doc; Admin reads all)
+      match /progress/{uid} {
+        allow read: if isAdmin() || isOwner(uid);
+        allow create, update: if isValidId(assignmentId)
+          && isValidId(uid)
+          && isOwner(uid)
+          && exists(/databases/$(database)/documents/vocab_assignments/$(assignmentId))
+          && isValidVocabAssignmentProgress(request.resource.data);
+        allow delete: if isAdmin() && isValidId(assignmentId) && isValidId(uid);
+      }
+    }
   }
 }

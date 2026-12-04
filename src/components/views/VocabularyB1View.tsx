@@ -56,6 +56,13 @@ import {
 import type { VocabCatalogPayload } from '../../types/vocabCatalog';
 import { LazySectionSkeleton, LazyModalSkeleton } from '../LazyLoadFallback';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import {
+  VocabGameSettings,
+  loadVocabGameSettings,
+  saveVocabGameSettings,
+  resetVocabGameSettings,
+} from '../../utils/vocabGameSettings';
+import { VocabAssignedTasksCard } from './vocab/VocabAssignedTasksCard';
 
 const VocabRoadmapsTab = lazyWithRetry(() =>
   import('./vocab/VocabRoadmapsTab').then((m) => ({ default: m.VocabRoadmapsTab }))
@@ -87,10 +94,15 @@ const VocabAiModal = lazyWithRetry(() =>
 const VocabQuickImportModal = lazyWithRetry(() =>
   import('./vocab/VocabQuickImportModal').then((m) => ({ default: m.VocabQuickImportModal }))
 );
+const VocabGameSettingsModal = lazyWithRetry(() =>
+  import('./vocab/VocabGameSettingsModal').then((m) => ({ default: m.VocabGameSettingsModal }))
+);
 
 export interface VocabularyB1ViewProps {
   selectedTestFilterId?: string | null;
   onClearTestFilter?: () => void;
+  initialSelectedDeckId?: string | null;
+  onClearInitialDeckId?: () => void;
   tests?: TestMetadata[];
   activeWorkspace?: 'study_hub' | 'roadmaps' | 'my_decks' | 'community';
   onWorkspaceChange?: (workspace: 'study_hub' | 'roadmaps' | 'my_decks' | 'community') => void;
@@ -121,6 +133,8 @@ interface ActiveSrsModalScope {
 export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   selectedTestFilterId,
   onClearTestFilter,
+  initialSelectedDeckId,
+  onClearInitialDeckId,
   tests = [],
   activeWorkspace: propWorkspace,
   onWorkspaceChange,
@@ -151,10 +165,25 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   const [vocabState, setVocabState] = useState<UserVocabPartitionState>(() =>
     loadUserVocabState('guest')
   );
+  const [gameSettings, setGameSettings] = useState<VocabGameSettings>(() =>
+    loadVocabGameSettings('guest')
+  );
+  const [isGameSettingsOpen, setIsGameSettingsOpen] = useState<boolean>(false);
 
   useEffect(() => {
     setVocabState(loadUserVocabState(currentUserId));
+    setGameSettings(loadVocabGameSettings(currentUserId));
   }, [currentUserId]);
+
+  const handleUpdateGameSettings = (nextSettings: VocabGameSettings) => {
+    const saved = saveVocabGameSettings(currentUserId, nextSettings);
+    setGameSettings(saved);
+  };
+
+  const handleResetGameSettings = () => {
+    const reset = resetVocabGameSettings(currentUserId);
+    setGameSettings(reset);
+  };
 
   // Personal Decks & Folders storage per user
   const personalDecksStorageKey = `langcert_personal_decks_v3_${currentUserId}`;
@@ -538,10 +567,19 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     setInternalWorkspace(ws);
     if (onWorkspaceChange) onWorkspaceChange(ws);
     setSelectedDeckId(null);
+    if (onClearInitialDeckId) onClearInitialDeckId();
   };
 
   // Active Deck Detail View State
   const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
+
+  const deckTitleMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    allDecks.forEach((d) => {
+      map[d.id] = d.title || d.name || d.id;
+    });
+    return map;
+  }, [allDecks]);
 
   // If user clicked a specific test's vocabulary button from TestSelectionView, open that exam deck
   useEffect(() => {
@@ -552,6 +590,15 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
       }
     }
   }, [selectedTestFilterId, normalizedByDeckId]);
+
+  // Deep-link to a specific vocab deck (e.g. from "Bài từ vựng được giao" on DashboardHomeView)
+  useEffect(() => {
+    if (initialSelectedDeckId && normalizedByDeckId[initialSelectedDeckId]) {
+      setIsAdminCatalogView(false);
+      setSelectedDeckId(initialSelectedDeckId);
+      if (onClearInitialDeckId) onClearInitialDeckId();
+    }
+  }, [initialSelectedDeckId, normalizedByDeckId, onClearInitialDeckId]);
 
   // Active Game Session Runner State
   const [activeGameConfig, setActiveGameSessionConfig] =
@@ -699,6 +746,84 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     savePersonalDecks(nextDecks);
   };
 
+  // Copy a single word into an existing personal deck (case-insensitive dedupe) or a brand-new personal deck
+  const handleCopyWordToPersonalDeck = (params: {
+    targetDeckId?: string;
+    newDeckTitle?: string;
+    item: NormalizedVocabItem;
+  }): { ok: boolean; duplicate?: boolean; deckId?: string; deckTitle?: string } => {
+    const normalizedWord = params.item.word.trim().toLowerCase();
+    const buildCopiedWord = (): ExtendedVocabItem => ({
+      id: `word_copy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      word: params.item.word,
+      phonetic: params.item.phonetic || '',
+      partOfSpeech: params.item.partOfSpeech || 'n',
+      meaningVi: params.item.meaningVi,
+      exampleEn: params.item.exampleEn || '',
+      exampleVi: params.item.exampleVi || '',
+      collocations: params.item.collocations,
+      note: params.item.note,
+      topic: params.item.topic,
+      cefr: params.item.cefr || 'B1',
+    });
+
+    if (params.newDeckTitle && params.newDeckTitle.trim()) {
+      const cleanTitle = params.newDeckTitle.trim();
+      const newDeckId = `deck_custom_${Date.now()}`;
+      const copied = buildCopiedWord();
+      const newDeck: UserVocabDeck = {
+        id: newDeckId,
+        name: cleanTitle,
+        title: cleanTitle,
+        description: 'Bộ từ cá nhân tạo từ chi tiết từ vựng',
+        icon: '📚',
+        isCustom: true,
+        visibility: 'private',
+        authorId: currentUserId,
+        authorName: currentUserDisplayName || 'Học viên VSTEP',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        itemCount: 1,
+        items: [copied],
+      };
+      savePersonalDecks([newDeck, ...personalDecks]);
+      return { ok: true, deckId: newDeckId, deckTitle: cleanTitle };
+    }
+
+    const targetDeck = personalDecks.find((d) => d.id === params.targetDeckId);
+    if (!targetDeck) return { ok: false };
+
+    const alreadyExists = (targetDeck.items || []).some(
+      (existing) => existing.word.trim().toLowerCase() === normalizedWord
+    );
+    if (alreadyExists) {
+      return {
+        ok: false,
+        duplicate: true,
+        deckId: targetDeck.id,
+        deckTitle: targetDeck.title || targetDeck.name,
+      };
+    }
+
+    const copied = buildCopiedWord();
+    const nextDecks = personalDecks.map((d) => {
+      if (d.id !== targetDeck.id) return d;
+      const nextItems = [...(d.items || []), copied];
+      return {
+        ...d,
+        items: nextItems,
+        itemCount: nextItems.length,
+        updatedAt: Date.now(),
+      };
+    });
+    savePersonalDecks(nextDecks);
+    return {
+      ok: true,
+      deckId: targetDeck.id,
+      deckTitle: targetDeck.title || targetDeck.name,
+    };
+  };
+
   const handleAddManualWordToDeck = (
     deckId: string,
     wordData: {
@@ -828,6 +953,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
           setActiveGameSessionConfig(null);
           if (scopeDeckId) setSelectedDeckId(scopeDeckId);
         }}
+        gameSettings={gameSettings}
         onStartFollowUpSession={({ items, mode, subMode, parentSessionId }) => {
           setActiveGameSessionConfig({
             ...activeGameConfig,
@@ -1027,6 +1153,18 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
         </div>
       </div>
 
+      {/* Bài từ vựng được giáo viên giao (đầu tab Từ vựng) */}
+      {!activeDeck && !isAdminCatalogView && (
+        <VocabAssignedTasksCard
+          userId={currentUserId}
+          deckTitleMap={deckTitleMap}
+          onOpenDeck={(deckId) => {
+            setIsAdminCatalogView(false);
+            setSelectedDeckId(deckId);
+          }}
+        />
+      )}
+
       {/* Main Content Area: Either Active Deck Detail View OR Active Tab */}
       <React.Suspense fallback={<LazySectionSkeleton label="Đang tải danh sách từ vựng..." />}>
         {activeDeck ? (
@@ -1041,6 +1179,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             onBack={() => {
               setSelectedDeckId(null);
               if (onClearTestFilter) onClearTestFilter();
+              if (onClearInitialDeckId) onClearInitialDeckId();
             }}
             onLaunchSession={({ mode, subMode, selectedItems, distractorPool }) => {
               setActiveGameSessionConfig({
@@ -1066,6 +1205,8 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
                 scopeItems: activeDeckItems,
               })
             }
+            onOpenGameSettings={() => setIsGameSettingsOpen(true)}
+            questionTimeSeconds={gameSettings.questionTimeSeconds}
             onOpenQuickImport={() => {
               setImportTargetDeckId(activeDeck.id);
               setIsQuickImportOpen(true);
@@ -1090,6 +1231,8 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
                 ? (wordId) => handleDeleteManualWordFromDeck(activeDeck.id, wordId)
                 : undefined
             }
+            personalDecks={personalDecks}
+            onCopyWordToPersonalDeck={handleCopyWordToPersonalDeck}
           />
         ) : isAdmin && isAdminCatalogView ? (
           <VocabAdminCatalogTab
@@ -1224,6 +1367,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
                 scopeItems: allNormalizedItems,
               })
             }
+            onOpenGameSettings={() => setIsGameSettingsOpen(true)}
             onReplaySavedSessionSubset={({ session, subsetType }) => {
               // Reconstruct NormalizedVocabItem list from saved session attempts
               const itemByWordKey = new Map<string, NormalizedVocabItem>(
@@ -1361,6 +1505,19 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
           />
         </React.Suspense>
       )}
+      {/* Game Settings & SFX Modal (Lệnh 11) */}
+      {isGameSettingsOpen && (
+        <React.Suspense fallback={<LazyModalSkeleton label="Đang mở cài đặt game..." />}>
+          <VocabGameSettingsModal
+            isOpen={isGameSettingsOpen}
+            onClose={() => setIsGameSettingsOpen(false)}
+            settings={gameSettings}
+            onChange={handleUpdateGameSettings}
+            onReset={handleResetGameSettings}
+          />
+        </React.Suspense>
+      )}
+
       {/* Full-screen Portal Game Runner */}
       {activeGameOverlay}
     </div>

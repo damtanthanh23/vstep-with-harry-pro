@@ -49,6 +49,11 @@ import {
   saveUserVocabState,
 } from '../../../services/vocabStorageService';
 import { playDictionaryAudio, stopDictionaryAudio } from '../../../utils/dictionaryAudio';
+import {
+  VocabGameSettings,
+  loadVocabGameSettings,
+} from '../../../utils/vocabGameSettings';
+import { playCorrect, playWrong, playCoin } from '../../../utils/vocabSfx';
 
 export type RunnerMode =
   | 'flashcard'
@@ -85,6 +90,7 @@ export interface VocabGameRunnerProps {
   }) => void;
   autoAdvanceEnabled?: boolean;
   autoAdvanceDelaySec?: number;
+  gameSettings?: VocabGameSettings;
 }
 
 interface ActiveFeedbackState {
@@ -137,16 +143,23 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
   onStartFollowUpSession,
   autoAdvanceEnabled: autoAdvanceEnabledProp,
   autoAdvanceDelaySec: autoAdvanceDelaySecProp,
+  gameSettings: gameSettingsProp,
 }) => {
-  // Game settings (Lệnh 11 forward-compatible; defaults to enabled, 3s)
+  // Game settings (Lệnh 11 — loaded from vstep_vocab_game_settings_v1_${uid|'guest'})
+  const resolvedGameSettings = useMemo(
+    () => gameSettingsProp ?? loadVocabGameSettings(vocabState.userId),
+    [gameSettingsProp, vocabState.userId]
+  );
+  const questionTimeSec = resolvedGameSettings.questionTimeSeconds;
+  const questionTimeMs = questionTimeSec * 1000;
   const autoAdvanceEnabled =
-    autoAdvanceEnabledProp ?? vocabState.gameSettings?.autoAdvanceEnabled ?? true;
+    autoAdvanceEnabledProp ?? resolvedGameSettings.autoAdvanceEnabled;
   const autoAdvanceDelaySec = Math.max(
     1,
     Math.min(
       15,
       Math.round(
-        autoAdvanceDelaySecProp ?? vocabState.gameSettings?.autoAdvanceDelaySeconds ?? 3
+        autoAdvanceDelaySecProp ?? resolvedGameSettings.autoAdvanceDelaySeconds
       )
     )
   );
@@ -205,7 +218,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
   );
 
   // Deadline-based Question Timer (ms remaining)
-  const [questionRemainingMs, setQuestionRemainingMs] = useState<number>(30000);
+  const [questionRemainingMs, setQuestionRemainingMs] = useState<number>(questionTimeMs);
   const questionTimerActiveRef = useRef<boolean>(false);
   const lastTickTimeRef = useRef<number>(Date.now());
 
@@ -231,7 +244,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
   const [matchTotalPairsCompleted, setMatchTotalPairsCompleted] = useState<number>(0);
   const [matchTotalWrongClicks, setMatchTotalWrongClicks] = useState<number>(0);
   const [isMatchTimed, setIsMatchTimed] = useState<boolean>(true);
-  const [matchRoundRemainingMs, setMatchRoundRemainingMs] = useState<number>(30000);
+  const [matchRoundRemainingMs, setMatchRoundRemainingMs] = useState<number>(questionTimeMs);
   const [matchRoundFinishedBanner, setMatchRoundFinishedBanner] = useState<boolean>(false);
 
   // Flappy Bird state
@@ -255,6 +268,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
 
   // Results & Post-save state
   const [checkedKnownKeys, setCheckedKnownKeys] = useState<Set<string>>(() => new Set());
+  const hasInitializedKnownChecksRef = useRef<boolean>(false);
   const [committedResult, setCommittedResult] = useState<{
     savedSession: VocabSavedSession;
     conflictsCount: number;
@@ -403,7 +417,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       setUsedAudioHelpInSpell(false);
       setDictationAudioStarted(false);
       setDictationAudioError(null);
-      setQuestionRemainingMs(30000);
+      setQuestionRemainingMs(questionTimeMs);
       lastTickTimeRef.current = Date.now();
 
       if (nextStep === 'quiz') {
@@ -417,7 +431,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
         questionTimerActiveRef.current = false;
       }
     },
-    [stepModesByIndex, isTimedSpellOrDictation]
+    [stepModesByIndex, isTimedSpellOrDictation, questionTimeMs]
   );
 
   useEffect(() => {
@@ -454,13 +468,13 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       setMatchedWordKeysInRound(new Set());
       setWrongTaintedWordKeys(new Set());
       setWrongFlashPair(null);
-      setMatchRoundRemainingMs(30000);
+      setMatchRoundRemainingMs(questionTimeMs);
       setMatchRoundFinishedBanner(false);
       setActiveFeedback(null);
       setFeedbackAutoPaused(false);
       lastTickTimeRef.current = Date.now();
     },
-    [sessionItems]
+    [sessionItems, questionTimeMs]
   );
 
   useEffect(() => {
@@ -585,6 +599,11 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
           : rawOutcome;
 
       const earnedPts = recordItemAttempt(currentItem, finalOutcome);
+      if (finalOutcome === 'correct' || finalOutcome === 'assisted_correct') {
+        playCorrect(resolvedGameSettings);
+      } else {
+        playWrong(resolvedGameSettings);
+      }
       const isContextCloze =
         currentStepMode === 'quiz' && currentQuizQuestion?.subMode === 'context_cloze';
 
@@ -642,6 +661,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       flappyLives,
       monkeyDistanceMeters,
       openBottomFeedback,
+      resolvedGameSettings,
     ]
   );
 
@@ -1274,6 +1294,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
           modeUsedOverride: 'match',
         });
       }
+      playCorrect(resolvedGameSettings);
 
       const nextMatchedSize = matchedWordKeysInRound.size + 1;
       setMatchedWordKeysInRound((prev) => {
@@ -1319,6 +1340,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       setMatchTotalWrongClicks((c) => c + 1);
       const nextHearts = Math.max(0, matchHearts - 1);
       setMatchHearts(nextHearts);
+      playWrong(resolvedGameSettings);
 
       if (leftItem) {
         recordItemAttempt(leftItem, 'incorrect', {
@@ -1409,6 +1431,15 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
     const seenReward = new Set<string>();
 
     const eligibleForKnownCheckbox: NormalizedVocabItem[] = [];
+    const correctEntries: Array<{
+      item: NormalizedVocabItem;
+      outcome: 'correct' | 'assisted_correct' | 'self_rated_known';
+      isAssisted: boolean;
+    }> = [];
+    const reviewNeededEntries: Array<{
+      item: NormalizedVocabItem;
+      outcome: 'incorrect' | 'timeout' | 'assisted_correct' | 'self_rated_forgot';
+    }> = [];
     const wrongOrForgotItems: NormalizedVocabItem[] = [];
     const incompleteItems: NormalizedVocabItem[] = [];
 
@@ -1421,22 +1452,30 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
 
       if (att.outcome === 'correct') {
         independentCorrect++;
+        correctEntries.push({ item, outcome: 'correct', isAssisted: false });
         if (!vocabState.knownMap[item.wordKey]?.isKnown) {
           eligibleForKnownCheckbox.push(item);
         }
       } else if (att.outcome === 'assisted_correct') {
         assistedCorrect++;
+        correctEntries.push({ item, outcome: 'assisted_correct', isAssisted: true });
+        reviewNeededEntries.push({ item, outcome: 'assisted_correct' });
       } else if (att.outcome === 'incorrect') {
         incorrect++;
         wrongOrForgotItems.push(item);
+        reviewNeededEntries.push({ item, outcome: 'incorrect' });
       } else if (att.outcome === 'timeout') {
         timeout++;
         wrongOrForgotItems.push(item);
+        reviewNeededEntries.push({ item, outcome: 'timeout' });
       } else if (att.outcome === 'self_rated') {
-        if (att.selfRating === 'known') selfRatedKnown++;
-        else {
+        if (att.selfRating === 'known') {
+          selfRatedKnown++;
+          correctEntries.push({ item, outcome: 'self_rated_known', isAssisted: false });
+        } else {
           selfRatedForgot++;
           wrongOrForgotItems.push(item);
+          reviewNeededEntries.push({ item, outcome: 'self_rated_forgot' });
         }
       } else {
         incomplete++;
@@ -1463,10 +1502,27 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       objectiveAccuracy,
       totalGradedObjective,
       eligibleForKnownCheckbox,
+      correctEntries,
+      reviewNeededEntries,
       wrongOrForgotItems,
       incompleteItems,
     };
   }, [sessionItems, attemptsMap, mode, initialSrsSnapshot, vocabState.knownMap]);
+
+  // Pre-check independent correct items when Results Screen opens; leave assisted_correct unchecked
+  useEffect(() => {
+    if (endReason === null) {
+      hasInitializedKnownChecksRef.current = false;
+      return;
+    }
+    if (!hasInitializedKnownChecksRef.current) {
+      hasInitializedKnownChecksRef.current = true;
+      const defaultChecked = resultsSummary.correctEntries
+        .filter((entry) => !entry.isAssisted)
+        .map((entry) => entry.item.wordKey);
+      setCheckedKnownKeys(new Set(defaultChecked));
+    }
+  }, [endReason, resultsSummary.correctEntries]);
 
   // Commit session handler ("Lưu & Hoàn thành")
   const handleCommitSession = () => {
@@ -1475,11 +1531,11 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
     const markedKnown = Array.from(checkedKnownKeys);
     const unmarkedKnown: string[] = [];
 
-    // In Flashcard mode, rating 'known' marks isKnown=true and rating 'forgot' marks isKnown=false on commit
+    // In Flashcard mode, rating 'forgot' marks isKnown=false on commit
     sessionItems.forEach((it) => {
       const att = attemptsMap[it.wordKey];
       if (att?.outcome === 'self_rated') {
-        if (att.selfRating === 'known' && !markedKnown.includes(it.wordKey)) {
+        if (att.selfRating === 'known' && !hasInitializedKnownChecksRef.current && !markedKnown.includes(it.wordKey)) {
           markedKnown.push(it.wordKey);
         } else if (att.selfRating === 'forgot') {
           unmarkedKnown.push(it.wordKey);
@@ -1512,10 +1568,31 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       durationSeconds,
     });
 
+    if (!res.alreadyCommitted && res.savedSession.pointsEarned > 0) {
+      playCoin(resolvedGameSettings);
+    }
+
     onVocabStateChange(res.state);
     setCommittedResult({
       savedSession: res.savedSession,
       conflictsCount: res.conflictsCount,
+    });
+  };
+
+  // Save current session (if not yet saved) and immediately launch follow-up review for "Cần ôn lại" items
+  const handleSaveAndReviewWrongNow = () => {
+    const itemsToReview = resultsSummary.reviewNeededEntries.map((entry) => entry.item);
+    if (itemsToReview.length === 0) return;
+
+    if (!committedResult) {
+      handleCommitSession();
+    }
+    stopDictionaryAudio();
+    onStartFollowUpSession({
+      items: itemsToReview,
+      mode,
+      subMode,
+      parentSessionId: sessionId,
     });
   };
 
@@ -1577,7 +1654,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
       : questionRemainingMs;
   const activeTimerMaxMs = isMonkeyChaseOnlyTimer
     ? (100 / Math.max(0.5, yetiSpeedMetersPerSec)) * 1000
-    : 30000;
+    : questionTimeMs;
   const activeRemainingSec = Math.max(0, Math.ceil(activeRemainingMs / 1000));
   const timerBarRatio = Math.max(0, Math.min(1, activeRemainingMs / Math.max(1, activeTimerMaxMs)));
   const timerUrgency: 'danger' | 'warning' | 'normal' =
@@ -1789,84 +1866,202 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                   </div>
                 </div>
 
-                {/* Known Confirmation Section for Independent Correct Items (Default Unchecked) */}
-                {resultsSummary.eligibleForKnownCheckbox.length > 0 && (
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-2xl p-4 space-y-3 bg-slate-50/50 dark:bg-slate-800/40">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                          Xác nhận đánh dấu &ldquo;Đã thuộc&rdquo; (Tùy chọn)
+                {/* 2-Column Results Breakdown: Trả lời đúng vs Cần ôn lại */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Left Column: Trả lời đúng (n) */}
+                  <div className="border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-4 flex flex-col gap-3 bg-emerald-50/35 dark:bg-emerald-950/20">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Trả lời đúng ({resultsSummary.correctEntries.length})</span>
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Chỉ những từ bạn trả lời đúng độc lập (không dùng gợi ý) mới được đề xuất.
-                          Mặc định không tự động tích chọn để tránh lệch tiến độ.
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                          Từ đúng độc lập được tích sẵn &ldquo;Đã thuộc&rdquo;; từ có trợ giúp để trống.
                         </p>
                       </div>
-                      {!isSaved && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              checkedKnownKeys.size ===
-                              resultsSummary.eligibleForKnownCheckbox.length
-                            ) {
-                              setCheckedKnownKeys(new Set());
-                            } else {
+                      {!isSaved && resultsSummary.correctEntries.length > 0 && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
                               setCheckedKnownKeys(
                                 new Set(
-                                  resultsSummary.eligibleForKnownCheckbox.map((i) => i.wordKey)
+                                  resultsSummary.correctEntries.map((e) => e.item.wordKey)
                                 )
-                              );
+                              )
                             }
-                          }}
-                          className="text-xs font-bold text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 cursor-pointer"
-                        >
-                          {checkedKnownKeys.size === resultsSummary.eligibleForKnownCheckbox.length
-                            ? 'Bỏ chọn tất cả'
-                            : 'Chọn tất cả'}
-                        </button>
+                            disabled={
+                              checkedKnownKeys.size === resultsSummary.correctEntries.length
+                            }
+                            className="text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition"
+                          >
+                            Chọn tất cả
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCheckedKnownKeys(new Set())}
+                            disabled={checkedKnownKeys.size === 0}
+                            className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition"
+                          >
+                            Bỏ chọn
+                          </button>
+                        </div>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                      {resultsSummary.eligibleForKnownCheckbox.map((item) => {
-                        const checked = checkedKnownKeys.has(item.wordKey);
-                        return (
-                          <button
-                            key={item.wordKey}
-                            type="button"
-                            disabled={isSaved}
-                            onClick={() => {
-                              setCheckedKnownKeys((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(item.wordKey)) next.delete(item.wordKey);
-                                else next.add(item.wordKey);
-                                return next;
-                              });
-                            }}
-                            className={`flex items-center justify-between p-2.5 rounded-xl border text-left transition ${
-                              checked
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
-                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                            } ${isSaved ? 'opacity-75 cursor-default' : 'cursor-pointer'}`}
-                          >
-                            <div className="min-w-0 pr-2">
-                              <div className="font-bold text-xs sm:text-sm truncate">{item.word}</div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                {item.meaningVi}
+                    {resultsSummary.correctEntries.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center py-6 px-3 rounded-xl border border-dashed border-emerald-200 dark:border-emerald-800/60 bg-white/60 dark:bg-slate-900/40 text-xs text-slate-500 dark:text-slate-400 text-center">
+                        Chưa có từ trả lời đúng trong lượt này.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {resultsSummary.correctEntries.map(({ item, isAssisted }) => {
+                          const checked = checkedKnownKeys.has(item.wordKey);
+                          return (
+                            <button
+                              key={item.wordKey}
+                              type="button"
+                              disabled={isSaved}
+                              onClick={() => {
+                                setCheckedKnownKeys((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(item.wordKey)) next.delete(item.wordKey);
+                                  else next.add(item.wordKey);
+                                  return next;
+                                });
+                              }}
+                              className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition ${
+                                checked
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-950 dark:text-emerald-100'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              } ${isSaved ? 'opacity-80 cursor-default' : 'cursor-pointer'}`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-xs sm:text-sm truncate">
+                                    {item.word}
+                                  </span>
+                                  {isAssisted && (
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
+                                      Có trợ giúp
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {item.meaningVi}
+                                </div>
                               </div>
-                            </div>
-                            {checked ? (
-                              <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                            ) : (
-                              <Square className="w-4 h-4 text-slate-400 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                              <div className="inline-flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`text-[11px] font-bold ${
+                                    checked
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-slate-400 dark:text-slate-500'
+                                  }`}
+                                >
+                                  Đã thuộc
+                                </span>
+                                {checked ? (
+                                  <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
+
+                  {/* Right Column: Cần ôn lại (n) */}
+                  <div className="border border-rose-200/80 dark:border-rose-800/70 rounded-2xl p-4 flex flex-col justify-between gap-3 bg-rose-50/35 dark:bg-rose-950/20">
+                    <div className="space-y-3">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
+                          <RotateCcw className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                          <span>Cần ôn lại ({resultsSummary.reviewNeededEntries.length})</span>
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                          Từ trả lời sai, hết giờ hoặc cần trợ giúp trong lượt này.
+                        </p>
+                      </div>
+
+                      {resultsSummary.reviewNeededEntries.length === 0 ? (
+                        <div className="py-6 px-3 rounded-xl border border-dashed border-emerald-200 dark:border-emerald-800/60 bg-white/60 dark:bg-slate-900/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 text-center">
+                          Tuyệt vời! Không có từ nào cần ôn lại trong lượt này.
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {resultsSummary.reviewNeededEntries.map(({ item, outcome }) => {
+                            const statusLabel =
+                              outcome === 'timeout'
+                                ? 'Hết giờ'
+                                : outcome === 'assisted_correct'
+                                ? 'Có trợ giúp'
+                                : outcome === 'self_rated_forgot'
+                                ? 'Quên'
+                                : 'Sai';
+                            const statusClass =
+                              outcome === 'assisted_correct'
+                                ? 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                                : 'bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+                            return (
+                              <div
+                                key={`${item.wordKey}_${outcome}`}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    playDictionaryAudio(item.word, {
+                                      customAudioUrl: item.audioUrl,
+                                      volumePercent,
+                                    })
+                                  }
+                                  aria-label={`Nghe phát âm từ ${item.word}`}
+                                  title="Nghe phát âm"
+                                  className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/40 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 transition cursor-pointer"
+                                >
+                                  <Volume2 className="w-4 h-4" />
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                                      {item.word}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${statusClass}`}
+                                    >
+                                      {statusLabel}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {item.meaningVi}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {resultsSummary.reviewNeededEntries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSaveAndReviewWrongNow}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white dark:text-slate-950 text-xs sm:text-sm font-extrabold shadow-xs transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4 shrink-0" />
+                        <span>
+                          Ôn lại {resultsSummary.reviewNeededEntries.length} từ này ngay
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 {/* Pre-Save vs Post-Save Actions */}
                 {!isSaved ? (
@@ -2055,7 +2250,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  {isTimedSpellOrDictation ? 'Đếm giờ: 30s' : 'Không giới hạn giờ'}
+                  {isTimedSpellOrDictation ? `Đếm giờ: ${questionTimeSec}s` : 'Không giới hạn giờ'}
                 </button>
               )}
 
@@ -2073,7 +2268,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
               >
                 <Clock className="w-3.5 h-3.5" />
                 {currentStepMode === 'dictation' && !dictationAudioStarted && !questionGraded
-                  ? '30s (Chờ bấm nghe)'
+                  ? `${questionTimeSec}s (Chờ bấm nghe)`
                   : `${Math.ceil(questionRemainingMs / 1000)}s`}
               </div>
             )}
@@ -3132,7 +3327,7 @@ export const VocabGameRunner: React.FC<VocabGameRunnerProps> = ({
                         Sẵn sàng bay qua ống nước từ vựng!
                       </h3>
                       <p className="text-xs sm:text-sm text-slate-200 max-w-md">
-                        Mỗi ống nước sẽ mở 1 câu hỏi từ vựng (30s). Va chạm ống không làm mất mạng —
+                        Mỗi ống nước sẽ mở 1 câu hỏi từ vựng ({questionTimeSec}s). Va chạm ống không làm mất mạng —
                         bạn chỉ mất mạng khi trả lời sai hoặc hết giờ!
                       </p>
                       <button

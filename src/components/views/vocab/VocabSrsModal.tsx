@@ -25,6 +25,7 @@ import {
   SrsStepMode,
   Lv5CycleOption,
   DEFAULT_SRS_SETTINGS,
+  SRS_SCHEDULE_CONFIG,
   VocabSrsSettings,
   adjustSrsLevelManually,
   toggleSuspendSrsWord,
@@ -517,6 +518,12 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                 );
               })}
             </div>
+
+            <p className="mt-3 text-xs text-slate-600">
+              Luật ôn tập: Trả lời đúng độc lập sẽ lên 1 cấp; trả lời sai, hết giờ hoặc tự đánh giá{' '}
+              <strong>Quên</strong> chỉ <strong>xuống 1 cấp</strong> (thấp nhất Lv0) và hẹn ôn lại
+              sau <strong>{SRS_SCHEDULE_CONFIG.lapseRetryMinutes} phút</strong>.
+            </p>
           </div>
 
           {/* Filter & Search Bar */}
@@ -1115,7 +1122,9 @@ export const VocabSrsModal: React.FC<VocabSrsModalProps> = ({
                 <span>
                   Ở các bước chuyển cấp cao (<strong>Lv2→Lv3, Lv3→Lv4, Lv4→Lv5</strong>), hệ thống
                   tự động khóa gợi ý chữ cái, dịch nghĩa câu ví dụ và âm thanh đáp án trước khi
-                  chấm để đảm bảo trí nhớ chủ động.
+                  chấm để đảm bảo trí nhớ chủ động. Khi trả lời sai, hết giờ hoặc chọn{' '}
+                  <strong>Quên</strong>, từ chỉ <strong>xuống 1 cấp</strong> (thấp nhất Lv0) và
+                  hẹn ôn lại sau <strong>{SRS_SCHEDULE_CONFIG.lapseRetryMinutes} phút</strong>.
                 </span>
               </div>
             </div>

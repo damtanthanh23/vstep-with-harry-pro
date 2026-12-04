@@ -166,6 +166,37 @@
         "updatedAt": { "type": "number", "description": "Last update timestamp in ms" }
       },
       "required": ["version", "updatedAt"]
+    },
+    "VocabAssignment": {
+      "title": "VocabAssignment",
+      "description": "Teacher-assigned vocabulary practice task with deadline and minimum accuracy target",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Assignment title", "maxLength": 200 },
+        "deckIds": { "type": "array", "description": "Assigned vocabulary deck IDs (1-50)" },
+        "mode": { "type": "string", "enum": ["any", "quiz", "spell", "dictation", "match", "mixed", "flashcard", "flappy", "monkey"], "description": "Required study mode or any" },
+        "minAccuracy": { "type": "number", "description": "Minimum accuracy percentage (0-100) required to pass" },
+        "dueAt": { "type": "number", "description": "Deadline timestamp in milliseconds" },
+        "assignedTo": { "type": "string", "description": "Either 'all' or an array of target student UIDs" },
+        "createdBy": { "type": "string", "description": "Creator teacher/admin UID", "maxLength": 128 },
+        "createdAt": { "type": "number", "description": "Creation timestamp in milliseconds" },
+        "active": { "type": "boolean", "description": "Whether assignment is active" }
+      },
+      "required": ["title", "deckIds", "mode", "minAccuracy", "dueAt", "assignedTo", "createdBy", "createdAt", "active"]
+    },
+    "VocabAssignmentProgress": {
+      "title": "VocabAssignmentProgress",
+      "description": "Per-student progress record for a vocabulary assignment",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["in_progress", "passed"], "description": "Student completion status" },
+        "bestAccuracy": { "type": "number", "description": "Best objective accuracy percentage achieved (0-100)" },
+        "sessions": { "type": "number", "description": "Total matching practice sessions completed" },
+        "lastSessionAt": { "type": "number", "description": "Timestamp of last qualifying session in ms" },
+        "passedAt": { "type": "number", "description": "Timestamp when student first met minAccuracy (or null)" },
+        "displayName": { "type": "string", "description": "Optional student display name snapshot", "maxLength": 120 }
+      },
+      "required": ["status", "bestAccuracy", "sessions", "lastSessionAt", "passedAt"]
     }
   },
   "firestore": {
@@ -236,6 +267,14 @@
     "/leaderboard/{uid}": {
       "schema": "LeaderboardEntry",
       "description": "Public-safe leaderboard entries readable by signed-in users without exposing private user PII"
+    },
+    "/vocab_assignments/{assignmentId}": {
+      "schema": "VocabAssignment",
+      "description": "Teacher-assigned vocabulary tasks readable by signed-in users and writable only by admins"
+    },
+    "/vocab_assignments/{assignmentId}/progress/{uid}": {
+      "schema": "VocabAssignmentProgress",
+      "description": "Student progress subcollection where each student writes only their own document and admins can read all"
     }
   }
 }

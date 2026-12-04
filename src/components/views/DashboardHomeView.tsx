@@ -70,6 +70,7 @@ import {
 } from '../../services/categoryTagService';
 import { ZodiacPixelMascot } from './ZodiacPixelMascot';
 import { CompactExamCard } from '../CompactExamCard';
+import { VocabAssignedTasksCard } from './vocab/VocabAssignedTasksCard';
 import {
   ExamSortMode,
   ExamViewMode,
@@ -193,6 +194,7 @@ interface DashboardHomeViewProps {
   onResumeInProgress?: (testId: string) => void;
   onRestartTest?: (testId: string) => void;
   onSelectVocabForTest?: (testId: string) => void;
+  onOpenVocabDeck?: (deckId: string) => void;
   inProgressMap?: Record<string, InProgressAttempt>;
   completedScoresMap?: Record<string, number>;
   testAttemptSummariesMap?: Record<string, import('../../types/exam').TestAttemptCardSummary>;
@@ -211,6 +213,7 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
   onResumeInProgress,
   onRestartTest,
   onSelectVocabForTest,
+  onOpenVocabDeck,
   inProgressMap = {},
   completedScoresMap = {},
   testAttemptSummariesMap = {},
@@ -1055,6 +1058,19 @@ export const DashboardHomeView: React.FC<DashboardHomeViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Bài từ vựng được giáo viên giao (nếu có) */}
+      <VocabAssignedTasksCard
+        userId={currentUser?.uid}
+        onOpenDeck={(deckId) => {
+          if (onOpenVocabDeck) {
+            onOpenVocabDeck(deckId);
+          } else {
+            onNavigateTab('vocab');
+          }
+        }}
+        compact
+      />
 
       {/* Bảng Nhiệm Vụ Học Tập Hôm Nay (Daily VSTEP Study Mission) */}
       {(() => {

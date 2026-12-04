@@ -176,6 +176,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
   const [orderSyncNotice, setOrderSyncNotice] = useState<string>('');
   const [customTags, setCustomTags] = useState<string[]>(() => getAllExamCategories());
   const [selectedVocabTestFilterId, setSelectedVocabTestFilterId] = useState<string | undefined>(undefined);
+  const [selectedVocabDeckId, setSelectedVocabDeckId] = useState<string | null>(null);
   const [vocabWorkspace, setVocabWorkspace] = useState<'community' | 'my_decks' | 'study_hub' | 'roadmaps'>('roadmaps');
   const [navHistoryStack, setNavHistoryStack] = useState<
     Array<{
@@ -314,6 +315,7 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
       }
     } else if (tab === 'home') {
       setSelectedVocabTestFilterId(undefined);
+      setSelectedVocabDeckId(null);
     }
 
     setActiveTab(tab);
@@ -624,7 +626,13 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
               onResumeInProgress={onResumeTest}
               onRestartTest={onRestartTest}
               onSelectVocabForTest={(id) => {
+                setSelectedVocabDeckId(null);
                 handleTabSelect('vocab', id);
+              }}
+              onOpenVocabDeck={(deckId) => {
+                setSelectedVocabTestFilterId(undefined);
+                setSelectedVocabDeckId(deckId);
+                handleTabSelect('vocab');
               }}
               inProgressMap={inProgressMap}
               completedScoresMap={completedScoresMap}
@@ -1114,6 +1122,8 @@ export const TestSelectionView: React.FC<TestSelectionViewProps> = ({
                   tests={tests}
                   selectedTestFilterId={selectedVocabTestFilterId}
                   onClearTestFilter={() => setSelectedVocabTestFilterId(undefined)}
+                  initialSelectedDeckId={selectedVocabDeckId}
+                  onClearInitialDeckId={() => setSelectedVocabDeckId(null)}
                   activeWorkspace={vocabWorkspace}
                   onWorkspaceChange={setVocabWorkspace}
                 />

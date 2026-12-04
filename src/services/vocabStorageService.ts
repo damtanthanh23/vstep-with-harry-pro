@@ -1,4 +1,5 @@
 import { NormalizedVocabItem, makeWordKey } from '../utils/vocabEngine';
+import { recordVocabSessionForAssignments } from './vocabAssignmentService';
 
 export type SrsLevelNumber = 0 | 1 | 2 | 3 | 4 | 5;
 export type SrsTransitionKey = '0_1' | '1_2' | '2_3' | '3_4' | '4_5';
@@ -51,7 +52,7 @@ export const SRS_SCHEDULE_CONFIG = {
     2: 7, // Lv2 -> Lv3: +7 calendar days
     3: 14, // Lv3 -> Lv4: +14 calendar days
   } as Record<number, number>,
-  lapseRetryMinutes: 10, // Sai hoặc hết giờ -> Lv0, hẹn sau 10 phút
+  lapseRetryMinutes: 10, // Sai, hết giờ hoặc Quên -> xuống 1 cấp (thấp nhất Lv0), hẹn sau 10 phút
   assistedHoldDays: 1, // Đúng có trợ giúp ở Lv0-Lv2 -> giữ level, hẹn sau 1 ngày lịch
 };
 
@@ -579,15 +580,16 @@ export function computeNextSrsAfterReview(
 
   const curLevel = prev.srsLevel;
 
-  // Wrong, timeout, or self-rated forgot -> Reset to Lv0, due in 10 minutes
+  // Wrong, timeout, or self-rated forgot -> Drop 1 level (minimum Lv0), due in lapseRetryMinutes
   if (
     attempt.outcome === 'incorrect' ||
     attempt.outcome === 'timeout' ||
     (attempt.outcome === 'self_rated' && attempt.selfRating === 'forgot')
   ) {
+    const nextLevel = Math.max(0, curLevel - 1) as SrsLevelNumber;
     return {
       ...prev,
-      srsLevel: 0,
+      srsLevel: nextLevel,
       dueAt: nowMs + SRS_SCHEDULE_CONFIG.lapseRetryMinutes * MIN_MS,
       lastReviewedAt: nowMs,
       levelEnteredAt: nowMs,
@@ -896,6 +898,9 @@ export function commitVocabSession(
   };
 
   saveUserVocabState(nextState);
+  if (latestState.userId && latestState.userId !== 'guest') {
+    void recordVocabSessionForAssignments(latestState.userId, savedSession).catch(() => {});
+  }
   return {
     state: nextState,
     savedSession,
