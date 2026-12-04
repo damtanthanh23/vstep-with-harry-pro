@@ -1,6 +1,7 @@
 import {
   AI_AUTH_REQUIRED_MESSAGE,
   isAiAuthRequiredError,
+  isAiNonJsonResponseError,
   isAiTimeoutError,
 } from './aiFetch';
 import {
@@ -107,6 +108,15 @@ export function formatAiErrorMessage(options: FormatAiErrorOptions): string {
     isAiTimeoutError(error)
   ) {
     return AI_TIMEOUT_FRIENDLY_MESSAGE;
+  }
+
+  // Friendly busy message when upstream proxy/server returned HTML or invalid JSON
+  if (normalizedCode === 'AI_NON_JSON_RESPONSE' || isAiNonJsonResponseError(error)) {
+    if (error instanceof Error && error.message) {
+      return error.message;
+    }
+    const safeStatus = typeof status === 'number' && status > 0 ? status : 502;
+    return `Máy chủ AI đang bận (mã ${safeStatus}), vui lòng thử lại sau ít phút`;
   }
 
   if (isNetworkError) {

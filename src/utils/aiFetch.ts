@@ -27,6 +27,22 @@ export class AiTimeoutError extends Error {
   }
 }
 
+export class AiNonJsonResponseError extends Error {
+  readonly code = 'AI_NON_JSON_RESPONSE';
+  readonly status: number;
+  readonly route: string;
+  readonly elapsedMs: number;
+
+  constructor(status: number, route: string, elapsedMs: number) {
+    const safeStatus = Number.isInteger(status) && status > 0 ? status : 502;
+    super(`Máy chủ AI đang bận (mã ${safeStatus}), vui lòng thử lại sau ít phút`);
+    this.name = 'AiNonJsonResponseError';
+    this.status = safeStatus;
+    this.route = route;
+    this.elapsedMs = elapsedMs;
+  }
+}
+
 export function isAiAuthRequiredError(err: unknown): err is AiAuthRequiredError {
   if (!err || typeof err !== 'object') return false;
   const candidate = err as { name?: string; code?: string; status?: number };
@@ -55,6 +71,16 @@ export function isAiTimeoutError(err: unknown): err is AiTimeoutError {
   );
 }
 
+export function isAiNonJsonResponseError(err: unknown): err is AiNonJsonResponseError {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { name?: string; code?: string };
+  return (
+    err instanceof AiNonJsonResponseError ||
+    candidate.name === 'AiNonJsonResponseError' ||
+    candidate.code === 'AI_NON_JSON_RESPONSE'
+  );
+}
+
 export interface AiFetchInit extends RequestInit {
   /** Override the default client timeout (default = server deadline + 8s). */
   timeoutMs?: number;
@@ -66,10 +92,53 @@ function resolveInputUrl(input: RequestInfo | URL): string {
   return input.url || '';
 }
 
+async function ensureJsonResponse(
+  response: Response,
+  route: string,
+  startedAt: number
+): Promise<Response> {
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const rawText = await response.text();
+  const elapsedMs = Date.now() - startedAt;
+
+  if (!contentType.includes('application/json')) {
+    console.warn('[aiFetch] Non-JSON response received', {
+      route,
+      status: response.status,
+      elapsedMs,
+      contentType: contentType || '(missing)',
+      preview: rawText.slice(0, 120),
+    });
+    throw new AiNonJsonResponseError(response.status, route, elapsedMs);
+  }
+
+  try {
+    JSON.parse(rawText);
+  } catch (parseErr) {
+    console.warn('[aiFetch] Invalid JSON response body', {
+      route,
+      status: response.status,
+      elapsedMs,
+      contentType,
+      error: parseErr instanceof Error ? parseErr.message : String(parseErr),
+      preview: rawText.slice(0, 120),
+    });
+    throw new AiNonJsonResponseError(response.status, route, elapsedMs);
+  }
+
+  return new Response(rawText, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 /**
  * Authenticated fetch wrapper for all `/api/ai/*` requests.
  * - Attaches the current Firebase Auth ID token in `Authorization: Bearer <token>`.
  * - Enforces a unified client timeout = server deadline + 8s (distinguishing timeout from caller abort).
+ * - Guarantees valid JSON responses; throws `AiNonJsonResponseError` with a friendly Vietnamese message
+ *   if the server/proxy returns HTML or malformed JSON instead of leaking raw SyntaxErrors.
  * - Throws `AiAuthRequiredError` when unauthenticated and `AiTimeoutError` on timeout.
  */
 export async function aiFetch(
@@ -100,11 +169,13 @@ export async function aiFetch(
     throw new AiAuthRequiredError(AI_AUTH_REQUIRED_MESSAGE);
   }
 
+  const route = resolveInputUrl(input);
+  const startedAt = Date.now();
   const { timeoutMs, signal: externalSignal, ...restInit } = init;
   const effectiveTimeoutMs =
     typeof timeoutMs === 'number' && timeoutMs > 0
       ? timeoutMs
-      : getClientTimeoutForRoute(resolveInputUrl(input));
+      : getClientTimeoutForRoute(route);
 
   const controller = new AbortController();
   let didTimeout = false;
@@ -129,11 +200,14 @@ export async function aiFetch(
   const buildHeaders = (idToken: string): Headers => {
     const headers = new Headers(restInit.headers);
     headers.set('Authorization', `Bearer ${idToken}`);
+    if (!headers.has('Accept')) {
+      headers.set('Accept', 'application/json');
+    }
     return headers;
   };
 
   try {
-    const response = await fetch(input, {
+    let response = await fetch(input, {
       ...restInit,
       signal: controller.signal,
       headers: buildHeaders(token),
@@ -144,7 +218,7 @@ export async function aiFetch(
       try {
         const refreshedToken = await auth.currentUser.getIdToken(true);
         if (refreshedToken && refreshedToken !== token) {
-          return await fetch(input, {
+          response = await fetch(input, {
             ...restInit,
             signal: controller.signal,
             headers: buildHeaders(refreshedToken),
@@ -154,13 +228,19 @@ export async function aiFetch(
         if (didTimeout) {
           throw new AiTimeoutError(AI_TIMEOUT_FRIENDLY_MESSAGE);
         }
-        // Fall through and return original 401 response
+        // Fall through and validate original 401 response
       }
     }
 
-    return response;
+    return await ensureJsonResponse(response, route, startedAt);
   } catch (err) {
     if (didTimeout) {
+      console.warn('[aiFetch] Request timed out', {
+        route,
+        status: 504,
+        elapsedMs: Date.now() - startedAt,
+        timeoutMs: effectiveTimeoutMs,
+      });
       throw new AiTimeoutError(AI_TIMEOUT_FRIENDLY_MESSAGE);
     }
     throw err;

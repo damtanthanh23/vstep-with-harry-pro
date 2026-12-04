@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import {
   applyWritingWordCountCap,
@@ -93,8 +93,15 @@ function getGeminiClient(): GoogleGenAI | null {
 
 const FIREBASE_PROJECT_ID = 'harrytoeicbackup';
 const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+const FIREBASE_JWKS_TIMEOUT_MS = 5_000;
+const FIREBASE_JWT_VERIFY_TIMEOUT_MS = 7_000;
 const FIREBASE_JWKS = createRemoteJWKSet(
-  new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
+  new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
+  {
+    timeoutDuration: FIREBASE_JWKS_TIMEOUT_MS,
+    cooldownDuration: 30_000,
+    cacheMaxAge: 600_000,
+  }
 );
 const ADMIN_EXEMPT_EMAIL = 'damtanthanh23@gmail.com';
 const DAILY_AI_CALL_LIMIT = 80;
@@ -152,6 +159,7 @@ async function requireFirebaseUser(
   res: Response,
   next: NextFunction
 ) {
+  const authStartedAt = Date.now();
   const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = match ? match[1].trim() : '';
@@ -160,11 +168,23 @@ async function requireFirebaseUser(
     return sendAuthRequired(res);
   }
 
+  let verifyTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { payload } = await jwtVerify(token, FIREBASE_JWKS, {
+    const verifyPromise = jwtVerify(token, FIREBASE_JWKS, {
       issuer: FIREBASE_ISSUER,
       audience: FIREBASE_PROJECT_ID,
     });
+    verifyPromise.catch(() => {});
+
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      verifyTimer = setTimeout(() => {
+        const timeoutErr = new Error('JWKS_VERIFY_TIMEOUT') as Error & { code?: string };
+        timeoutErr.code = 'ERR_JWKS_TIMEOUT';
+        reject(timeoutErr);
+      }, FIREBASE_JWT_VERIFY_TIMEOUT_MS);
+    });
+
+    const { payload } = await Promise.race([verifyPromise, timeoutPromise]);
 
     const uid =
       typeof payload.sub === 'string' && payload.sub.trim()
@@ -199,8 +219,26 @@ async function requireFirebaseUser(
     };
 
     return next();
-  } catch {
+  } catch (err: any) {
+    const elapsedMs = Date.now() - authStartedAt;
+    const errCode = String(err?.code || err?.name || 'AUTH_VERIFY_FAILED');
+    console.warn(
+      `[Auth] jwtVerify failed route="${req.originalUrl}" code=${errCode} elapsed=${elapsedMs}ms`
+    );
+    if (
+      errCode === 'ERR_JWKS_TIMEOUT' ||
+      /ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|JWKS/i.test(String(err?.message || ''))
+    ) {
+      return res.status(503).json({
+        code: 'AUTH_VERIFY_UNAVAILABLE',
+        error: 'Không thể xác thực phiên đăng nhập lúc này, vui lòng thử lại sau vài giây.',
+      });
+    }
     return sendAuthRequired(res);
+  } finally {
+    if (verifyTimer !== undefined) {
+      clearTimeout(verifyTimer);
+    }
   }
 }
 
@@ -263,8 +301,48 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Protect every /api/ai/* route with Firebase Auth JWT verification & per-account daily call cap
-app.use('/api/ai', requireFirebaseUser, enforceDailyAiLimit);
+function aiRouteDeadlineGuard(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
+  const startedAt = Date.now();
+  const fullRoute = `${req.baseUrl || ''}${req.path || ''}` || req.originalUrl;
+  const routeBudgetMs = getServerDeadlineForRoute(fullRoute, IS_VERCEL);
+  const hardLimitMs = IS_VERCEL
+    ? Math.min(VERCEL_MAX_AI_SERVER_DEADLINE_MS + 2_000, routeBudgetMs + 2_000)
+    : routeBudgetMs + 2_500;
+
+  const hardTimer = setTimeout(() => {
+    if (!res.headersSent) {
+      console.warn(
+        `[AI HardDeadline] ${req.method} ${fullRoute} timed out after ${Date.now() - startedAt}ms (limit=${hardLimitMs}ms)`
+      );
+      res.status(504).json({
+        code: 'AI_TIMEOUT',
+        error: AI_TIMEOUT_FRIENDLY_MESSAGE,
+      });
+    }
+  }, hardLimitMs);
+
+  const cleanup = () => {
+    clearTimeout(hardTimer);
+  };
+
+  res.on('finish', () => {
+    cleanup();
+    const elapsedMs = Date.now() - startedAt;
+    console.log(
+      `[AI] ${req.method} ${fullRoute} status=${res.statusCode} elapsed=${elapsedMs}ms uid=${req.firebaseUser?.uid || 'anon'}`
+    );
+  });
+  res.on('close', cleanup);
+
+  return next();
+}
+
+// Protect every /api/ai/* route with Firebase Auth JWT verification, daily cap & hard JSON deadline
+app.use('/api/ai', requireFirebaseUser, enforceDailyAiLimit, aiRouteDeadlineGuard);
 
 /**
  * Validates that a remote URL points strictly to an allowed Firebase/GCS bucket over HTTPS
@@ -465,11 +543,101 @@ function shouldFallbackToNextGeminiModel(err: any): boolean {
   );
 }
 
+const DEFAULT_GEMINI_TEXT_MODELS: readonly string[] = [
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+];
+
+function normalizeGeminiModelName(model: string): string {
+  const trimmed = String(model || '').trim();
+  if (!trimmed) return '';
+  // Map legacy/invalid aliases to fast supported free-tier models
+  if (trimmed === 'gemini-3.8-flash' || trimmed === 'gemini-flash-latest') {
+    return 'gemini-4-hydrogen';
+  }
+  return trimmed;
+}
+
+function safeParseGeminiJson<T>(rawText: string | undefined, fallback: T): T {
+  const raw = String(rawText || '').trim();
+  if (!raw) return fallback;
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const firstObj = cleaned.indexOf('{');
+    const lastObj = cleaned.lastIndexOf('}');
+    if (firstObj >= 0 && lastObj > firstObj) {
+      try {
+        return JSON.parse(cleaned.slice(firstObj, lastObj + 1)) as T;
+      } catch {
+        // Fall through
+      }
+    }
+    const firstArr = cleaned.indexOf('[');
+    const lastArr = cleaned.lastIndexOf(']');
+    if (firstArr >= 0 && lastArr > firstArr) {
+      try {
+        return JSON.parse(cleaned.slice(firstArr, lastArr + 1)) as T;
+      } catch {
+        // Fall through
+      }
+    }
+    const parseErr = new Error('Phản hồi từ mô hình AI không đúng định dạng JSON, vui lòng thử lại.') as Error & {
+      statusCode?: number;
+      code?: string;
+    };
+    parseErr.statusCode = 502;
+    parseErr.code = 'AI_INVALID_JSON';
+    throw parseErr;
+  }
+}
+
+function sendAiRouteError(
+  res: Response,
+  routeLabel: string,
+  err: any,
+  fallbackMessage: string,
+  extraPayload?: Record<string, unknown>
+) {
+  console.warn(`Error in ${routeLabel}:`, err?.message || err);
+  if (res.headersSent) return;
+
+  const isTimeout = isGeminiTimeoutError(err);
+  const rawStatus =
+    isTimeout
+      ? 504
+      : Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode <= 599
+      ? err.statusCode
+      : extractGeminiErrorStatus(err) || 500;
+  const safeStatus = rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+  const code =
+    isTimeout
+      ? 'AI_TIMEOUT'
+      : typeof err?.code === 'string' && err.code.trim()
+      ? err.code.trim()
+      : safeStatus === 503
+      ? 'AI_UNAVAILABLE'
+      : 'AI_ERROR';
+  const message = isTimeout
+    ? AI_TIMEOUT_FRIENDLY_MESSAGE
+    : String(err?.message || '').trim() || fallbackMessage;
+
+  return res.status(safeStatus).json({
+    code,
+    error: message,
+    ...(extraPayload || {}),
+  });
+}
+
 /**
  * Robust Gemini generation with total deadline budget (default 40s; max 50s on Vercel).
- * - Each model only gets the remaining time in the total budget.
- * - Stops immediately on timeout; skips fallback if < 8s remains.
- * - Only falls back to next deduplicated model on 400/404 (model not found) or 429/503 (overloaded).
+ * - Uses valid fast models (`gemini-4-hydrogen` with LOW thinking + `gemini-3.1-flash-lite` fallback).
+ * - Passes a real AbortController `abortSignal` to cancel hung outbound requests on timeout.
+ * - Slices the budget when a fallback model is available so a stalled primary still leaves time for fallback.
  */
 async function callGemini(options: {
   contents: any;
@@ -481,21 +649,23 @@ async function callGemini(options: {
 }) {
   const ai = getGeminiClient();
   if (!ai) {
-    const err = new Error(MISSING_GEMINI_KEY_MESSAGE) as Error & { statusCode?: number };
+    const err = new Error(MISSING_GEMINI_KEY_MESSAGE) as Error & {
+      statusCode?: number;
+      code?: string;
+    };
     err.statusCode = 503;
+    err.code = 'MISSING_GEMINI_API_KEY';
     throw err;
   }
 
-  const rawModels = options.preferredModels || [
-    'gemini-flash-latest',
-    'gemini-3.8-flash',
-    'gemini-3.1-flash-lite',
-  ];
-  // Deduplicate while keeping valid non-empty model identifiers
+  const rawModels = options.preferredModels?.length
+    ? options.preferredModels
+    : [...DEFAULT_GEMINI_TEXT_MODELS];
+
   const models = Array.from(
     new Set(
-      ['gemini-flash-latest', ...rawModels, 'gemini-3.1-flash-lite']
-        .map((m) => String(m || '').trim())
+      [...rawModels, ...DEFAULT_GEMINI_TEXT_MODELS]
+        .map(normalizeGeminiModelName)
         .filter(Boolean)
     )
   );
@@ -518,6 +688,7 @@ async function callGemini(options: {
   for (let idx = 0; idx < models.length; idx++) {
     const model = models[idx];
     const remainingMs = deadlineAt - Date.now();
+    const hasMoreModels = idx < models.length - 1;
 
     if (idx === 0 && remainingMs <= 0) {
       lastError = createGeminiTimeoutError(
@@ -533,15 +704,29 @@ async function callGemini(options: {
       break;
     }
 
+    // Reserve ~12s for ultra-fast fallback when primary attempt has plenty of budget
+    const attemptBudgetMs =
+      hasMoreModels && remainingMs >= 22_000
+        ? Math.max(14_000, remainingMs - 12_000)
+        : remainingMs;
+
+    const abortController = new AbortController();
     let timerId: ReturnType<typeof setTimeout> | undefined;
     try {
-      let safeConfig = options.config ? { ...options.config } : undefined;
-      if (safeConfig && (model.includes('gemini-3.8') || model.includes('gemini-4'))) {
+      const safeConfig: Record<string, any> = options.config ? { ...options.config } : {};
+      if (model.includes('gemini-4') || model.includes('gemini-3.8')) {
         delete safeConfig.temperature;
         delete safeConfig.topP;
         delete safeConfig.topK;
         delete safeConfig.candidateCount;
+        if (!safeConfig.thinkingConfig) {
+          safeConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        }
+      } else if (model.includes('gemini-3.1-flash-lite')) {
+        // Keep flash-lite at its ultra-fast default minimal thinking
+        delete safeConfig.thinkingConfig;
       }
+      safeConfig.abortSignal = abortController.signal;
 
       const genPromise = ai.models.generateContent({
         model,
@@ -553,12 +738,13 @@ async function callGemini(options: {
 
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         timerId = setTimeout(() => {
+          abortController.abort();
           reject(
             createGeminiTimeoutError(
-              `Timeout calling model ${model} after ${remainingMs}ms (total budget ${totalDeadlineMs}ms)`
+              `Timeout calling model ${model} after ${attemptBudgetMs}ms (total budget ${totalDeadlineMs}ms)`
             )
           );
-        }, remainingMs);
+        }, attemptBudgetMs);
       });
 
       const response = (await Promise.race([genPromise, timeoutPromise])) as any;
@@ -571,15 +757,23 @@ async function callGemini(options: {
       }
 
       lastError = new Error(`Model ${model} returned an empty response.`);
-      break;
+      if (!hasMoreModels) break;
     } catch (err: any) {
+      abortController.abort();
       const elapsedMs = Date.now() - startedAt;
+      const leftAfterErrMs = deadlineAt - Date.now();
 
       if (isGeminiTimeoutError(err)) {
+        lastError = createGeminiTimeoutError(err?.detail || err?.message);
+        if (hasMoreModels && leftAfterErrMs >= MIN_FALLBACK_REMAINING_MS) {
+          console.warn(
+            `[Gemini] Slice timeout model="${model}"${routeTag} elapsed=${elapsedMs}ms remaining=${leftAfterErrMs}ms — falling back to next model`
+          );
+          continue;
+        }
         console.warn(
           `[Gemini] Timeout model="${model}"${routeTag} elapsed=${elapsedMs}ms budget=${totalDeadlineMs}ms — stopping immediately`
         );
-        lastError = createGeminiTimeoutError(err?.detail || err?.message);
         break;
       }
 
@@ -833,7 +1027,7 @@ Trả về DUY NHẤT một JSON hợp lệ với cấu trúc:
     }
 
     const response = await callGemini({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents,
       config: {
         systemInstruction:
@@ -844,21 +1038,24 @@ Trả về DUY NHẤT một JSON hợp lệ với cấu trúc:
       label: '/api/ai/parse-exam-pdf',
     });
 
-    const text = response.text || '{}';
-    const cleanJson = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    const result = JSON.parse(cleanJson);
+    const result = safeParseGeminiJson<Record<string, any>>(response.text, {});
+    if (res.headersSent) return;
     return res.json(result);
   } catch (error: unknown) {
     console.error('Error parsing exam PDF with Gemini:', error);
+    if (res.headersSent) return;
     if (isGeminiTimeoutError(error) || getRemainingPdfBudgetMs() <= 0) {
       return res.status(504).json({
         code: 'PDF_TOO_LONG',
         error: PDF_TOO_LONG_MESSAGE,
       });
     }
-    const status = (error as { statusCode?: number })?.statusCode || 500;
-    const msg = error instanceof Error ? error.message : 'Lỗi khi trích xuất đề thi từ PDF';
-    return res.status(status).json({ error: msg });
+    return sendAiRouteError(
+      res,
+      '/api/ai/parse-exam-pdf',
+      error,
+      'Lỗi khi trích xuất đề thi từ PDF'
+    );
   }
 });
 
@@ -882,18 +1079,16 @@ ${text}
 Chỉ trả về bản dịch tiếng Việt, không kèm lời dẫn hay giải thích thêm.`;
 
     const response = await callGemini({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: prompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/translate', IS_VERCEL),
       label: '/api/ai/translate',
     });
 
+    if (res.headersSent) return;
     return res.json({ translation: (response.text || '').trim() });
   } catch (error: unknown) {
-    console.error('Error translating text:', error);
-    const status = (error as { statusCode?: number })?.statusCode || 500;
-    const msg = error instanceof Error ? error.message : 'Lỗi khi dịch thuật';
-    return res.status(status).json({ error: msg });
+    return sendAiRouteError(res, '/api/ai/translate', error, 'Lỗi khi dịch thuật');
   }
 });
 
@@ -923,7 +1118,7 @@ Trả về JSON gồm:
 - collocations: 1-2 cụm từ đi kèm thông dụng (collocations/synonyms)`;
 
     const response = await callGemini({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: prompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/quick-vocab-lookup', IS_VERCEL),
       label: '/api/ai/quick-vocab-lookup',
@@ -945,7 +1140,8 @@ Trả về JSON gồm:
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
+    if (res.headersSent) return;
     return res.json({
       word: parsed.word || cleanWord,
       phonetic: parsed.phonetic || '',
@@ -958,10 +1154,12 @@ Trả về JSON gồm:
       collocations: parsed.collocations || '',
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/quick-vocab-lookup:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể tra từ điển AI lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/quick-vocab-lookup',
+      err,
+      'Không thể tra từ điển AI lúc này.'
+    );
   }
 });
 
@@ -1053,7 +1251,7 @@ app.post('/api/ai/ocr-preview', requireGeminiKey, async (req, res) => {
     }
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: [
         {
           inlineData: {
@@ -1070,11 +1268,15 @@ app.post('/api/ai/ocr-preview', requireGeminiKey, async (req, res) => {
     });
 
     const ocrText = (response.text || '').trim();
+    if (res.headersSent) return;
     return res.json({ ocrText });
   } catch (err: any) {
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể đọc văn bản từ ảnh lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/ocr-preview',
+      err,
+      'Không thể đọc văn bản từ ảnh lúc này.'
+    );
   }
 });
 
@@ -1241,7 +1443,7 @@ ${confirmedText.slice(0, 2500)}
     }
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents,
       config: {
         systemInstruction,
@@ -1270,9 +1472,7 @@ ${confirmedText.slice(0, 2500)}
       label: '/api/ai/generate-vocab',
     });
 
-    const text = response.text || '[]';
-    const cleanJson = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    const parsed = JSON.parse(cleanJson);
+    const parsed = safeParseGeminiJson<any>(response.text, []);
     const list: any[] = Array.isArray(parsed)
       ? parsed
       : Array.isArray(parsed?.items)
@@ -1351,21 +1551,24 @@ ${confirmedText.slice(0, 2500)}
       },
     };
     bucket.committedResults.set(safeRequestId, responsePayload);
+    if (res.headersSent) return;
     return res.json(responsePayload);
   } catch (error: any) {
     bucket.reservedRequestIds.delete(safeRequestId);
-    console.error('Error generating vocab with AI:', error);
-    return res.status(error?.statusCode || 500).json({
-      error:
-        error?.message ||
-        'Lỗi kết nối mô hình AI khi tạo bản nháp từ vựng. Lượt dùng hôm nay của bạn không bị trừ.',
-      quota: {
-        dateKey: bucket.dateKey,
-        limit: DAILY_AI_VOCAB_LIMIT,
-        used: bucket.used,
-        remaining: Math.max(0, DAILY_AI_VOCAB_LIMIT - bucket.used),
-      },
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/generate-vocab',
+      error,
+      'Lỗi kết nối mô hình AI khi tạo bản nháp từ vựng. Lượt dùng hôm nay của bạn không bị trừ.',
+      {
+        quota: {
+          dateKey: bucket.dateKey,
+          limit: DAILY_AI_VOCAB_LIMIT,
+          used: bucket.used,
+          remaining: Math.max(0, DAILY_AI_VOCAB_LIMIT - bucket.used),
+        },
+      }
+    );
   }
 });
 
@@ -1441,7 +1644,7 @@ Hãy trả về kết quả định dạng JSON với cấu trúc:
 6. encouragement: Lời động viên truyền cảm hứng và chiến thuật phân bổ thời gian trong phòng thi VSTEP.`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: prompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/diagnostic', IS_VERCEL),
       label: '/api/ai/diagnostic',
@@ -1486,13 +1689,16 @@ Hãy trả về kết quả định dạng JSON với cấu trúc:
       },
     });
 
-    const parsedJson = JSON.parse(response.text || '{}');
+    const parsedJson = safeParseGeminiJson<Record<string, any>>(response.text, {});
+    if (res.headersSent) return;
     return res.json(parsedJson);
   } catch (error: any) {
-    console.warn('Error in /api/ai/diagnostic:', error);
-    return res.status(error?.statusCode || 500).json({
-      error: error?.message || 'Không thể kết nối AI phân tích lộ trình lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/diagnostic',
+      error,
+      'Không thể kết nối AI phân tích lộ trình lúc này.'
+    );
   }
 });
 
@@ -1547,7 +1753,7 @@ ${cleanText.slice(0, 3500)}
 Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấp và viết bài mẫu nâng band B2–C1 theo đúng JSON schema.`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: userPrompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/coach-writing', IS_VERCEL),
       label: '/api/ai/coach-writing',
@@ -1596,7 +1802,7 @@ Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấ
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
     const c = parsed.criteria || {};
     const clamp3 = (val: unknown, fb = 1.5) => {
       const n = Number(val);
@@ -1654,6 +1860,7 @@ Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấ
       summaryVi = `${summaryVi} ${wordCap.wordPenaltyReasonVi}`;
     }
 
+    if (res.headersSent) return;
     return res.json({
       overallBand10: finalBand10,
       cefrEstimate,
@@ -1670,10 +1877,12 @@ Hãy chấm điểm 4 tiêu chí, trích xuất các câu cần sửa/nâng cấ
       upgradedSample: parsed.upgradedSample || sampleAnswer || cleanText,
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/coach-writing:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối Giám khảo AI chấm thử Writing lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/coach-writing',
+      err,
+      'Không thể kết nối Giám khảo AI chấm thử Writing lúc này.'
+    );
   }
 });
 
@@ -1727,7 +1936,7 @@ ${cleanText.slice(0, 3000)}
 Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài nói mẫu nâng band B2–C1 theo đúng JSON schema.`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: userPrompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/coach-speaking', IS_VERCEL),
       label: '/api/ai/coach-speaking',
@@ -1776,7 +1985,7 @@ Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
     const c = parsed.criteria || {};
     const clamp3 = (val: unknown, fb = 1.5) => {
       const n = Number(val);
@@ -1794,6 +2003,7 @@ Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài
         : computedBand10;
     const cefrEstimate = getVstepCefrEstimate(finalBand10);
 
+    if (res.headersSent) return;
     return res.json({
       overallBand10: finalBand10,
       cefrEstimate,
@@ -1812,10 +2022,12 @@ Hãy chấm điểm 4 tiêu chí, gợi ý sửa từng câu nói và tạo bài
       upgradedSample: parsed.upgradedSample || sampleAnswer || cleanText,
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/coach-speaking:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối Giám khảo AI chấm thử Speaking lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/coach-speaking',
+      err,
+      'Không thể kết nối Giám khảo AI chấm thử Speaking lúc này.'
+    );
   }
 });
 
@@ -1881,7 +2093,8 @@ Hãy trả về JSON gồm:
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
+    if (res.headersSent) return;
     return res.json({
       whyCorrectVi: parsed.whyCorrectVi || '',
       whyWrongTrapVi: parsed.whyWrongTrapVi || '',
@@ -1889,10 +2102,12 @@ Hãy trả về JSON gồm:
       keyVocab: Array.isArray(parsed.keyVocab) ? parsed.keyVocab.slice(0, 4) : [],
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/explain-mistake:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối AI giải thích câu sai lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/explain-mistake',
+      err,
+      'Không thể kết nối AI giải thích câu sai lúc này.'
+    );
   }
 });
 
@@ -2087,7 +2302,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
     };
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: prompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/grade-writing', IS_VERCEL),
       label: '/api/ai/grade-writing',
@@ -2106,7 +2321,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
 
     const normalizeCriteria = (
       c: any,
@@ -2208,12 +2423,15 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       isAiGraded: true,
     };
     setServerCache(cacheKey, payload);
+    if (res.headersSent) return;
     return res.json(payload);
   } catch (err: any) {
-    console.warn('Error in /api/ai/grade-writing:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối AI chấm bài Writing lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/grade-writing',
+      err,
+      'Không thể kết nối AI chấm bài Writing lúc này.'
+    );
   }
 });
 
@@ -2372,7 +2590,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
     };
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: prompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/grade-speaking', IS_VERCEL),
       label: '/api/ai/grade-speaking',
@@ -2392,7 +2610,7 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
     const roundHalf = (n: number) => Math.round(Math.max(0, Math.min(10, n)) * 2) / 2;
 
     const normalizePart = (c: any, isEmpty: boolean, partNum: number, defaultSample: string) => {
@@ -2464,12 +2682,15 @@ Hãy trả về JSON theo đúng cấu trúc yêu cầu.`;
       isAiGraded: true,
     };
     setServerCache(cacheKey, payload);
+    if (res.headersSent) return;
     return res.json(payload);
   } catch (err: any) {
-    console.warn('Error in /api/ai/grade-speaking:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối AI chấm Speaking lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/grade-speaking',
+      err,
+      'Không thể kết nối AI chấm Speaking lúc này.'
+    );
   }
 });
 
@@ -3226,7 +3447,7 @@ ${cleanText.slice(0, 3500)}
 """`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: userPrompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/writing-coach', IS_VERCEL),
       label: '/api/ai/writing-coach',
@@ -3277,7 +3498,7 @@ ${cleanText.slice(0, 3500)}
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
     const c = parsed.criteria || {};
     const clamp10 = (val: unknown, fb = 0) => {
       const n = Number(val);
@@ -3334,6 +3555,7 @@ ${cleanText.slice(0, 3500)}
         : wordCap.wordPenaltyReasonVi;
     }
 
+    if (res.headersSent) return;
     return res.json({
       overallScore: finalScore10,
       cefrEstimate,
@@ -3352,10 +3574,12 @@ ${cleanText.slice(0, 3500)}
       sampleC1: String(parsed.sampleC1 || ''),
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/writing-coach:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối Giám khảo AI Writing lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/writing-coach',
+      err,
+      'Không thể kết nối Giám khảo AI Writing lúc này.'
+    );
   }
 });
 
@@ -3386,7 +3610,7 @@ ${cleanText.slice(0, 3000)}
 """`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: userPrompt,
       deadlineMs: getServerDeadlineForRoute('/api/ai/speaking-coach', IS_VERCEL),
       label: '/api/ai/speaking-coach',
@@ -3438,7 +3662,7 @@ ${cleanText.slice(0, 3000)}
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
     const c = parsed.criteria || {};
     const clamp10 = (val: unknown, fb = 0) => {
       const n = Number(val);
@@ -3455,6 +3679,7 @@ ${cleanText.slice(0, 3000)}
       : roundToHalf((grammar + vocabulary + pronunciation + fluency + discourse) / 5);
     const cefrEstimate = getVstepCefrEstimate(overallScore);
 
+    if (res.headersSent) return;
     return res.json({
       overallScore,
       cefrEstimate,
@@ -3474,10 +3699,12 @@ ${cleanText.slice(0, 3000)}
       sampleC1: String(parsed.sampleC1 || ''),
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/speaking-coach:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối Giám khảo AI Speaking lúc này.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/speaking-coach',
+      err,
+      'Không thể kết nối Giám khảo AI Speaking lúc này.'
+    );
   }
 });
 
@@ -3508,7 +3735,7 @@ Hãy biên soạn 1 Bài đọc hiểu VSTEP Reading Passage ${pNum} hoàn chỉ
 - Mỗi câu hỏi có: prompt, options (4 phương án A, B, C, D), correctAnswer ('A'|'B'|'C'|'D'), evidenceQuote (trích dẫn câu chứa đáp án trong bài đọc), và explanation (giải thích chi tiết bằng tiếng Việt).`;
 
       const response = await generateGeminiSafe({
-        preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+        preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
         contents: `Hãy sinh Reading Passage ${pNum} chuẩn VSTEP về chủ đề: "${cleanTopic}" (Độ khó mục tiêu: Band ${band}).`,
         deadlineMs: getServerDeadlineForRoute('/api/ai/generate-exam-part', IS_VERCEL),
         label: '/api/ai/generate-exam-part(reading)',
@@ -3553,7 +3780,8 @@ Hãy biên soạn 1 Bài đọc hiểu VSTEP Reading Passage ${pNum} hoàn chỉ
         },
       });
 
-      const parsed = JSON.parse(response.text || '{}');
+      const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
+      if (res.headersSent) return;
       return res.json({
         targetType: 'READING_PASSAGE',
         partNumber: pNum,
@@ -3572,7 +3800,7 @@ Hãy biên soạn đề thi ${
 Trả về đầy đủ: title, scenario, stimulusText (đề bài tiếng Anh), bulletPoints (3 yêu cầu cụ thể), sampleAnswer (bài mẫu Band B2), sampleB1, sampleB2, sampleC1.`;
 
       const response = await generateGeminiSafe({
-        preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+        preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
         contents: `Sinh đề VSTEP Writing Task ${pNum} về chủ đề "${cleanTopic}" (Band ${band}).`,
         deadlineMs: getServerDeadlineForRoute('/api/ai/generate-exam-part', IS_VERCEL),
         label: '/api/ai/generate-exam-part(writing)',
@@ -3605,7 +3833,8 @@ Trả về đầy đủ: title, scenario, stimulusText (đề bài tiếng Anh),
         },
       });
 
-      const parsed = JSON.parse(response.text || '{}');
+      const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
+      if (res.headersSent) return;
       return res.json({
         targetType: 'WRITING_TASK',
         partNumber: pNum,
@@ -3621,7 +3850,7 @@ Hãy biên soạn đề thi Speaking Part ${pNum} theo chủ đề "${cleanTopic
 - Kèm bài nói mẫu sampleAnswer, sampleB1, sampleB2, sampleC1.`;
 
     const response = await generateGeminiSafe({
-      preferredModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+      preferredModels: [...DEFAULT_GEMINI_TEXT_MODELS],
       contents: `Sinh đề VSTEP Speaking Part ${pNum} về chủ đề "${cleanTopic}" (Band ${band}).`,
       deadlineMs: getServerDeadlineForRoute('/api/ai/generate-exam-part', IS_VERCEL),
       label: '/api/ai/generate-exam-part(speaking)',
@@ -3652,18 +3881,64 @@ Hãy biên soạn đề thi Speaking Part ${pNum} theo chủ đề "${cleanTopic
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseGeminiJson<Record<string, any>>(response.text, {});
+    if (res.headersSent) return;
     return res.json({
       targetType: 'SPEAKING_PART',
       partNumber: pNum,
       data: parsed,
     });
   } catch (err: any) {
-    console.warn('Error in /api/ai/generate-exam-part:', err);
-    return res.status(err?.statusCode || 500).json({
-      error: err?.message || 'Không thể kết nối AI sinh đề lúc này. Vui lòng thử lại sau ít giây.',
-    });
+    return sendAiRouteError(
+      res,
+      '/api/ai/generate-exam-part',
+      err,
+      'Không thể kết nối AI sinh đề lúc này. Vui lòng thử lại sau ít giây.'
+    );
   }
+});
+
+// ============================================================================
+// /api/* JSON FALLBACKS (Prevent Vite SPA HTML or Express HTML error pages)
+// ============================================================================
+app.use('/api', (req: Request, res: Response) => {
+  if (res.headersSent) return;
+  return res.status(404).json({
+    code: 'API_NOT_FOUND',
+    error: `Không tìm thấy endpoint API: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+app.use('/api', (err: any, req: Request, res: Response, _next: NextFunction) => {
+  if (res.headersSent) return;
+  const rawStatus = Number(err?.statusCode || err?.status || 500);
+  const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+  const isBadJson =
+    err?.type === 'entity.parse.failed' ||
+    (err instanceof SyntaxError && status === 400);
+  const isTooLarge = err?.type === 'entity.too.large' || status === 413;
+
+  console.warn(
+    `[API Error] ${req.method} ${req.originalUrl} status=${status} type=${err?.type || err?.name || 'Error'}:`,
+    err?.message || err
+  );
+
+  return res.status(status).json({
+    code: isBadJson
+      ? 'INVALID_JSON_BODY'
+      : isTooLarge
+      ? 'PAYLOAD_TOO_LARGE'
+      : typeof err?.code === 'string' && err.code.trim()
+      ? err.code.trim()
+      : 'API_INTERNAL_ERROR',
+    error: isBadJson
+      ? 'Dữ liệu gửi lên không đúng định dạng JSON.'
+      : isTooLarge
+      ? 'Dữ liệu gửi lên vượt quá dung lượng cho phép.'
+      : status >= 500
+      ? 'Máy chủ AI đang bận, vui lòng thử lại sau ít phút.'
+      : String(err?.message || 'Yêu cầu không hợp lệ.'),
+  });
 });
 
 export default app;
