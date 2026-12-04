@@ -156,7 +156,82 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Global settings (exam_tags, deleted_tests, b1_vocab_database) — Admin-only write
+    function isValidVocabPath(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'group',
+          'level',
+          'difficulty',
+          'order',
+          'setIds',
+          'published',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.group in ['level', 'skill', 'exam', 'topic']
+        && data.level in ['B1', 'B2', 'C1']
+        && data.difficulty is number
+        && data.difficulty >= 1
+        && data.difficulty <= 5
+        && data.order is number
+        && data.order >= 0
+        && data.order <= 10000
+        && data.setIds is list
+        && data.setIds.size() <= 100
+        && data.published is bool
+        && data.updatedAt is number;
+    }
+
+    function isValidVocabSet(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'pathId',
+          'order',
+          'items',
+          'wordCount',
+          'published',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.pathId is string
+        && data.pathId.size() <= 128
+        && data.order is number
+        && data.order >= 0
+        && data.order <= 10000
+        && data.items is list
+        && data.items.size() <= 150
+        && data.wordCount is number
+        && data.wordCount >= 0
+        && data.wordCount <= 150
+        && data.published is bool
+        && data.updatedAt is number;
+    }
+
+    // Admin-managed Vocabulary Roadmaps Catalog (Signed-in read; Admin-only write)
+    match /vocab_paths/{pathId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(pathId) && isValidVocabPath(request.resource.data);
+      allow delete: if isAdmin() && isValidId(pathId);
+    }
+
+    // Admin-managed Vocabulary Sets Catalog (Signed-in read; Admin-only write, max 150 words/set)
+    match /vocab_sets/{setId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(setId) && isValidVocabSet(request.resource.data);
+      allow delete: if isAdmin() && isValidId(setId);
+    }
+
+    // Global settings (exam_tags, deleted_tests, b1_vocab_database, vocab_catalog) — Admin-only write
     match /settings/{docId} {
       allow read: if true;
       allow write: if isAdmin();

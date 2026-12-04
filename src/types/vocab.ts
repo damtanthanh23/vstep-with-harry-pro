@@ -2,7 +2,8 @@ import { VocabItem } from '../data/b1VocabData';
 
 export type VocabDeckCategoryType = '15_topics' | 'exam_test' | 'custom_topic' | 'untagged';
 
-export interface ExtendedVocabItem extends VocabItem {
+export interface ExtendedVocabItem extends Omit<VocabItem, 'cefr'> {
+  cefr: 'B1' | 'B2' | 'C1';
   collocations?: string;
   note?: string;
   isMastered?: boolean;

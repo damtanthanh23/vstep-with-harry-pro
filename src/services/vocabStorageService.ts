@@ -77,6 +77,7 @@ export interface SessionItemAttempt {
   modeUsed: string;
   outcome: 'correct' | 'assisted_correct' | 'incorrect' | 'timeout' | 'self_rated' | 'incomplete';
   selfRating?: 'known' | 'forgot';
+  selfOverride?: 'typo_known' | 'guessed';
   hintCount: number;
   usedExample: boolean;
   usedTranslation: boolean;
@@ -121,12 +122,18 @@ export interface VocabSavedSession {
   savedAt: number;
 }
 
+export interface VocabGameSettings {
+  autoAdvanceEnabled?: boolean;
+  autoAdvanceDelaySeconds?: number;
+}
+
 export interface UserVocabPartitionState {
   schemaVersion: number;
   userId: string;
   knownMap: Record<string, WordKnownRecord>;
   srsMap: Record<string, SrsWordRecord>;
   srsSettings: VocabSrsSettings;
+  gameSettings?: VocabGameSettings;
   pointsBalance: number;
   committedSessionIds: string[];
   sessionHistory: VocabSavedSession[];
@@ -179,6 +186,7 @@ export function loadUserVocabState(userId?: string | null): UserVocabPartitionSt
             ...(parsed.srsSettings?.transitions || {}),
           },
         },
+        gameSettings: parsed.gameSettings,
         pointsBalance: typeof parsed.pointsBalance === 'number' ? parsed.pointsBalance : 120,
         committedSessionIds: Array.isArray(parsed.committedSessionIds)
           ? parsed.committedSessionIds

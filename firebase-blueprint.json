@@ -123,6 +123,49 @@
         "updatedAt": { "type": "number", "description": "Last updated timestamp in milliseconds" }
       },
       "required": ["displayName", "photoURL", "bestVstepBandScore", "totalExamAttempts", "streakDays", "updatedAt"]
+    },
+    "VocabPath": {
+      "title": "VocabPath",
+      "description": "Admin-managed vocabulary roadmap grouping ordered vocabulary sets",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Roadmap display title", "maxLength": 200 },
+        "description": { "type": "string", "description": "Roadmap description", "maxLength": 1000 },
+        "group": { "type": "string", "enum": ["level", "skill", "exam", "topic"], "description": "Grouping category" },
+        "level": { "type": "string", "enum": ["B1", "B2", "C1"], "description": "CEFR level target" },
+        "difficulty": { "type": "number", "description": "Difficulty rating from 1 to 5" },
+        "order": { "type": "number", "description": "Display sort order" },
+        "setIds": { "type": "array", "description": "Ordered list of vocab_sets document IDs" },
+        "published": { "type": "boolean", "description": "Whether visible to learners" },
+        "updatedAt": { "type": "number", "description": "Last update timestamp in ms" }
+      },
+      "required": ["title", "description", "group", "level", "difficulty", "order", "setIds", "published", "updatedAt"]
+    },
+    "VocabSet": {
+      "title": "VocabSet",
+      "description": "Admin-managed vocabulary deck (max 150 words)",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Set title", "maxLength": 200 },
+        "description": { "type": "string", "description": "Set description", "maxLength": 1000 },
+        "pathId": { "type": "string", "description": "Primary parent vocab_paths ID" },
+        "order": { "type": "number", "description": "Display order within path" },
+        "items": { "type": "array", "description": "Array of VocabItem objects (max 150)" },
+        "wordCount": { "type": "number", "description": "Number of words in items" },
+        "published": { "type": "boolean", "description": "Whether visible to learners" },
+        "updatedAt": { "type": "number", "description": "Last update timestamp in ms" }
+      },
+      "required": ["title", "description", "pathId", "order", "items", "wordCount", "published", "updatedAt"]
+    },
+    "VocabCatalogMeta": {
+      "title": "VocabCatalogMeta",
+      "description": "Version metadata document for client-side localStorage cache invalidation",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number", "description": "Monotonically incremented catalog version" },
+        "updatedAt": { "type": "number", "description": "Last update timestamp in ms" }
+      },
+      "required": ["version", "updatedAt"]
     }
   },
   "firestore": {
@@ -161,6 +204,18 @@
     "/vocab_b1_topics/{topicId}": {
       "schema": "Test",
       "description": "Official 15 topics and vocabulary decks for VSTEP B1 backed up to Firestore"
+    },
+    "/vocab_paths/{pathId}": {
+      "schema": "VocabPath",
+      "description": "Admin-managed vocabulary roadmaps readable by signed-in users"
+    },
+    "/vocab_sets/{setId}": {
+      "schema": "VocabSet",
+      "description": "Admin-managed vocabulary word sets (max 150 words each) readable by signed-in users"
+    },
+    "/settings/vocab_catalog": {
+      "schema": "VocabCatalogMeta",
+      "description": "Catalog version stamp used by clients to cache vocab_paths and vocab_sets in localStorage"
     },
     "/feedbacks/{feedbackId}": {
       "schema": "FeedbackReport",

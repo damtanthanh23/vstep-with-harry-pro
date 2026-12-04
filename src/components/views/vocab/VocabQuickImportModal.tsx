@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { ExtendedVocabItem, UserVocabDeck } from '../../../types/vocab';
 import { adaptVocabItem, normalizeEnglishText } from '../../../utils/vocabEngine';
+import { parseRfc4180Delimited } from '../../../utils/vocabSheetParser';
+
+export { parseRfc4180Delimited };
 
 export type DuplicateResolutionStrategy = 'skip' | 'keep_both' | 'overwrite';
 
@@ -40,63 +43,6 @@ interface ParsedRowDraft {
   partOfSpeech: 'n' | 'v' | 'adj' | 'adv' | 'phr';
   exampleEn: string;
   exampleVi: string;
-}
-
-/**
- * RFC-4180 compliant CSV / TSV parser supporting quoted fields with commas and newlines
- */
-export function parseRfc4180Delimited(text: string, delimiter: ',' | '\t' | ';'): string[][] {
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentField = '';
-  let inQuotes = false;
-
-  const len = text.length;
-  for (let i = 0; i < len; i++) {
-    const ch = text[i];
-    const nextCh = i + 1 < len ? text[i + 1] : '';
-
-    if (inQuotes) {
-      if (ch === '"' && nextCh === '"') {
-        currentField += '"';
-        i++; // skip escaped quote
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        currentField += ch;
-      }
-    } else {
-      if (ch === '"' && currentField.length === 0) {
-        inQuotes = true;
-      } else if (ch === delimiter) {
-        currentRow.push(currentField.trim());
-        currentField = '';
-      } else if (ch === '\r' && nextCh === '\n') {
-        currentRow.push(currentField.trim());
-        if (currentRow.some((cell) => cell.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentField = '';
-        i++;
-      } else if (ch === '\n' || ch === '\r') {
-        currentRow.push(currentField.trim());
-        if (currentRow.some((cell) => cell.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentField = '';
-      } else {
-        currentField += ch;
-      }
-    }
-  }
-
-  currentRow.push(currentField.trim());
-  if (currentRow.some((cell) => cell.length > 0)) {
-    rows.push(currentRow);
-  }
-  return rows;
 }
 
 type ColumnRole = 'word' | 'meaningVi' | 'phonetic' | 'partOfSpeech' | 'exampleEn' | 'exampleVi' | 'ignore';

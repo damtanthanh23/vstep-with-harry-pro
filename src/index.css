@@ -252,6 +252,27 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes vocabFeedbackSlideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.vocab-feedback-slide-up {
+  animation: vocabFeedbackSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vocab-feedback-slide-up {
+    animation: none;
+  }
+}
+
 @media (pointer: coarse) {
   .hide-on-touch {
     display: none !important;

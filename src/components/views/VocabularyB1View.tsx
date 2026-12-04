@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Map as MapIcon,
   FolderHeart,
@@ -48,11 +49,19 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { useAuth } from '../../context/AuthContext';
 import type { RunnerMode } from './vocab/VocabGameRunner';
 import type { DuplicateResolutionStrategy } from './vocab/VocabQuickImportModal';
+import {
+  catalogSetToUserVocabDeck,
+  loadPublishedVocabCatalog,
+} from '../../services/vocabCatalogService';
+import type { VocabCatalogPayload } from '../../types/vocabCatalog';
 import { LazySectionSkeleton, LazyModalSkeleton } from '../LazyLoadFallback';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 const VocabRoadmapsTab = lazyWithRetry(() =>
   import('./vocab/VocabRoadmapsTab').then((m) => ({ default: m.VocabRoadmapsTab }))
+);
+const VocabAdminCatalogTab = lazyWithRetry(() =>
+  import('./vocab/VocabAdminCatalogTab').then((m) => ({ default: m.VocabAdminCatalogTab }))
 );
 const VocabMyDecksTab = lazyWithRetry(() =>
   import('./vocab/VocabMyDecksTab').then((m) => ({ default: m.VocabMyDecksTab }))
@@ -211,6 +220,28 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   const [isLoadingCloudStatus, setIsLoadingCloudStatus] = useState<boolean>(true);
   const [isBackingUpCloud, setIsBackingUpCloud] = useState<boolean>(false);
   const [cloudBackupSuccessMessage, setCloudBackupSuccessMessage] = useState<string | null>(null);
+
+  // Admin-managed Firestore Vocab Catalog (version-cached in localStorage)
+  const [publishedCatalog, setPublishedCatalog] = useState<VocabCatalogPayload | null>(null);
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    if (!isUserAuthenticated) {
+      setPublishedCatalog(null);
+      return;
+    }
+    loadPublishedVocabCatalog({ forceRefresh: catalogRefreshNonce > 0 })
+      .then((payload) => {
+        if (active) setPublishedCatalog(payload);
+      })
+      .catch(() => {
+        if (active) setPublishedCatalog(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isUserAuthenticated, currentUserId, catalogRefreshNonce]);
 
   // Auto-load status & auto-backup to Firestore on mount if never backed up
   useEffect(() => {
@@ -398,42 +429,58 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     }
   };
 
-  // Build System Decks (15 Official B1 Topic Decks + Exam Vocabulary Decks)
+  // Build System Decks (Firestore Catalog Sets overlaid on 15 Official B1 Topic Decks + Exam Vocabulary Decks)
   const systemDecks = useMemo<UserVocabDeck[]>(() => {
-    const official15 = generateDefault15TopicDecks();
-    const examDecks: UserVocabDeck[] = [];
+    const deckMap = new Map<string, UserVocabDeck>();
+
+    // Seed legacy 15 official decks as fallback (exact IDs: deck_official_topic_01 .. 15)
+    generateDefault15TopicDecks().forEach((deck) => {
+      deckMap.set(deck.id, deck);
+    });
+
+    // Overlay published admin-managed Firestore sets (preserves exact IDs & adds new sets)
+    if (publishedCatalog && publishedCatalog.sets.length > 0) {
+      publishedCatalog.sets.forEach((setItem) => {
+        if (setItem.published) {
+          deckMap.set(setItem.id, catalogSetToUserVocabDeck(setItem));
+        }
+      });
+    }
 
     tests.forEach((test) => {
       if (Array.isArray(test.vocabulary) && test.vocabulary.length > 0) {
-        examDecks.push({
-          id: `exam_deck_${test.id}`,
-          name: `Từ vựng Đề thi: ${test.title}`,
-          title: `Từ vựng Đề thi: ${test.title}`,
-          description: `Bộ từ vựng trích xuất từ đề thi ${test.title} (${(test as any).level || 'B1'})`,
-          icon: '📝',
-          isCustom: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          itemCount: test.vocabulary.length,
-          items: test.vocabulary.map((v: any, idx: number) => ({
-            id: v.id || `ex_${test.id}_${idx}`,
-            word: v.word,
-            phonetic: v.phonetic || '',
-            partOfSpeech: (['n', 'v', 'adj', 'adv', 'phr'].includes(v.partOfSpeech)
-              ? v.partOfSpeech
-              : 'n') as any,
-            meaningVi: v.meaningVi,
-            exampleEn: v.exampleEn || '',
-            exampleVi: v.exampleVi || '',
-            topic: test.title,
-            cefr: 'B1',
-          })),
-        });
+        const examDeckId = `exam_deck_${test.id}`;
+        if (!deckMap.has(examDeckId)) {
+          deckMap.set(examDeckId, {
+            id: examDeckId,
+            name: `Từ vựng Đề thi: ${test.title}`,
+            title: `Từ vựng Đề thi: ${test.title}`,
+            description: `Bộ từ vựng trích xuất từ đề thi ${test.title} (${(test as any).level || 'B1'})`,
+            icon: '📝',
+            isCustom: false,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            itemCount: test.vocabulary.length,
+            items: test.vocabulary.map((v: any, idx: number) => ({
+              id: v.id || `ex_${test.id}_${idx}`,
+              word: v.word,
+              phonetic: v.phonetic || '',
+              partOfSpeech: (['n', 'v', 'adj', 'adv', 'phr'].includes(v.partOfSpeech)
+                ? v.partOfSpeech
+                : 'n') as any,
+              meaningVi: v.meaningVi,
+              exampleEn: v.exampleEn || '',
+              exampleVi: v.exampleVi || '',
+              topic: test.title,
+              cefr: 'B1',
+            })),
+          });
+        }
       }
     });
 
-    return [...official15, ...examDecks];
-  }, [tests]);
+    return Array.from(deckMap.values());
+  }, [tests, publishedCatalog]);
 
   // Normalize all decks (system + personal) via Section 2 adapter
   const { allDecks, adaptedSystemDecks, normalizedByDeckId, allNormalizedItems } = useMemo(() => {
@@ -479,9 +526,15 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
   const [internalWorkspace, setInternalWorkspace] = useState<
     'roadmaps' | 'my_decks' | 'study_hub' | 'community'
   >(propWorkspace || 'roadmaps');
+  const [isAdminCatalogView, setIsAdminCatalogView] = useState<boolean>(false);
   const currentWorkspace = propWorkspace || internalWorkspace;
 
+  useEffect(() => {
+    setIsAdminCatalogView(false);
+  }, [propWorkspace]);
+
   const handleSelectWorkspace = (ws: 'roadmaps' | 'my_decks' | 'study_hub' | 'community') => {
+    setIsAdminCatalogView(false);
     setInternalWorkspace(ws);
     if (onWorkspaceChange) onWorkspaceChange(ws);
     setSelectedDeckId(null);
@@ -729,46 +782,65 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
     [adaptedSystemDecks]
   );
 
-  // If Game Runner is active, render VocabGameRunner full-width
-  if (activeGameConfig) {
-    return (
-      <React.Suspense fallback={<LazySectionSkeleton label="Đang khởi động trò chơi luyện từ..." />}>
-        <VocabGameRunner
-          key={activeGameConfig.sessionId}
-          sessionId={activeGameConfig.sessionId}
-          parentSessionId={activeGameConfig.parentSessionId}
-          sessionKind={activeGameConfig.sessionKind}
-          isEarlySrsPractice={activeGameConfig.isEarlySrsPractice}
-          scopeType={activeGameConfig.scopeType}
-          scopeId={activeGameConfig.scopeId}
-          scopeTitle={activeGameConfig.scopeTitle}
-          mode={activeGameConfig.mode}
-          subMode={activeGameConfig.subMode}
-          sessionItems={activeGameConfig.sessionItems}
-          distractorPool={activeGameConfig.distractorPool}
-          vocabState={vocabState}
-          onVocabStateChange={handleVocabStateChange}
-          onExitToDeck={() => setActiveGameSessionConfig(null)}
-          onSwitchModeRequest={() => {
-            const scopeDeckId =
-              activeGameConfig.scopeType === 'deck' ? activeGameConfig.scopeId : null;
-            setActiveGameSessionConfig(null);
-            if (scopeDeckId) setSelectedDeckId(scopeDeckId);
-          }}
-          onStartFollowUpSession={({ items, mode, subMode, parentSessionId }) => {
-            setActiveGameSessionConfig({
-              ...activeGameConfig,
-              sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              parentSessionId,
-              mode,
-              subMode,
-              sessionItems: items,
-            });
-          }}
-        />
-      </React.Suspense>
-    );
-  }
+  // Full-screen Portal Game Runner overlay (hides sidebar/header & locks body scroll)
+  const activeGameOverlay = activeGameConfig ? (
+    <React.Suspense
+      fallback={
+        typeof document !== 'undefined'
+          ? createPortal(
+              <div className="fixed inset-0 z-[60] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+                <LazySectionSkeleton label="Đang khởi động trò chơi luyện từ..." />
+              </div>,
+              document.body
+            )
+          : null
+      }
+    >
+      <VocabGameRunner
+        key={activeGameConfig.sessionId}
+        sessionId={activeGameConfig.sessionId}
+        parentSessionId={activeGameConfig.parentSessionId}
+        sessionKind={activeGameConfig.sessionKind}
+        isEarlySrsPractice={activeGameConfig.isEarlySrsPractice}
+        scopeType={activeGameConfig.scopeType}
+        scopeId={activeGameConfig.scopeId}
+        scopeTitle={activeGameConfig.scopeTitle}
+        mode={activeGameConfig.mode}
+        subMode={activeGameConfig.subMode}
+        sessionItems={activeGameConfig.sessionItems}
+        distractorPool={activeGameConfig.distractorPool}
+        vocabState={vocabState}
+        onVocabStateChange={handleVocabStateChange}
+        onExitToDeck={() => setActiveGameSessionConfig(null)}
+        onRestartSession={() => {
+          setActiveGameSessionConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                }
+              : null
+          );
+        }}
+        onSwitchModeRequest={() => {
+          const scopeDeckId =
+            activeGameConfig.scopeType === 'deck' ? activeGameConfig.scopeId : null;
+          setActiveGameSessionConfig(null);
+          if (scopeDeckId) setSelectedDeckId(scopeDeckId);
+        }}
+        onStartFollowUpSession={({ items, mode, subMode, parentSessionId }) => {
+          setActiveGameSessionConfig({
+            ...activeGameConfig,
+            sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            parentSessionId,
+            mode,
+            subMode,
+            sessionItems: items,
+          });
+        }}
+      />
+    </React.Suspense>
+  ) : null;
 
   const activeDeck = selectedDeckId
     ? allDecks.find((d) => d.id === selectedDeckId) || null
@@ -836,7 +908,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             type="button"
             onClick={() => handleSelectWorkspace('roadmaps')}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer active:border-b-0 active:translate-y-1 ${
-              currentWorkspace === 'roadmaps' && !selectedDeckId
+              !isAdminCatalogView && currentWorkspace === 'roadmaps' && !selectedDeckId
                 ? 'bg-[#58CC02] text-white border-2 border-[#58CC02] border-b-4 border-b-[#46A302]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-900 hover:bg-slate-200/70'
             }`}
@@ -849,7 +921,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             type="button"
             onClick={() => handleSelectWorkspace('my_decks')}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer active:border-b-0 active:translate-y-1 ${
-              currentWorkspace === 'my_decks' && !selectedDeckId
+              !isAdminCatalogView && currentWorkspace === 'my_decks' && !selectedDeckId
                 ? 'bg-[#1CB0F6] text-white border-2 border-[#1CB0F6] border-b-4 border-b-[#1899D6]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-900 hover:bg-slate-200/70'
             }`}
@@ -862,7 +934,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             type="button"
             onClick={() => handleSelectWorkspace('study_hub')}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer active:border-b-0 active:translate-y-1 ${
-              currentWorkspace === 'study_hub' && !selectedDeckId
+              !isAdminCatalogView && currentWorkspace === 'study_hub' && !selectedDeckId
                 ? 'bg-[#FF9600] text-white border-2 border-[#FF9600] border-b-4 border-b-[#E58700]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-900 hover:bg-slate-200/70'
             }`}
@@ -875,7 +947,7 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             type="button"
             onClick={() => handleSelectWorkspace('community')}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer active:border-b-0 active:translate-y-1 ${
-              currentWorkspace === 'community' && !selectedDeckId
+              !isAdminCatalogView && currentWorkspace === 'community' && !selectedDeckId
                 ? 'bg-[#CE82FF] text-white border-2 border-[#CE82FF] border-b-4 border-b-[#A560E8]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-2 border-[#E5E5E5] dark:border-slate-700 border-b-4 border-b-[#CECECE] dark:border-b-slate-900 hover:bg-slate-200/70'
             }`}
@@ -883,6 +955,24 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
             <Users className="w-4 h-4" />
             Cộng đồng Cloud
           </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDeckId(null);
+                setIsAdminCatalogView(true);
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all cursor-pointer active:border-b-0 active:translate-y-1 ${
+                isAdminCatalogView && !selectedDeckId
+                  ? 'bg-indigo-600 text-white border-2 border-indigo-600 border-b-4 border-b-indigo-800'
+                  : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-2 border-indigo-200 dark:border-indigo-800 border-b-4 border-b-indigo-300 dark:border-b-indigo-900 hover:bg-indigo-100 dark:hover:bg-indigo-900/60'
+              }`}
+            >
+              <Database className="w-4 h-4" />
+              Kho từ vựng hệ thống
+            </button>
+          )}
         </div>
 
         {/* Right Quick Actions & Points Pill */}
@@ -1001,9 +1091,14 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
                 : undefined
             }
           />
+        ) : isAdmin && isAdminCatalogView ? (
+          <VocabAdminCatalogTab
+            onCatalogMutated={() => setCatalogRefreshNonce((n) => n + 1)}
+          />
         ) : currentWorkspace === 'roadmaps' ? (
           <VocabRoadmapsTab
             systemDecks={adaptedSystemDecks}
+            catalogPaths={publishedCatalog?.paths}
             normalizedByDeckId={normalizedByDeckId}
             vocabState={vocabState}
             onVocabStateChange={handleVocabStateChange}
@@ -1266,6 +1361,8 @@ export const VocabularyB1View: React.FC<VocabularyB1ViewProps> = ({
           />
         </React.Suspense>
       )}
+      {/* Full-screen Portal Game Runner */}
+      {activeGameOverlay}
     </div>
   );
 };
